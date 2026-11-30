@@ -42,6 +42,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import zlib
 from pathlib import Path
 
@@ -390,6 +391,96 @@ def flat_half(host) -> float:
     return 0.5 * (cols - 1) * scene_cell(host)
 
 
+#: How far over a flat ground a static node's top must stand (m) to block SceneWorld's grid of the
+#: world (libcvc 4.0.11+, transfix/libcvc#1547's ``SceneWorld::grid_of_world_on``). Anything lower,
+#: a vehicle drives over.
+STANDS = 0.5
+
+
+def _item(text, node) -> str | None:
+    """Scene node ``node``'s item in a document's text (block or flow style), without comments."""
+    m = re.search(rf"^( *)- *(?:\{{ *)?node: *{re.escape(node)}(?=[ ,}}#\r\n]|$)", text, re.M)
+    if m is None:
+        return None
+    indent = len(m.group(1))
+    lines = text[m.start() :].splitlines()
+    item = [lines[0]]
+    for line in lines[1:]:
+        if line.strip() and len(line) - len(line.lstrip()) <= indent:
+            break  # the next node, or the end of the list
+        item.append(line)
+    return "\n".join(re.sub(r"(^|\s)#.*$", "", line) for line in item)
+
+
+def _floats(body, key) -> list[float] | None:
+    m = re.search(rf"\b{key} *\[([^\]]*)\]", body)
+    return [float(v) for v in m.group(1).split(",")] if m else None
+
+
+def _transform_keys(body) -> set[str]:
+    """The keys of a node item's ``transform`` (``position``, ``rotation``, ``scale``), flow or
+    block style."""
+    flow = re.search(r"\btransform: *\{([^}]*)\}", body)
+    if flow:
+        return set(re.findall(r"(\w+) *:", flow.group(1)))
+    lines, keys = body.splitlines(), set()
+    for i, line in enumerate(lines):
+        if re.search(r"\btransform: *$", line):
+            indent = len(line) - len(line.lstrip())
+            for child in lines[i + 1 :]:
+                if child.strip() and len(child) - len(child.lstrip()) <= indent:
+                    break
+                keys.update(re.findall(r"^ *(\w+) *:", child))
+    return keys
+
+
+def flat_boxes(host) -> list[tuple[str, tuple[float, float, float, float], float]]:
+    """What stands on the flat world's ground, as the document declares it (``host.document``):
+    the world's static box nodes other than its ground (``scene.world.node``), each one's id,
+    footprint (min_x, min_y, max_x, max_y) and top (m). In the ports' documents these are the
+    square's four walls. Raises ValueError for a static node of the world that this cannot place
+    (not a box, or turned or scaled)."""
+    names = nodes(host)
+    if kind(host) != "flat" or len(names) < 2:
+        return []
+    text = Path(host.document).read_text()
+    out = []
+    for node in names[1:]:  # the first is the ground (SceneWorld's grid is its grid)
+        body = _item(text, node)
+        if body is None or not re.search(r"\bbody: *static\b", body):
+            continue  # no static body: nothing that stands, as SceneWorld sees it
+        size = _floats(body, r"box:\s*(?:\{\s*)?size:")
+        if size is None or len(size) != 3 or _transform_keys(body) - {"position"}:
+            raise ValueError(f"the flat world's node {node!r}: only an unturned box is placed here")
+        x, y, z = _floats(body, "position:") or (0.0, 0.0, 0.0)
+        sx, sy, sz = (0.5 * abs(v) for v in size)
+        out.append((node, (x - sx, y - sy, x + sx, y + sy), z + sz))
+    return out
+
+
+def standing(host, g) -> np.ndarray:
+    """``g``'s occupancy (rows, cols; uint8) as SceneWorld's grid of the world on has it from
+    libcvc 4.0.11 (transfix/libcvc#1547, ``SceneWorld::grid_of_world_on``). On the flat world,
+    ``g`` is the ground's own grid, an open walled square, and the samples under what stands on
+    the ground (:func:`flat_boxes`, a top :data:`STANDS` m or more over it) are blocked too. On
+    another world it is ``g``'s own occupancy, since that grid already has what stands on it."""
+    occ = np.array(g.occupancy(), np.uint8)
+    boxes = flat_boxes(host)
+    if not boxes:
+        return occ
+    mnx, mny = g.bounds()[:2]
+    h, height = g.cell(), np.asarray(g.height(), float)
+    for _node, (x0, y0, x1, y1), top in boxes:
+        # The samples whose points lie under its footprint, as SceneWorld picks them.
+        c0, c1 = max(0, int(np.ceil((x0 - mnx) / h - 1e-9))), int(np.floor((x1 - mnx) / h + 1e-9))
+        r0, r1 = max(0, int(np.ceil((y0 - mny) / h - 1e-9))), int(np.floor((y1 - mny) / h + 1e-9))
+        r1, c1 = min(g.rows() - 1, r1), min(g.cols() - 1, c1)
+        if r0 <= r1 and c0 <= c1:
+            under = top - height[r0 : r1 + 1, c0 : c1 + 1] >= STANDS
+            occ[r0 : r1 + 1, c0 : c1 + 1][under] = 1
+    return occ
+
+
 _GENERATED = {}  # the generator's settings (as JSON) -> the world generated from them
 #: The generator's settings it takes by name, and ``world.edge``'s names by the index the node's key
 #: holds (libcvc 4.0.2's ``cvc::world::world_edge``: wall, shore, none).
@@ -433,6 +524,8 @@ def generated(host):
 def check(host, g=None) -> str:
     """Whether the grid made here (:func:`made_grid`) is SceneWorld's: its rows, columns and
     blocked samples against ``scene.world.grid.*``, at the scene's cell over the whole world.
+    From libcvc 4.0.11 SceneWorld publishes the flat world's grid with its walls blocked
+    (:func:`standing`), while the grid made here is the ground's own, so either count agrees.
     "" when they agree, or SceneWorld has published none of this world yet; else what differs."""
     rows = host.get("scene.world.grid.rows")
     if rows in (None, "") or not _taken(host):
@@ -443,6 +536,13 @@ def check(host, g=None) -> str:
     got = (g.rows(), g.cols(), int(g.occupied_count()))
     if got == want:
         return ""
+    if got[:2] == want[:2] and kind(host) == "flat":
+        try:
+            got = (*got[:2], int(np.count_nonzero(standing(host, g))))
+        except (OSError, ValueError) as e:
+            return f"the flat world's grid: what stands on its ground is unknown here ({e})"
+        if got == want:
+            return ""
     return (f"the {source(host)} world's grid here is {got[0]} x {got[1]} with {got[2]} blocked, "
             f"SceneWorld's {want[0]} x {want[1]} with {want[2]}")  # fmt: skip
 

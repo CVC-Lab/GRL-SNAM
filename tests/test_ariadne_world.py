@@ -66,6 +66,48 @@ def test_no_document_picks_a_world_in_its_init(name):
     assert '(state-set "nav_grid.half" "600")' in init
 
 
+def _flat_host(document, nodes="square,wall_s,wall_n,wall_w,wall_e"):
+    """A host on ``document`` with the flat world on, as SceneWorld names it once it has taken it
+    (``scene.world.*``)."""
+    keys = {"scene.world.source": "flat", "scene.world.kind": "flat",
+            "scene.world.status": f"flat (flat, {nodes}): ready", "scene.world.node": nodes}  # fmt: skip
+    return types.SimpleNamespace(document=str(document), get=keys.get)
+
+
+@pytest.mark.parametrize("name", DOCS)
+def test_what_stands_on_each_document_s_flat_square_is_its_walls(name):
+    boxes = {
+        node: (fp, top) for node, fp, top in _world.flat_boxes(_flat_host(Path(_host.DOCS) / name))
+    }
+    assert sorted(boxes) == ["wall_e", "wall_n", "wall_s", "wall_w"]
+    inner, outer = 94.38, 96.8  # each wall is the square's edge band, 2.42 m (half a Humvee) wide
+    want = {"wall_s": (-outer, -outer, outer, -inner), "wall_n": (-outer, inner, outer, outer),
+            "wall_w": (-outer, -outer, -inner, outer), "wall_e": (inner, -outer, outer, outer)}  # fmt: skip
+    for node, (fp, top) in boxes.items():
+        assert np.allclose(fp, want[node], atol=1e-9) and top == pytest.approx(5.808)
+        assert top >= _world.STANDS  # each one blocks SceneWorld's grid from libcvc 4.0.11
+
+
+def test_what_stands_is_read_in_either_style_and_a_turned_box_is_refused(tmp_path):
+    doc = tmp_path / "flat.ari"
+    doc.write_text(
+        "scene:\n  nodes:\n"
+        "    - node: ground\n      world: flat\n      source: { box: { size: [40, 40, 1] } }\n"
+        "      body: static\n"
+        "    - node: block  # block style\n      world: flat\n      source:\n        box:\n"
+        "          size: [4, 2, 3]\n      transform:\n        position: [10, -5, 1.5]\n"
+        "      body: static\n"
+        "    - { node: crate, world: flat, source: { box: { size: [2, 2, 2] } },\n"
+        "        transform: { position: [0, 0, 1] }, body: { mass: 50 } }\n"
+        "    - { node: turned, world: flat, source: { box: { size: [2, 2, 2] } },\n"
+        "        transform: { position: [0, 0, 1], rotation: [0, 0, 45] }, body: static }\n"
+    )
+    boxes = _world.flat_boxes(_flat_host(doc, "ground,block,crate"))
+    assert boxes == [("block", (8.0, -6.0, 12.0, -4.0), 3.0)]  # the crate moves, so it is left out
+    with pytest.raises(ValueError, match="turned"):
+        _world.flat_boxes(_flat_host(doc, "ground,block,turned"))
+
+
 # ── headless ───────────────────────────────────────────────────────────────────────────────────
 
 
@@ -124,11 +166,14 @@ def test_the_grid_a_port_drives_on_is_scene_worlds(name, node, shape, cell, monk
         assert w.kind == name and w.occ.shape == shape == (g.rows(), g.cols())
         assert np.array_equal(w.occ, np.asarray(g.occupancy()))
         assert w.bounds == tuple(g.bounds())
-        # SceneWorld's own summary of the world on agrees (the scene's cell, the whole world).
-        assert (
-            int(host.get("scene.world.grid.occupied"))
-            == host.runtime.grid(node, 2.0).occupied_count()
-        )
+        # SceneWorld's own summary of the world on agrees (the scene's cell, the whole world). On
+        # the flat world, from libcvc 4.0.11 (transfix/libcvc#1547), the summary also blocks the
+        # walls standing on the ground. The ground's grid, which the port drives on, leaves the
+        # walls to its walled edge.
+        whole = host.runtime.grid(node, 2.0)
+        counts = {whole.occupied_count(), int(np.count_nonzero(_world.standing(host, whole)))}
+        assert int(host.get("scene.world.grid.occupied")) in counts
+        assert len(counts) == (2 if name == "flat" else 1)  # the walls block samples of their own
         assert (w.geometry is not None) == (name == "generated")
     finally:
         host.close()
