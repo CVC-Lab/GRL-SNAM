@@ -435,7 +435,7 @@ def check(host, g=None) -> str:
     blocked samples against ``scene.world.grid.*``, at the scene's cell over the whole world.
     "" when they agree, or SceneWorld has published none of this world yet; else what differs.
 
-    On a flat world SceneWorld (libcvc 4.0.10+, libcvc#1547) also blocks the samples under what
+    On a flat world SceneWorld (libcvc 4.0.11+, libcvc#1547) also blocks the samples under what
     stands on the ground (the world's other static nodes: the documents' walls), which a flat
     grid made here does not have; there it may block more samples, never fewer."""
     rows = host.get("scene.world.grid.rows")

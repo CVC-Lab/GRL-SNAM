@@ -154,7 +154,7 @@ def test_the_grid_a_port_drives_on_is_scene_worlds(name, node, shape, cell, monk
         assert np.array_equal(w.occ, np.asarray(g.occupancy()))
         assert w.bounds == tuple(g.bounds())
         # SceneWorld's own summary of the world on agrees (the scene's cell, the whole world). On
-        # the flat world, libcvc 4.0.10+ (libcvc#1547) also blocks the samples under its walls,
+        # the flat world, libcvc 4.0.11+ (libcvc#1547) also blocks the samples under its walls,
         # which the ground's own grid blocks only at its edge.
         whole = host.runtime.grid(node, 2.0)
         want = {whole.occupied_count()}
