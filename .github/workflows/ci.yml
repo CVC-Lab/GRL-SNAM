@@ -128,7 +128,7 @@ jobs:
 
           echo "== pytest (under coverage) =="
           # Scope + omits are read from pyproject.toml [tool.coverage]. The CoPH live parity runs
-          # (about 12 minutes) are the coph-parity job's, below.
+          # (about 4 minutes of torch) are the coph-parity job's, below.
           "${PY}" -m coverage run -m pytest -q -m "not coph_parity"
 
           echo "== coverage gate (>= ${COVERAGE_MIN}%) =="
@@ -146,7 +146,7 @@ jobs:
 
   # CoPH's live parity (tests/coph/test_native_parity.py; libcvc's NAV-COPH-ROADMAP.md §4.6): the
   # vendored torch crossing against libcvc's native fleet (pycvc.NavCophFleet), whole runs side by
-  # side, about 12 minutes. NavCophFleet is in pycvc 4.0.10 and later, which the grl-snam closure
+  # side, about 4 minutes. NavCophFleet is in pycvc 4.0.10 and later, which the grl-snam closure
   # takes from the cvcpkg catalog. A job of its own, beside the matrix and without coverage, so the
   # test legs keep their length; the module's quick tests (the draws, the configuration) run there.
   coph-parity:

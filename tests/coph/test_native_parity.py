@@ -72,7 +72,12 @@ shaping jump with the goal as the target, where ``Learner.shaping_energy`` uses
 difference at the goal, so ``test_the_shaping_jumps_match`` checks that and reports an expected
 failure for exactly that cause; it passes once libcvc books the jump at the navigation target.
 
-**Running it.** The run takes about 12 minutes, almost all of it torch, so these tests carry the
+**Sums.** ``coph_energy`` adds its terms one by one in order. Python 3.12's ``sum`` of floats is
+compensated (Neumaier), so it can differ from that in the last bit; ``_fold`` adds the same way
+the C++ does, and every sum here that stands for a native total uses it.
+
+**Running it.** The run takes about 4 minutes on a CI runner (5 on an idle Windows box), almost
+all of it torch, so these tests carry the
 ``coph_parity`` marker: CI's test matrix deselects them and its ``coph-parity`` job runs them. The
 quick tests (the draws, the configuration) run everywhere. Locally::
 
@@ -114,7 +119,16 @@ FLEET_SEED = 7  # the native fleet's draws, as libcvc's long run and test_pycvc_
 COMMUNICATION = dict(byte_budget=4000000, ttl=300.0)  # G12's
 ENERGY_RTOL = 1e-9
 BYTES_RTOL = 0.02
-RUN = pytest.mark.coph_parity  # the tests that need the two runs (about 12 minutes)
+RUN = pytest.mark.coph_parity  # the tests that need the two runs (about 4 minutes)
+
+
+def _fold(values) -> float:
+    """``values`` added one by one, left to right, as ``coph_energy`` adds them (not ``sum``,
+    which compensates from Python 3.12 on)."""
+    total = 0.0
+    for v in values:
+        total += v
+    return total
 
 
 class FleetDraws:
@@ -348,7 +362,7 @@ def test_the_energy_accounts_match(torch_run, native_run):
         mine = {}
         for key in ("work", "heat", "kinetic_change", "residual"):
             terms = [s[key] for s in steps]
-            mine[key] = sum(terms, 0.0)
+            mine[key] = _fold(terms)
             if key == "residual":
                 continue
             scale = sum(abs(t) for t in terms)
@@ -383,7 +397,7 @@ def test_the_shaping_jumps_match(spec, torch_run, native_run):
         updates, reports = torch_run["updates"][i], native_run.updates(i)
         assert len(updates) == len(reports), f"agent {i}: {len(updates)} vs {len(reports)} updates"
         native = [r["report"]["shaping_jump"] for r in reports]
-        assert native_run.energy(i)["shaping_jumps"] == sum(native, 0.0)
+        assert native_run.energy(i)["shaping_jumps"] == _fold(native)
         scales = []
         for k, (u, theirs) in enumerate(zip(updates, native)):
             q = torch_run["samples"][i][u["tick"]]["x"][:2]
@@ -401,9 +415,9 @@ def test_the_shaping_jumps_match(spec, torch_run, native_run):
             if abs((goal[1] - goal[0]) - theirs) > ENERGY_RTOL * scale:
                 off_goal.append(f"{where}: torch at the goal {goal[1] - goal[0]!r} vs {theirs!r}")
             scales.append(scale)
-        mine = sum((u["diagnostic"]["shaping_jump"] for u in updates), 0.0)
-        if abs(mine - sum(native, 0.0)) > ENERGY_RTOL * sum(scales):
-            sums.append(f"agent {i}: torch {mine!r} vs native {sum(native, 0.0)!r}")
+        mine = _fold(u["diagnostic"]["shaping_jump"] for u in updates)
+        if abs(mine - _fold(native)) > ENERGY_RTOL * sum(scales):
+            sums.append(f"agent {i}: torch {mine!r} vs native {_fold(native)!r}")
     if off_target and not off_goal:
         pytest.xfail(
             f"libcvc books {len(off_target)} shaping jumps at the goal, not at the navigation "
