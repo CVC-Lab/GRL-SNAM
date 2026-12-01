@@ -92,6 +92,35 @@ def _open(doc="live.ari", mode="headless", path=None, **flags):
     return host
 
 
+def _walls(text):
+    """The flat world's walls in a document: each one's box (centre, size), m."""
+    found = re.findall(r"node: (\w+), world: flat, source: \{ box: \{ size: \[([^\]]+)\] \} \},"
+                       r"\s*transform: \{ position: \[([^\]]+)\] \}", text)  # fmt: skip
+    assert found, "the document's flat world has no walls"
+
+    def floats(s):
+        return tuple(float(v) for v in s.split(","))
+
+    return [(floats(at), floats(size)) for _, size, at in found]
+
+
+def _stood_on(g, boxes, stands=0.5):
+    """A flat ground's grid ``g`` (its top at z 0) with the samples under each box that stands
+    ``stands`` m or more over it blocked, as SceneWorld blocks what stands on a flat ground
+    (libcvc#1547, ``SceneWorld::grid_of_world_on``)."""
+    occ = np.array(g.occupancy(), np.uint8)
+    x0, y0, x1, y1 = g.bounds()
+    xs = np.linspace(x0, x1, g.cols())
+    ys = np.linspace(y0, y1, g.rows())
+    for (cx, cy, cz), (sx, sy, sz) in boxes:
+        if cz + 0.5 * sz < stands:
+            continue
+        cols = np.abs(xs - cx) <= 0.5 * sx + 1e-6
+        rows = np.abs(ys - cy) <= 0.5 * sy + 1e-6
+        occ[np.ix_(rows, cols)] = 1
+    return occ
+
+
 class _Spy:
     """An AriApp's grid(), recorded."""
 
@@ -124,11 +153,14 @@ def test_the_grid_a_port_drives_on_is_scene_worlds(name, node, shape, cell, monk
         assert w.kind == name and w.occ.shape == shape == (g.rows(), g.cols())
         assert np.array_equal(w.occ, np.asarray(g.occupancy()))
         assert w.bounds == tuple(g.bounds())
-        # SceneWorld's own summary of the world on agrees (the scene's cell, the whole world).
-        assert (
-            int(host.get("scene.world.grid.occupied"))
-            == host.runtime.grid(node, 2.0).occupied_count()
-        )
+        # SceneWorld's own summary of the world on agrees (the scene's cell, the whole world). On
+        # the flat world, libcvc 4.0.11+ (libcvc#1547) also blocks the samples under its walls,
+        # which the ground's own grid blocks only at its edge.
+        whole = host.runtime.grid(node, 2.0)
+        want = {whole.occupied_count()}
+        if name == "flat":
+            want.add(int(_stood_on(whole, _walls(_doc("live.ari"))).sum()))
+        assert int(host.get("scene.world.grid.occupied")) in want
         assert (w.geometry is not None) == (name == "generated")
     finally:
         host.close()

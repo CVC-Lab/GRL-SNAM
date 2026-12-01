@@ -433,7 +433,11 @@ def generated(host):
 def check(host, g=None) -> str:
     """Whether the grid made here (:func:`made_grid`) is SceneWorld's: its rows, columns and
     blocked samples against ``scene.world.grid.*``, at the scene's cell over the whole world.
-    "" when they agree, or SceneWorld has published none of this world yet; else what differs."""
+    "" when they agree, or SceneWorld has published none of this world yet; else what differs.
+
+    On a flat world SceneWorld (libcvc 4.0.11+, libcvc#1547) also blocks the samples under what
+    stands on the ground (the world's other static nodes: the documents' walls), which a flat
+    grid made here does not have; there it may block more samples, never fewer."""
     rows = host.get("scene.world.grid.rows")
     if rows in (None, "") or not _taken(host):
         return ""
@@ -442,6 +446,9 @@ def check(host, g=None) -> str:
     g = g if g is not None else made_grid(host, scene_cell(host), 0.0)
     got = (g.rows(), g.cols(), int(g.occupied_count()))
     if got == want:
+        return ""
+    stands = kind(host) == "flat" and len(nodes(host)) > 1  # what stands on the ground
+    if stands and got[:2] == want[:2] and got[2] < want[2]:
         return ""
     return (f"the {source(host)} world's grid here is {got[0]} x {got[1]} with {got[2]} blocked, "
             f"SceneWorld's {want[0]} x {want[1]} with {want[2]}")  # fmt: skip
