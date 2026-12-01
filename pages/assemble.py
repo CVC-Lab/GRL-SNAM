@@ -79,6 +79,13 @@ fetches nothing from another origin, and Austin's 10 MB load only for those who 
 (a checkpoint already deployed on the same scenario is read back). ``--scrub-reports`` takes
 reports deployed before instead, and deploys nothing.
 
+``--coph-native LIBCVC`` adds the CoPH page's native arm, coph/native/ beside coph/live/:
+libcvc's own crossing demo (``examples/ariadne/python/coph.py`` and ``coph.ari``, copied from
+LIBCVC, the libcvc checkout ``--host`` was built from, 4.0.10 or later) run by
+``pages/coph_native.py`` on pycvc's NavCophFleet, libcvc's C++ CoPH. It is computed in the page as
+it runs: no torch, no run file, nothing baked here. ``--coph-native-only`` writes it alone at
+``--out``.
+
 Standard library only (the deploy is a subprocess); grl_snam's files are the ones git tracks
 when the repo is a git checkout, else every file under grl_snam/ but caches.
 """
@@ -141,6 +148,18 @@ COPH_PAGE = "coph/live"
 COPH_TITLE = "GRL-SNAM: CoPH-Stagewise in 3-D"
 COPH_ENV = "GRL_SNAM_COPH_DEMO"
 COPH_LIVE = ("<!-- coph-live:", "<!-- /coph-live -->")
+#: The CoPH page's native arm (--coph-native): libcvc's own crossing demo computed in the page on
+#: pycvc's NavCophFleet (libcvc's C++ CoPH, 4.0.10+), no torch and no run file. Where it goes,
+#: beside coph/live/; its title; the poster's link to it (pages/coph_native_link.html, put in
+#: place of the poster's marker line only with the page: the poster has no link to it otherwise,
+#: so a site that serves the poster as it is has none to cut); its program (pages/coph_native.py)
+#: and the demo's files in the libcvc checkout.
+COPH_NATIVE_PAGE = "coph/native"
+COPH_NATIVE_TITLE = "GRL-SNAM: CoPH computed in your browser"
+COPH_NATIVE_MARK = "<!-- coph-native:"
+COPH_NATIVE_LINK = REPO / "pages" / "coph_native_link.html"
+COPH_NATIVE_PROGRAM = "coph_native.py"
+COPH_NATIVE_DEMO = ("examples/ariadne/python/coph.py", "examples/ariadne/python/coph.ari")
 #: ariglx-web's files, as its recipe installs them in share/ariglx-web.
 HOST_FILES = ("index.html", "ariglx.js", "ariglx.wasm", "python312.zip", "arigl-web.js",
               "arigl-web.css", "LICENSE", "THIRD_PARTY_NOTICES.md")  # fmt: skip
@@ -340,6 +359,45 @@ def coph_page(host: Path, page: Path, runs, vehicle: Path | None = None) -> dict
     (page / "ariadne.config.json").write_text(json.dumps(config, indent=2) + "\n")
     print(f"assemble: {page}: grl_snam_web.zip ({n} files), run files for {', '.join(demos)}")
     return config
+
+
+def coph_native_page(host: Path, page: Path, libcvc: Path) -> dict:
+    """The CoPH page's native arm at ``page`` (made here): ariglx-web running pages/coph_native.py,
+    which runs libcvc's crossing demo (``coph.py`` and ``coph.ari``, copied from the libcvc checkout
+    ``libcvc``, the one ariglx-web was built from) on pycvc's NavCophFleet, computed in the page.
+    It needs neither grl_snam nor torch: pycvc and numpy are in the page's module."""
+    demo = [libcvc / rel for rel in COPH_NATIVE_DEMO]
+    missing = [str(p) for p in demo if not p.is_file()]
+    if missing:
+        sys.exit(f"assemble: --coph-native: no {', '.join(missing)} (libcvc 4.0.10 or later has "
+                 "the crossing demo on NavCophFleet)")  # fmt: skip
+    page.mkdir(parents=True)
+    for name in HOST_FILES:
+        shutil.copy2(host / name, page / name)
+    shutil.copy2(REPO / "pages" / COPH_NATIVE_PROGRAM, page / COPH_NATIVE_PROGRAM)
+    for p in demo:
+        shutil.copy2(p, page / p.name)
+    config = {
+        "title": COPH_NATIVE_TITLE,
+        "src": COPH_NATIVE_PROGRAM,
+        "src_param": False,
+        "preload": [p.name for p in demo],
+    }
+    (page / "ariadne.config.json").write_text(json.dumps(config, indent=2) + "\n")
+    print(f"assemble: {page}: libcvc's crossing demo ({', '.join(p.name for p in demo)})")
+    return config
+
+
+def link_native(poster: Path) -> None:
+    """The CoPH poster (``poster``/index.html) with its link to the native arm: the poster's
+    marker line replaced by pages/coph_native_link.html."""
+    index = poster / "index.html"
+    lines = index.read_text().splitlines(keepends=True)
+    at = [i for i, line in enumerate(lines) if line.strip().startswith(COPH_NATIVE_MARK)]
+    if len(at) != 1:
+        sys.exit(f"assemble: {index} has {len(at)} '{COPH_NATIVE_MARK}' marker lines, not one")
+    lines[at[0] : at[0] + 1] = [COPH_NATIVE_LINK.read_text()]
+    index.write_text("".join(lines))
 
 
 def check_libcvc(reports, expect: str | None) -> None:
@@ -643,12 +701,23 @@ def main(argv=None) -> int:
     ap.add_argument("--coph-cache", type=Path, default=None, metavar="DIR",
                     help="keep the CoPH demos' episodes and run files here between builds "
                          "(default: a temporary directory)")  # fmt: skip
+    ap.add_argument("--coph-native", type=Path, default=None, metavar="LIBCVC",
+                    help=f"add the CoPH page's native arm ({COPH_NATIVE_PAGE}/: libcvc's crossing "
+                         "demo computed in the page), its files from LIBCVC, the libcvc checkout "
+                         "--host was built from (4.0.10+)")  # fmt: skip
+    ap.add_argument(
+        "--coph-native-only",
+        action="store_true",
+        help="write the native arm alone at --out (for another site to serve)",
+    )
     ap.add_argument("--expect-libcvc", default=None, metavar="VERSION",
                     help="the libcvc --host is built from (e.g. 4.0.0): refuse runs deployed on "
                          "another, whose generated world the page would not draw the same")  # fmt: skip
     a = ap.parse_args(argv)
-    if sum((a.learn_only, a.scrub_only, a.coph_only)) > 1:
-        sys.exit("assemble: one of --learn-only, --scrub-only and --coph-only")
+    if sum((a.learn_only, a.scrub_only, a.coph_only, a.coph_native_only)) > 1:
+        sys.exit("assemble: one of --learn-only, --scrub-only, --coph-only and --coph-native-only")
+    if a.coph_native_only and a.coph_native is None:
+        sys.exit("assemble: --coph-native-only takes its files from --coph-native LIBCVC")
     if a.scrub_city and ((a.scrub_world != "data" and not a.scrub_austin)
                          or "://" not in a.scrub_city):  # fmt: skip
         sys.exit("assemble: --scrub-city is a data world's city, a URI the page can fetch "
@@ -695,6 +764,8 @@ def main(argv=None) -> int:
             scrub_page(a.host, a.out, reports, vehicle)
         elif a.coph_only:
             coph_page(a.host, a.out, coph_runs, vehicle)
+        elif a.coph_native_only:
+            coph_native_page(a.host, a.out, a.coph_native)
         else:
             shutil.copytree(SITE_SRC, a.out)
             for dest, src in FIGURES.items():
@@ -714,6 +785,9 @@ def main(argv=None) -> int:
                 coph_page(a.host, a.out / COPH_PAGE, coph_runs, vehicle)
             else:  # the poster without its links to a page the site does not have
                 drop_card(a.out / "coph", COPH_LIVE, picture=None)
+            if a.coph_native is not None:
+                coph_native_page(a.host, a.out / COPH_NATIVE_PAGE, a.coph_native)
+                link_native(a.out / "coph")
     finally:
         for t in (tmp, coph_tmp):
             if t:

@@ -9,10 +9,12 @@ checks this repo out and calls the scripts below.
 | File | What it does |
 |---|---|
 | `build-ariglx-web.sh` | builds `ariglx-web` from a libcvc checkout with its recipe's own script: the single-threaded build (`wasm`), lean tier; tools, emsdk and the wasm deps from cvcpkg |
-| `assemble.py` | writes the site (`site/` at the root, `learn/`, with `--scrub` `scrub/`, with `--scrub-austin` `scrub-austin/` beside it, and with `--coph` `coph/live/` inside the poster), or with `--learn-only` / `--scrub-only` / `--coph-only` one page alone: the host, `main.py`, `grl_snam_web.zip`, the page's data, `ariadne.config.json` with every preload |
+| `assemble.py` | writes the site (`site/` at the root, `learn/`, with `--scrub` `scrub/`, with `--scrub-austin` `scrub-austin/` beside it, with `--coph` `coph/live/` inside the poster, and with `--coph-native LIBCVC` `coph/native/` beside it), or with `--learn-only` / `--scrub-only` / `--coph-only` / `--coph-native-only` one page alone: the host, `main.py`, `grl_snam_web.zip`, the page's data, `ariadne.config.json` with every preload |
+| `coph_native.py` | the program the CoPH page's native arm (`coph/native/`) runs: libcvc's crossing demo (`coph.py` and `coph.ari`, copied from the libcvc checkout `--host` was built from, 4.0.10+) on pycvc's `NavCophFleet`, computed in the page, its Host adopting the page's |
+| `coph_native_link.html` | the poster's link to `coph/native/`, which `assemble.py --coph-native` puts in place of the poster's `<!-- coph-native:` marker line |
 | `main.py` | the program a page runs in place of a document: unpacks `grl_snam_web.zip` and runs a port (`args`: `["learn", ...]`, `["scrub", "--view", ...]`) |
-| `smoke.mjs` | loads the site in headless Chrome as Pages serves it: learn must start, run its frames and make learn-report's claims in the page; scrub (`--scrub`, and each page on a city, `--city-scrub`) must start, show a checkpoint, draw the world its runs drove on and its cars (the Humvee's model when the page ships it) and run its frames, and it says the frames a second; the CoPH page (`--coph`) must play each demo's run file, walkthrough and all |
-| `site/` | the landing page, and `site/coph/`: the CoPH poster (demo 2a's walkthrough video, the results the reference establishes and what it does not), copied as it is. It loads nothing outside `coph/`, so another site can serve it beside its own landing page. Its links to `live/` (between `<!-- coph-live:` marks) are dropped when the site has no CoPH page |
+| `smoke.mjs` | loads the site in headless Chrome as Pages serves it: learn must start, run its frames and make learn-report's claims in the page; scrub (`--scrub`, and each page on a city, `--city-scrub`) must start, show a checkpoint, draw the world its runs drove on and its cars (the Humvee's model when the page ships it) and run its frames, and it says the frames a second; the CoPH page (`--coph`) must play each demo's run file, walkthrough and all; its native arm (`--coph-native`) must compute the crossing, packets and all |
+| `site/` | the landing page, and `site/coph/`: the CoPH poster (demo 2a's walkthrough video, the results the reference establishes and what it does not), copied as it is. It loads nothing outside `coph/`, so another site can serve it beside its own landing page. Its links to `live/` (between `<!-- coph-live:` marks) are dropped when the site has no CoPH page. It has no link to `native/` until `assemble.py --coph-native` puts one in place of its `<!-- coph-native:` marker line, so a site that serves it as it is has none to cut |
 
 ## From another repository's workflow
 
@@ -48,9 +50,16 @@ python3 grl-snam/pages/assemble.py --host ariglx-web/share/ariglx-web --scrub-on
 python3 grl-snam/pages/assemble.py --host ariglx-web/share/ariglx-web --coph-only \
   --out _site/coph/live --python "$PREFIX/bin/python3.12" --coph-cache DIR3
 
+# the CoPH page's native arm, beside it: libcvc's crossing demo computed in the page (no torch, no
+# run file), its files from the libcvc checkout ariglx-web was built from (4.0.10+). Put
+# pages/coph_native_link.html in place of the poster's <!-- coph-native: marker line to link it.
+python3 grl-snam/pages/assemble.py --host ariglx-web/share/ariglx-web --coph-native-only \
+  --coph-native libcvc --out _site/coph/native
+
 # check them where your site serves them (Node 22; Chrome or Chromium)
 node grl-snam/pages/smoke.mjs --site _site --base /your-site/ --learn learn/ --scrub scrub/ \
-  --city-scrub scrub-austin/ --coph coph/live/ --no-landing --chrome "$CHROME" --shots shots
+  --city-scrub scrub-austin/ --coph coph/live/ --coph-native coph/native/ --no-landing \
+  --chrome "$CHROME" --shots shots
 ```
 
 Serving the poster (`pages/site/coph/`) as it is with no CoPH page beside it leaves its links to

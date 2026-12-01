@@ -331,6 +331,96 @@ def test_assemble_refuses_what_the_coph_page_cannot_show(tmp_path, site):
                        "--learn-only"])  # fmt: skip
 
 
+def _libcvc_demo(tmp_path):
+    """A stand-in libcvc checkout: the crossing demo's two files, all --coph-native copies."""
+    root = tmp_path / "libcvc"
+    for rel in ("examples/ariadne/python/coph.py", "examples/ariadne/python/coph.ari"):
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text(f"stand-in {rel}\n")
+    return root
+
+
+def test_the_coph_native_arm_runs_libcvcs_crossing_demo(tmp_path, site):
+    """--coph-native-only: ariglx-web running pages/coph_native.py, libcvc's coph.py and coph.ari
+    preloaded beside it. No grl_snam, no run file: the demo is computed in the page."""
+    assemble = _pages_module("assemble")
+    out = tmp_path / "other" / "coph" / "native"
+    assert assemble.main(["--host", str(site / "learn"), "--out", str(out), "--coph-native-only",
+                          "--coph-native", str(_libcvc_demo(tmp_path))]) == 0  # fmt: skip
+    config = json.loads((out / "ariadne.config.json").read_text())
+    assert config["src"] == "coph_native.py" and config["src_param"] is False
+    assert config["preload"] == ["coph.py", "coph.ari"] and "args" not in config
+    for name in ("coph_native.py", *config["preload"], *assemble.HOST_FILES):
+        assert (out / name).is_file(), name
+    assert not (out / "grl_snam_web.zip").exists() and not (out / "main.py").exists()
+
+
+def test_the_poster_links_the_native_arm_only_with_it(tmp_path, site):
+    """--coph-native puts the page at coph/native/ and the poster's link to it in place of its
+    marker. The poster as the repository has it, which another site serves as it is, links to no
+    native page, so that site has nothing to cut."""
+    assemble = _pages_module("assemble")
+    assert 'href="native/"' not in (site / "coph" / "index.html").read_text()
+    assert 'href="native/"' not in (assemble.SITE_SRC / "coph" / "index.html").read_text()
+    out = tmp_path / "_site"
+    assert assemble.main(["--host", str(site / "learn"), "--out", str(out), "--coph-native",
+                          str(_libcvc_demo(tmp_path))]) == 0  # fmt: skip
+    poster = (out / "coph" / "index.html").read_text()
+    assert 'href="native/"' in poster and assemble.COPH_NATIVE_MARK not in poster
+    assert (out / "coph" / "native" / "coph.py").is_file()
+    assert "coph-live" not in poster  # no coph/live/ here: its links are cut, as before
+
+
+def test_assemble_refuses_a_native_arm_without_libcvcs_demo(tmp_path, site):
+    assemble = _pages_module("assemble")
+    host = str(site / "learn")
+    with pytest.raises(SystemExit, match="libcvc 4.0.10 or later"):
+        assemble.main(["--host", host, "--out", str(tmp_path / "o"), "--coph-native-only",
+                       "--coph-native", str(tmp_path / "no-libcvc")])  # fmt: skip
+    with pytest.raises(SystemExit, match="takes its files from --coph-native"):
+        assemble.main(["--host", host, "--out", str(tmp_path / "o"), "--coph-native-only"])
+
+
+def test_coph_native_adopts_the_pages_host_and_reports(tmp_path, monkeypatch, capsys):
+    """pages/coph_native.py runs coph.main with the Host's mode left to the default, which adopts
+    the page's host: pycvc.ari.main_args says "window" when no flag is given, and only the default
+    adopts a scripting host. Then it reports from the page's frames: running, and every 150 frames
+    the time and the packets, which pages/smoke.mjs reads."""
+    import types
+
+    seen = {}
+    coph = types.ModuleType("coph")
+    coph.main_args = lambda argv=None: SimpleNamespace(mode="window", frames=0, rest=[])
+
+    def main(argv):
+        seen["mode"] = coph.main_args(argv).mode
+        return 0
+
+    coph.main = main
+    hooks = []
+    state = {"stats.time": "18.0", "stats.packets": "12 sent, 12 delivered (12 accepted)",
+             "stats.status": "crossing"}  # fmt: skip
+    host = SimpleNamespace(on_frame=hooks.append, get=lambda k, d=None: state.get(k, d))
+    pycvc = types.ModuleType("pycvc")
+    ari = types.ModuleType("pycvc.ari")
+    ari.current_host = lambda: host
+    pycvc.ari = ari
+    monkeypatch.setitem(sys.modules, "coph", coph)
+    monkeypatch.setitem(sys.modules, "pycvc", pycvc)
+    monkeypatch.setitem(sys.modules, "pycvc.ari", ari)
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    monkeypatch.chdir(tmp_path)
+    native = _pages_module("coph_native")
+    assert native.main([]) == 0
+    assert seen["mode"] is None and len(hooks) == 1
+    for _ in range(native.REPORT_EVERY):
+        hooks[0](1 / 30)
+    err = capsys.readouterr().err
+    assert "grl-snam: coph-native: started in" in err and "grl-snam: coph-native: running" in err
+    assert ("grl-snam: coph-native: t = 18.0 s, packets 12 sent, 12 delivered (12 accepted); "
+            "crossing") in err  # fmt: skip
+
+
 def test_the_site_with_the_scrub_page(tmp_path, site):
     assemble = _pages_module("assemble")
     out = tmp_path / "_site"

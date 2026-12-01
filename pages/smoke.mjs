@@ -3,7 +3,7 @@
 //
 //   node pages/smoke.mjs --site _site --chrome <chrome or chromium> [--base /GRL-SNAM/] [--shots DIR]
 //        [--learn learn/] [--no-learn] [--scrub scrub/] [--city-scrub scrub-austin/]...
-//        [--coph coph/live/] [--no-landing]
+//        [--coph coph/live/] [--coph-native coph/native/] [--no-landing]
 //
 // It serves the site at --base (the project site's path on github.io) on 127.0.0.1, with an
 // ordinary site's headers: no COOP/COEP, as GitHub Pages sends none (the single-threaded ariglx-web
@@ -33,7 +33,12 @@
 //     demo it has (?demo=crossing, ?demo=hazard): grl-snam ariadne coph must start in the page
 //     on that demo's run file (its stderr says which, and the size it draws at), run its frames
 //     with the walkthrough playing, and still run 5 s later; no traceback, no CSP violation. It
-//     says the frames a second, as for scrub.
+//     says the frames a second, as for scrub;
+//   - the CoPH page's native arm (--coph-native, the path under --base: assemble.py
+//     --coph-native's coph/native/): libcvc's crossing demo must start in the page
+//     (pages/coph_native.py says so on stderr), compute the crossing as it runs (its stderr says
+//     the simulated time and the packets every 150 frames: the time must move on and packets be
+//     sent), and still run 5 s later; no traceback, no CSP violation.
 //
 // --shots writes each page as DIR/<name>.png. Exit status 0 when every case passes.
 
@@ -51,14 +56,15 @@ const opt = (name, dflt) => {
 const SITE = opt('--site'), CHROME = opt('--chrome'), SHOTS = opt('--shots');
 const BASE = opt('--base', '/GRL-SNAM/'), LEARN = opt('--learn', 'learn/'), SCRUB = opt('--scrub');
 const CITY_SCRUBS = argv.flatMap((a, i) => a === '--city-scrub' ? [argv[i + 1]] : []);
-const COPH = opt('--coph');
+const COPH = opt('--coph'), COPH_NATIVE = opt('--coph-native');
 const LANDING = !argv.includes('--no-landing'), DO_LEARN = !argv.includes('--no-learn');
 const sub = p => p === undefined || (p.endsWith('/') && !p.startsWith('/'));
 if (!SITE || !CHROME || !BASE.startsWith('/') || !BASE.endsWith('/') || !sub(LEARN) ||
-    !sub(SCRUB) || !sub(COPH) || !CITY_SCRUBS.every(p => p !== undefined && sub(p))) {
+    !sub(SCRUB) || !sub(COPH) || !sub(COPH_NATIVE) ||
+    !CITY_SCRUBS.every(p => p !== undefined && sub(p))) {
   console.error('usage: smoke.mjs --site DIR --chrome PATH [--base /PATH/] [--shots DIR] ' +
                 '[--learn PATH/] [--no-learn] [--scrub PATH/] [--city-scrub PATH/]... ' +
-                '[--coph PATH/] [--no-landing]');
+                '[--coph PATH/] [--coph-native PATH/] [--no-landing]');
   process.exit(2);
 }
 const TIMEOUT_MS = Number(process.env.GRL_SNAM_SMOKE_TIMEOUT_MS || 600000);
@@ -356,6 +362,45 @@ try {
            `state ${later.state}; csp ${later.csp.join(', ')}; warnings ${later.warnings.length}`);
     if (later.warnings.length) console.log('      warnings: ' + later.warnings.slice(0, 5).join(' | '));
     if (SHOTS) await page.screenshot(path.join(SHOTS, `coph-${demo}.png`));
+    await page.close();
+  }
+
+  // coph/native/: libcvc's crossing demo (coph.py) on pycvc's NavCophFleet, computed in the page.
+  // pages/coph_native.py says when it is running, then every 150 frames the simulated time, the
+  // packets and the agents' status ("grl-snam: coph-native: t = 18.0 s, packets 12 sent, 12
+  // delivered (12 accepted); ...").
+  if (COPH_NATIVE) {
+    const name = 'coph native';
+    const t0 = Date.now();
+    const page = await openPage(`${ORIGIN}${BASE}${COPH_NATIVE}`);
+    const status = l => /^grl-snam: coph-native: t = ([\d.]+) s, packets (\d+) sent/.exec(l);
+    const moved = v => v.log.some(l => { const m = status(l); return m && +m[1] > 0 && +m[2] > 0; });
+    const v = await watch(page, moved);
+    const secs = ((Date.now() - t0) / 1000).toFixed(1);
+    const started = v.log.find(l => /^grl-snam: coph-native: started in/.test(l)) || '';
+    const tb = v.log.findIndex(l => /^Traceback/.test(l));
+    const running = v.state === 'running' &&
+                    v.log.some(l => /^grl-snam: coph-native: running/.test(l));
+    record(`${name} starts in the page and runs its frames (${secs} s; ${started})`,
+           running && tb < 0,
+           running && tb < 0 ? '' : `state ${v.state}: ${v.status || ''}\n      ` +
+             v.log.slice(tb >= 0 ? tb : -25).join('\n      '));
+    const last = [...v.log].reverse().find(l => status(l)) || '';
+    record(`${name} computes the crossing in the page, packets and all`, moved(v),
+           last || 'no "grl-snam: coph-native: t = ..." line');
+    const fps = await page.evaluate(
+        'new Promise(res => { let n = 0; const t0 = performance.now(); const f = t => { ++n; ' +
+        'if (t - t0 < 3000) requestAnimationFrame(f); else res(n / ((t - t0) / 1000)); }; ' +
+        'requestAnimationFrame(f); })');
+    console.log(`      ${name} runs at ${Number(fps).toFixed(1)} frames a second here`);
+    await new Promise(r => setTimeout(r, 2000));
+    const later = await watch(page, () => true);
+    record(`${name} is still running 5 s later, with no CSP violation`,
+           later.state === 'running' && later.csp.length === 0 &&
+             !later.log.some(l => /^Traceback/.test(l)),
+           `state ${later.state}; csp ${later.csp.join(', ')}; warnings ${later.warnings.length}`);
+    if (later.warnings.length) console.log('      warnings: ' + later.warnings.slice(0, 5).join(' | '));
+    if (SHOTS) await page.screenshot(path.join(SHOTS, 'coph-native.png'));
     await page.close();
   }
 } catch (e) {
