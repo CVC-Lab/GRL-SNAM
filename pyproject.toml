@@ -66,6 +66,11 @@ build-backend = "poetry.core.masonry.api"
 minversion = "8.0"
 testpaths = ["tests"]
 addopts = "-ra --strict-markers"
+markers = [
+    # tests/coph/test_native_parity.py: the torch CoPH crossing against libcvc's native fleet,
+    # whole runs (about 4 minutes on a CI runner). CI's test matrix deselects it; its coph-parity job runs it.
+    "coph_parity: live parity runs of the CoPH crossing, torch against pycvc.NavCophFleet",
+]
 
 [tool.black]
 line-length = 100

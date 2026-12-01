@@ -127,8 +127,9 @@ jobs:
           export PYTHONPATH="${COVDIR}:${PYTHONPATH}"
 
           echo "== pytest (under coverage) =="
-          # Scope + omits are read from pyproject.toml [tool.coverage].
-          "${PY}" -m coverage run -m pytest -q
+          # Scope + omits are read from pyproject.toml [tool.coverage]. The CoPH live parity runs
+          # (about 4 minutes of torch) are the coph-parity job's, below.
+          "${PY}" -m coverage run -m pytest -q -m "not coph_parity"
 
           echo "== coverage gate (>= ${COVERAGE_MIN}%) =="
           "${PY}" -m coverage report | tee "${RUNNER_TEMP}/cov.txt"
@@ -142,3 +143,47 @@ jobs:
             exit 1
           fi
           echo "grl_snam line coverage ${pct}% meets the ${COVERAGE_MIN}% gate."
+
+  # CoPH's live parity (tests/coph/test_native_parity.py; libcvc's NAV-COPH-ROADMAP.md §4.6): the
+  # vendored torch crossing against libcvc's native fleet (pycvc.NavCophFleet), whole runs side by
+  # side, about 4 minutes. NavCophFleet is in pycvc 4.0.10 and later, which the grl-snam closure
+  # takes from the cvcpkg catalog. A job of its own, beside the matrix and without coverage, so the
+  # test legs keep their length; the module's quick tests (the draws, the configuration) run there.
+  coph-parity:
+    runs-on: ubuntu-latest
+    name: coph parity (cp312)
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install dependency closure via cvcpkg
+        id: deps
+        uses: cy-pca/cvcpkg/.github/actions/cvcpkg-install@cvcpkg-v2.5.15
+        with:
+          repository: cy-pca/cvcpkg
+          libcvc_deps_ref: cvcpkg-v2.5.15
+          recipe: cvcpkg/recipes/grl-snam-cp312
+          build_type: Release
+
+      - name: Live parity, torch against pycvc.NavCophFleet
+        env:
+          PREFIX: ${{ steps.deps.outputs.path }}
+        run: |
+          set -euo pipefail
+          if [ -z "${PREFIX}" ]; then
+            echo "::error::cvcpkg install-deps failed to resolve the grl-snam-cp312 closure."
+            exit 1
+          fi
+          PY="${PREFIX}/bin/python3.12"
+          export PYTHONPATH="${PWD}:${PYTHONPATH:-}"
+          export LD_LIBRARY_PATH="${PREFIX}/lib${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
+          # This job is the parity run, so a pycvc without NavCophFleet fails it here instead of
+          # letting the module skip (as it does wherever pycvc is older).
+          "${PY}" - <<'PYEOF'
+          import sys
+          import pycvc
+          print("pycvc:", pycvc.__file__)
+          if not hasattr(pycvc, "NavCophFleet"):
+              sys.exit("::error::pycvc lacks NavCophFleet: the closure resolved libcvc older than 4.0.10")
+          PYEOF
+          "${PY}" -m pytest tests/coph/test_native_parity.py -m coph_parity -v --durations=5
