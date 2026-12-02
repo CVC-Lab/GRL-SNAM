@@ -358,6 +358,10 @@ nodes with `world:`:
   else the scene's 2 m) and cut to its `nav_grid.half` (600 m); the terrain's height; and the
   world's geometry, which the plant collides with. On the generated world and on Austin that grid
   is the one `pycvc_gl.cars`'s `make_world` made, cell for cell, so deployed runs do not move.
+  On the flat world it is the square's own grid, walled at its edge as `pycvc_gl.cars`'s flat
+  world is. From libcvc 4.0.11, SceneWorld's grid of that world (`scene.world.grid.*`) also
+  blocks the four walls that stand on the square (transfix/libcvc#1547), and `_world.standing`
+  and `_world.check` count them.
 - **Still beside SceneWorld until libcvc's OW7:**
   - **The plants** are the `cars` template's (`pycvc_gl.cars.Cars`: libcvc's `sim_world` with
     `plant_host`), not vehicles in the document's world, so a port hands them a
