@@ -98,6 +98,11 @@ footer {
   text-decoration: none;
 }
 .live .btn:hover { filter: brightness(1.1); }
+.live details { max-width: 90ch; margin: 4px 0 10px; font-size: 0.95rem; }
+.live summary { cursor: pointer; color: var(--link); }
+.live details > p { margin: 10px 0; }
+.live details ul { margin: 6px 0; padding-left: 20px; }
+.live details li { margin-bottom: 6px; }
 .grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

@@ -392,12 +392,12 @@ def link_native(poster: Path) -> None:
     """The CoPH poster (``poster``/index.html) with its link to the native arm: the poster's
     marker line replaced by pages/coph_native_link.html."""
     index = poster / "index.html"
-    lines = index.read_text().splitlines(keepends=True)
+    lines = index.read_text(encoding="utf-8").splitlines(keepends=True)
     at = [i for i, line in enumerate(lines) if line.strip().startswith(COPH_NATIVE_MARK)]
     if len(at) != 1:
         sys.exit(f"assemble: {index} has {len(at)} '{COPH_NATIVE_MARK}' marker lines, not one")
-    lines[at[0] : at[0] + 1] = [COPH_NATIVE_LINK.read_text()]
-    index.write_text("".join(lines))
+    lines[at[0] : at[0] + 1] = [COPH_NATIVE_LINK.read_text(encoding="utf-8")]
+    index.write_text("".join(lines), encoding="utf-8")
 
 
 def check_libcvc(reports, expect: str | None) -> None:
@@ -605,11 +605,11 @@ def drop_card(site: Path, card=SCRUB_CARD, picture: str | None = "img/scrub.jpg"
     """The landing page (``site``/index.html) without a page's card (and the card's picture),
     for a site without the page: the scrub page's by default."""
     index = site / "index.html"
-    html = index.read_text()
+    html = index.read_text(encoding="utf-8")
     start, end = html.find(card[0]), html.find(card[1])
     if start >= 0 and end > start:
         cut = html[: html.rfind("\n", 0, start) + 1] + html[end + len(card[1]) + 1 :]
-        index.write_text(cut)
+        index.write_text(cut, encoding="utf-8")
     if picture:
         (site / picture).unlink(missing_ok=True)
 

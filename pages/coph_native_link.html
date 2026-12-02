@@ -1,9 +1,54 @@
   <div class="live">
     <p><b>Computed in your browser:</b>
       <a class="btn" href="native/">Crossing, computed as you watch</a></p>
-    <p class="note">The crossing again, computed in the page instead of played back:
-    libcvc's C++ twin of the reference's learner and fleet, which matches the reference's golden
-    episodes to round-off, compiled to WebAssembly with no torch. A top-down view of the two
-    learners, their energy accounts and their distances to goal. Switch the packets off to watch
-    each learn alone.</p>
+    <p class="note">The crossing again, computed in the page instead of played back: libcvc's
+    C++ port of the reference's learner and fleet, compiled to WebAssembly, with no torch. Switch
+    the packets off to watch each agent learn alone.</p>
+    <details class="explain">
+      <summary>What that page shows</summary>
+      <p>The crossing's maze from above. Agent 0 starts at the west end of the middle corridor
+      and heads east; agent 1 starts at the east end and heads west. Two doors block corridors,
+      and neither agent knows where until its sensor reaches one. Every 8 control steps
+      (0.96&nbsp;s) each agent revises its energy and, with packets on, sends what it has learned
+      to the other. Nothing is precomputed: the learners, the fleet and the channel run in the
+      page, a few control steps each frame.</p>
+      <ul>
+        <li><b>Crossing</b>, the picture. The corridors are light grey and the doors red. Agent 0
+        is blue and agent 1 amber. Each agent is the filled dot, with its trail behind it and a
+        darker ring for its sensor's 1.25&nbsp;m reach. The ring of the same colour is its goal.
+        A green line joins the two agents for a moment whenever a packet arrives.</li>
+        <li><b>Run</b>, the controls and the totals.
+          <ul>
+            <li><i>CoPH ticks per frame</i>: how many control steps each frame runs (1 to 20).</li>
+            <li><i>Packets between the agents</i>: off, each agent learns alone (the demo's other
+            arm); switching it restarts the run. <i>Paused</i> and <i>Restart</i> do what they
+            say.</li>
+            <li><i>time</i>: simulated seconds, at 0.12&nbsp;s a control step.</li>
+            <li><i>packets</i>: sent, delivered and accepted. A packet counts as accepted when the
+            receiver's next revision, with the packet folded in, passes the receiver's own
+            validation gate and is committed.</li>
+            <li><i>status</i>: when each agent reaches its goal, or if it hits a wall or a door,
+            or runs out of steps.</li>
+          </ul></li>
+        <li><b>Agents</b>, one line per agent.
+          <ul>
+            <li><i>stage</i>: the 3&nbsp;×&nbsp;4&nbsp;m stretch of route it is learning now.</li>
+            <li><i>version</i>: how many revisions it has committed.</li>
+            <li><i>damping</i>: its estimate of the plant's damping d, fitted from its own motion
+            (the world's d is 0.85).</li>
+            <li><i>policy</i>: (π₀, π₁), how much its potential weighs the learned risk field and
+            the obstacle barriers. It starts at (1, 2).</li>
+            <li><i>energy</i>: the plant's ledger. The work the command has done, the heat damping
+            has taken, and the residual ΔKE&nbsp;−&nbsp;work&nbsp;+&nbsp;heat, which stays at
+            round-off, near 1e-15, because the flow is integrated exactly.</li>
+            <li>The plot under each agent: its distance to its goal, over time.</li>
+          </ul></li>
+      </ul>
+      <p>The playback page plays episodes that GRL-SNAM's copy of the reference computed with
+      torch; this page computes its own. GRL-SNAM's tests run the crossing both ways, side by
+      side: the two agree exactly on every decision, packet and arrival, and on the motion to
+      about 1e-8. One booked quantity differs, each revision's shaping jump, which libcvc up to
+      4.0.11 books at the goal instead of the routed target. The page does not show it, and no
+      decision reads it.</p>
+    </details>
   </div>
