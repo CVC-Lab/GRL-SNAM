@@ -440,8 +440,8 @@ north of each floor names its arm.
     agents overlap.
   - The video is on GRL-SNAM's Pages site, on the CoPH poster (`pages/site/coph/`).
   - [`docs/coph-guide.md`](../../docs/coph-guide.md) is the demo's guide for the CoPH researchers:
-    what each demo runs, what everything on the screen means, how the page's playback differs
-    from computing a run, and how to run it.
+    what each demo runs, what everything on the screen means, how the playback page and the page
+    that computes the crossing with libcvc's C++ port (`coph/native/`) differ, and how to run it.
   - A tour replays episodes: `--from DIR` (for `walkthrough`, `DIR/crossing` and `DIR/hazard`).
     It computes missing ones there first, headless, which takes about 20 minutes for crossing.
   - In a window, a finished tour leaves the window open for questions. Close it, and
