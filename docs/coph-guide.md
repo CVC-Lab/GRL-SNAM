@@ -1,16 +1,24 @@
 # CoPH-Stagewise in 3-D: a guide to the demo
 
 GRL-SNAM carries CoPH-Sense's CoPH-Stagewise as `grl_snam.coph` (vendored at upstream `c1f1ff3`)
-and shows its two demos, crossing and hazard, in a 3-D viewer, `grl-snam ariadne coph`. The same
-viewer runs in your browser:
+and shows its two demos, crossing and hazard, in a 3-D viewer, `grl-snam ariadne coph`. Two
+pages run in your browser, with nothing to install:
 
-- **crossing, live:** <https://transfix.github.io/grl-snam-demos/coph/live/?demo=crossing>
-- **hazard, live:** <https://transfix.github.io/grl-snam-demos/coph/live/?demo=hazard>
-- **the poster**, with the walkthrough video (2:36) and what the reference does and does not
-  establish: <https://transfix.github.io/grl-snam-demos/coph/>
+- **The playback page**: the 3-D viewer, both arms side by side, playing the reference's own
+  episodes with a guided walkthrough.
+  - crossing: <https://transfix.github.io/grl-snam-demos/coph/live/?demo=crossing>
+  - hazard: <https://transfix.github.io/grl-snam-demos/coph/live/?demo=hazard>
+- **The computing page**: libcvc's C++ port of the learner and fleet computes the crossing as you
+  watch, and you can switch the packets off and on:
+  <https://transfix.github.io/grl-snam-demos/coph/native/>
+- **The poster** links both pages. It has the walkthrough video (2:36), and it says what the
+  reference does and does not establish: <https://transfix.github.io/grl-snam-demos/coph/>
 
-This guide says what each demo runs, what everything on the screen means, how the page differs
-from computing a run yourself, and how to run it on your own machine.
+This guide covers:
+- what each demo runs;
+- what everything on the screen means;
+- how the two pages differ from each other and from computing a run yourself;
+- how to run the demos on your own machine.
 
 ![The crossing at 52 s: the four windows and the two arms](img/coph/window.jpg)
 
@@ -72,7 +80,10 @@ for the same goal.
   `moderate`, `double_mild`) and arms (`occupancy_0p1`, `occupancy_0p25`, `occupancy_1`,
   `decision`, `raw`, `no_learning`) run on your own machine.
 
-## What you see
+## What the playback page shows
+
+This section covers the 3-D viewer, which is the same in the playback page and on your machine.
+The computing page is simpler and has [its own section](#the-computing-page).
 
 ### The window
 
@@ -192,9 +203,79 @@ slowly during holds and camera moves. The captions' times come from the episode 
 
 ![Walkthrough, hazard step 3: the scout's field reaches the carrier](img/coph/walkthrough-hazard.jpg)
 
-## The page plays back; your machine can compute
+## The computing page
 
-**The page.** It runs this same viewer, on Python, numpy and libcvc's Ariadne compiled to
+![The computing page at 57.6 s, packets on: the green line is a packet arriving](img/coph/native.jpg)
+
+The crossing again, computed in the page as you watch: no torch, no run file, nothing baked
+when the site is built.
+- **What runs:** libcvc's C++ port of CoPH-Stagewise (its learners, its fleet and the channel
+  between them, which pycvc calls `NavCophFleet`), compiled to WebAssembly with the rest of the
+  page.
+- **Pace:** each frame runs a few control steps, 4 by default.
+- **Whose demo:** libcvc's own crossing demo (`examples/ariadne/python/coph.py` and `coph.ari`,
+  libcvc 4.0.10).
+
+**The run.**
+- **The world:** the crossing's maze and its two doors, one in the middle corridor and one in the
+  north corridor. Agent 0 starts at the west end of the middle corridor, bound east, and agent 1
+  goes the other way.
+- **The seeds:** the world seeds are 152000 and 152001, the episode GRL-SNAM's golden file and
+  libcvc's tests use (G12). So this is not the playback page's seed-76000 episode.
+- **The packets:** with packets on, it is the playback page's right arm (`reciprocal_fixed`); with
+  them off, its left arm (`disabled`).
+
+**What you see:**
+
+1. **CoPH crossing**, the maze from above. The corridors are light grey and the doors red.
+   **Agent 0 is blue and agent 1 amber here**, the other way round from the playback page.
+   - Each agent is a filled dot with its trail behind it, and a darker ring for its sensor's
+     1.25 m reach.
+   - The ring in an agent's colour at the far end is its goal.
+   - A green line joins the two agents for a moment whenever a packet arrives.
+2. **Run**, the controls and the totals.
+   - *CoPH ticks per frame* (1 to 20) sets the speed.
+   - *Packets between the agents* switches the sharing off (each agent learns alone) or on, and
+     restarts the run.
+   - *Paused* and *Restart* do what they say.
+   - Under them:
+     - *time*: simulated seconds, at 0.12 s a control step.
+     - *packets*: sent, delivered and accepted. A packet counts as accepted when the receiver's
+       next revision, with the packet folded in, passes the receiver's own gate and is committed.
+     - *status*: when each agent reaches its goal, or whether it hits a wall or a door or runs
+       out of steps.
+3. **Agents**, one line per agent.
+   - *stage*: the 3 m × 4 m stage it is learning now.
+   - *version*: how many revisions it has committed.
+   - *damping*: its estimate of `d`, fitted from its own motion. The world's is 0.85.
+   - *policy*: (π₀, π₁), the weights its potential gives the learned risk field and the barriers.
+     It starts at (1, 2).
+   - *energy*: the ledger's work, heat and residual (ΔKE − work + heat), near 1e-15.
+   - The plot under each line is the agent's distance to its goal over time.
+
+**How it compares with the reference.** GRL-SNAM's live parity test
+([`tests/coph/test_native_parity.py`](../tests/coph/test_native_parity.py), CI's *coph parity*
+job) runs this crossing, packets on, both ways: the vendored torch runner beside `NavCophFleet`,
+on the same world, seeds and sensor noise.
+- **Decisions:** every decision agrees exactly: samples, routed controls, updates, every packet
+  sent and delivered, and each agent's arrival step and outcome.
+- **Motion:** over a whole run, states and forces agree to about 1e-8 and the committed policy to
+  about 1e-10. The test allows 1e-6.
+- **Energy and packets:** the energy accounts agree to 1e-9 of their terms, and packet sizes
+  within 2 %.
+- **What differs:** each revision's shaping jump. libcvc up to 4.0.11 books it at the goal, where
+  the reference uses the routed navigation target. The page does not show it, and no decision
+  reads it.
+
+**What it does not have.**
+- It runs one demo, the crossing; the hazard is not there.
+- It draws a flat picture instead of the 3-D floors.
+- It has no Learning window, no walkthrough and no heat map.
+- The two arms are one switch instead of side by side.
+
+## The playback page and your machine
+
+**The playback page.** It runs the 3-D viewer, on Python, numpy and libcvc's Ariadne compiled to
 WebAssembly, but torch does not run in a browser. So it plays back a **run file**
 (`grl_snam.coph.runfile`, about 0.7 MB a demo) that the site's build makes with torch from the
 vendored runner's episodes.
@@ -208,7 +289,6 @@ vendored runner's episodes.
 - The page has the default arms and seeds only.
 - The first visit downloads about 35 MB, almost all of it the WebAssembly runtime; later visits
   come from the browser's cache. A GPU helps: about 20 frames a second with one, a few without.
-- Running CoPH itself in the page waits for libcvc's C++ port of the learner in a release.
 
 **Your machine** can run the vendored runner live, one worker process per arm, with the play head
 following it (*Live*). A full crossing arm takes about 20 minutes of computing for about 130 s of
@@ -248,6 +328,16 @@ python -m grl_snam.ariadne coph crossing --from crossing.coph.npz         # need
 - [`grl_snam/ariadne/README.md`](../grl_snam/ariadne/README.md) lists every option, including
   recording a video (`--record`) and a PNG per walkthrough step (`--shots`).
 
+The computing page's demo runs on your machine too, in the same environment. Run it from a
+checkout of [libcvc](https://github.com/transfix/libcvc) whose tag matches the installed pycvc
+(4.0.10 or later):
+
+```bash
+python examples/ariadne/python/coph.py                          # a window, packets on
+python examples/ariadne/python/coph.py --no-packets             # each agent learns alone
+python examples/ariadne/python/coph.py --headless --frames 600  # no window: the readouts, printed
+```
+
 ## Where the code is
 
 | What | Where |
@@ -256,4 +346,6 @@ python -m grl_snam.ariadne coph crossing --from crossing.coph.npz         # need
 | The episode as messages, and what the viewer draws from them | [`grl_snam/coph/feed.py`](../grl_snam/coph/feed.py), [`timeline.py`](../grl_snam/coph/timeline.py) |
 | Run files | [`grl_snam/coph/runfile.py`](../grl_snam/coph/runfile.py) |
 | The viewer, its walkthrough and the page's behaviour | [`grl_snam/ariadne/coph.py`](../grl_snam/ariadne/coph.py), [`docs/coph.ari`](../grl_snam/ariadne/docs/coph.ari) |
-| The page and the poster | [`pages/assemble.py`](../pages/assemble.py) (`--coph`), [`pages/site/coph/`](../pages/site/coph/) |
+| The computing page | [`pages/coph_native.py`](../pages/coph_native.py), which runs libcvc's `examples/ariadne/python/coph.py` and `coph.ari`; libcvc's C++ CoPH is `inc/cvc/nav/coph_*.h` |
+| The live parity test, torch against libcvc | [`tests/coph/test_native_parity.py`](../tests/coph/test_native_parity.py) |
+| The pages and the poster | [`pages/assemble.py`](../pages/assemble.py) (`--coph`, `--coph-native`), [`pages/site/coph/`](../pages/site/coph/), [`pages/coph_native_link.html`](../pages/coph_native_link.html) |
