@@ -360,13 +360,17 @@ def test_the_poster_links_the_native_arm_only_with_it(tmp_path, site):
     marker. The poster as the repository has it, which another site serves as it is, links to no
     native page, so that site has nothing to cut."""
     assemble = _pages_module("assemble")
-    assert 'href="native/"' not in (site / "coph" / "index.html").read_text()
-    assert 'href="native/"' not in (assemble.SITE_SRC / "coph" / "index.html").read_text()
+    assert 'href="native/"' not in (site / "coph" / "index.html").read_text(encoding="utf-8")
+    source = (assemble.SITE_SRC / "coph" / "index.html").read_text(encoding="utf-8")
+    assert 'href="native/"' not in source
     out = tmp_path / "_site"
     assert assemble.main(["--host", str(site / "learn"), "--out", str(out), "--coph-native",
                           str(_libcvc_demo(tmp_path))]) == 0  # fmt: skip
-    poster = (out / "coph" / "index.html").read_text()
+    poster = (out / "coph" / "index.html").read_text(encoding="utf-8")
     assert 'href="native/"' in poster and assemble.COPH_NATIVE_MARK not in poster
+    # The snippet, with its explainer (π₀, ×, −), is in the poster as it is, whatever the
+    # platform's default encoding.
+    assert assemble.COPH_NATIVE_LINK.read_text(encoding="utf-8") in poster
     assert (out / "coph" / "native" / "coph.py").is_file()
     assert "coph-live" not in poster  # no coph/live/ here: its links are cut, as before
 
