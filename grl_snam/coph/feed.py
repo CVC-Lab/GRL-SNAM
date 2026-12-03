@@ -24,7 +24,20 @@ Messages are tuples of plain JSON values (lists, floats, ints, strings, bools):
 - ``("geometry", agent, t, kind, obstacle)``: an obstacle the agent sensed or received.
 - ``("outcome", agent, success, collision, start_time, finish_time, goal_gap, cost, components,
   bytes)``: the end of the episode, with the runner's cost components (time, risk, effort,
-  failure) and byte totals (payload, status, ack).
+  failure) and byte totals (payload, status, ack; and coverage, in demo 2c).
+
+Demo 2c (``coverage``, :mod:`grl_snam.coph.coverage_demo`) adds:
+
+- ``("goal", agent, t, [gx, gy], mode, reason)``: the robot's goal changed (``mode``: cover,
+  clean, patrol or idle).
+- ``("known", agent, t, [x, y], kind, source)``: the robot came to believe the floor at node
+  ``[x, y]`` wet or dry (``kind``), from its own sensing, a packet ("told"), or reaching it.
+- ``("spill", id, t, [x, y, sigma, amplitude])``: a spill appeared.
+- ``("cleaned", id, t, agent)``: the cleaner cleaned it.
+- ``("coverage", identity, sender, recipient, [qx, qy], bytes, timestamp, claim)``: a coverage
+  message delivered (``claim``: the nodes the sender's run holds).
+- ``("metrics", metrics)``: the episode's numbers (:func:`grl_snam.coph.coverage_demo.metrics`),
+  after the outcomes.
 
 A live run sends the messages as they happen, a replay agent by agent; each carries its agent
 and time, and :class:`~grl_snam.coph.timeline.Timeline` does not depend on the order.
@@ -37,10 +50,15 @@ from dataclasses import asdict
 
 #: The arms ``grl-snam ariadne coph`` shows by default: communication off, then the established
 #: arm (crossing: shared geometry both ways; hazard: the shared graded field).
-DEFAULT_ARMS = {"crossing": ("disabled", "reciprocal_fixed"), "hazard": ("none", "field")}
-DEFAULT_SEEDS = {"crossing": 76000, "hazard": 79000}
+DEFAULT_ARMS = {
+    "crossing": ("disabled", "reciprocal_fixed"),
+    "hazard": ("none", "field"),
+    "coverage": ("off", "coverage", "coverage_field"),
+}
+DEFAULT_SEEDS = {"crossing": 76000, "hazard": 79000, "coverage": 81000}
 #: The demos' full horizons (crossing_demo.main's and hazard_demo.main's --steps defaults).
-DEFAULT_STEPS = {"crossing": 2500, "hazard": 1800}
+DEFAULT_STEPS = {"crossing": 2500, "hazard": 1800, "coverage": 2500}
+DEMOS = ("crossing", "hazard", "coverage")
 HAZARD_SCENES = ("mild", "moderate", "severe", "double_mild")
 #: An update message's ``stats``: its key, and the runner's diagnostic key it is read from.
 STATS = (
@@ -59,6 +77,10 @@ def arms(demo):
     """Every arm the demo runs."""
     if demo == "crossing":
         from .crossing_demo import ARMS
+
+        return tuple(ARMS)
+    if demo == "coverage":
+        from .coverage_demo import ARMS
 
         return tuple(ARMS)
     from .hazard_demo import ARMS
@@ -110,7 +132,15 @@ def job(demo, arm, seed, steps, scene="severe"):
             config=configuration(spec["steps"]),
         )
         return spec, ARMS[arm][2], communication(arm), kwargs
-    raise ValueError(f"no demo {demo!r}: crossing or hazard")
+    if demo == "coverage":
+        from .coverage_demo import ARMS, FloorWorld, communication, configuration, specification
+
+        if arm not in ARMS:
+            raise ValueError(f"coverage has no arm {arm!r}: {', '.join(ARMS)}")
+        spec = specification(seed, steps)
+        kwargs = dict(world_factory=FloorWorld, config=configuration(steps))
+        return spec, arm, communication(), kwargs
+    raise ValueError(f"no demo {demo!r}: crossing, hazard or coverage")
 
 
 def world(demo, spec, agent=0):
@@ -159,8 +189,12 @@ def packet_bytes(packet: dict) -> int:
 
 
 def new_cursor():
-    """Where :func:`emit` has got to in each of an episode's lists (2 agents)."""
-    return {k: [0, 0] for k in ("samples", "trajectories", "updates", "geometry_events")}
+    """Where :func:`emit` has got to in each of an episode's lists (2 agents; demo 2c's
+    planner events per agent, and its runner events and coverage deliveries)."""
+    cursor = {k: [0, 0] for k in ("samples", "trajectories", "updates", "geometry_events",
+                                  "planner_events")}  # fmt: skip
+    cursor.update(events=[0], coverage_events=[0])
+    return cursor
 
 
 def _snapshot(post):
@@ -271,11 +305,50 @@ def emit(view, cursor):
         for g in geometry[cursor["geometry_events"][i] :]:
             out.append(plain(("geometry", i, g["time"], g["kind"], g["obstacle"])))
         cursor["geometry_events"][i] = len(geometry)
+
+        planner = view.get("planner_events")
+        if planner is not None:
+            for e in planner[i][cursor["planner_events"][i] :]:
+                xy = list(_node_xy(view, e["node"]))
+                if e["kind"] == "goal":
+                    out.append(plain(("goal", i, e["time"], xy, e["mode"], e["reason"])))
+                else:
+                    out.append(plain(("known", i, e["time"], xy, e["kind"], e["source"])))
+            cursor["planner_events"][i] = len(planner[i])
+    events = view.get("events")
+    if events is not None:
+        spills = {s["id"]: s for s in view.get("spills") or []}
+        for e in events[cursor["events"][0] :]:
+            if e["kind"] == "spill":
+                sp = e if "x" in e else spills[e["spill"]]
+                out.append(plain(("spill", e["spill"], e["time"],
+                                  [sp["x"], sp["y"], sp["sigma"], sp["amplitude"]])))  # fmt: skip
+            elif e["kind"] == "cleaned":
+                out.append(plain(("cleaned", e["spill"], e["time"], e["agent"])))
+        cursor["events"][0] = len(events)
+    delivered = view.get("coverage_events")
+    if delivered is not None:
+        for e in delivered[cursor["coverage_events"][0] :]:
+            out.append(plain(("coverage", e["identity"], e["sender"], e["receiver"],
+                              list(e["sender_q"]), e["bytes"], e["time"], list(e["claim"]))))  # fmt: skip
+        cursor["coverage_events"][0] = len(delivered)
     return out
 
 
+def _node_xy(view, node):
+    """A lattice node's position (demo 2c's planner events name nodes by index)."""
+    nodes = view.get("nodes")
+    if nodes is None:
+        from .floor import NODES as nodes
+    return nodes[int(node)]
+
+
 def outcomes(record):
-    """The ``outcome`` messages of a finished episode."""
+    """The ``outcome`` messages of a finished episode (and demo 2c's ``metrics``)."""
+    return _outcomes(record) + ([plain(("metrics", record["metrics"]))] if "metrics" in record else [])
+
+
+def _outcomes(record):
     return [
         plain(
             (
@@ -303,8 +376,22 @@ def messages(record):
         updates=record["updates"],
         geometry_events=record["geometry_events"],
         packets={p["identity"]: p for p in record["packets"]},
+        **_coverage_view(record),
     )
     return emit(view, new_cursor()) + outcomes(record)
+
+
+def _coverage_view(record):
+    """Demo 2c's lists, from a record or the runner's boundary (empty for the other demos)."""
+    if "planner_events" not in record and "planners" not in record:
+        return {}
+    planner = record.get("planner_events")
+    if planner is None:
+        planner = [p.events for p in record["planners"]]
+    return dict(planner_events=planner, events=record["events"],
+                coverage_events=record["coverage_events"],
+                nodes=record["spec"]["network_nodes"] if "spec" in record else None,
+                spills=record["spec"]["spills"] if "spec" in record else None)  # fmt: skip
 
 
 def run(demo, arm, seed, steps, *, scene="severe", sink=None, out=None):
@@ -317,12 +404,17 @@ def run(demo, arm, seed, steps, *, scene="severe", sink=None, out=None):
     import torch
 
     from .evaluation import dump
-    from .staggered_demo import execute
 
     torch.set_num_threads(1)
     spec, channel, communication, kwargs = job(demo, arm, seed, steps, scene)
     cursor, packets = new_cursor(), {}
     sink = sink or (lambda _messages: None)
+    if demo == "coverage":
+        from .coverage_demo import execute
+
+        kwargs = dict(config=kwargs["config"])
+    else:
+        from .staggered_demo import execute
 
     def boundary(b):
         view = dict(
@@ -331,6 +423,7 @@ def run(demo, arm, seed, steps, *, scene="severe", sink=None, out=None):
             updates=b["updates"],
             geometry_events=[getattr(a, "geometry_events", []) for a in b["agents"]],
             packets=packets,
+            **_coverage_view(dict(b, spec=spec)),
         )
         batch = emit(view, cursor)
         if batch:
@@ -353,6 +446,7 @@ def run(demo, arm, seed, steps, *, scene="severe", sink=None, out=None):
         updates=r["updates"],
         geometry_events=r["geometry_events"],
         packets=packets,
+        **_coverage_view(r),
     )
     sink(emit(view, cursor) + outcomes(r))
     if demo == "hazard":  # as hazard_demo.run labels its episodes
@@ -366,10 +460,11 @@ def run(demo, arm, seed, steps, *, scene="severe", sink=None, out=None):
 
 def run_dir(demo, root, scene="severe"):
     """Where a ``grl-snam coph`` run under ``root`` keeps this demo's episodes' directory:
-    ``root`` for crossing, ``root/<scene>`` for hazard (as ``hazard_demo.main`` lays it out)."""
+    ``root`` for crossing and coverage, ``root/<scene>`` for hazard (as ``hazard_demo.main`` lays
+    it out)."""
     from pathlib import Path
 
-    return Path(root) if demo == "crossing" else Path(root) / scene
+    return Path(root) / scene if demo == "hazard" else Path(root)
 
 
 def serve(queue, demo, arm, seed, steps, scene="severe", out=None):

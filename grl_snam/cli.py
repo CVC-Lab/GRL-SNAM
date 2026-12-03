@@ -17,6 +17,7 @@ One entry point for every workflow, from the world model to a running demo:
   grl-snam pipeline    BUNDLE            world model -> SDF -> train -> video (all)
   grl-snam fog list|record|capture|play|all   fog-of-war demo: record -> replay
   grl-snam coph crossing|hazard --out DIR   CoPH-Stagewise cooperative demos -> results.json
+  grl-snam coph coverage --out DIR       demo 2c: two robots cover a floor while spills appear
   grl-snam finale     BUNDLE            8 vehicles on real city geometry, in 3-D
   grl-snam demo        NAME              run a demo live (standalone window; --volrover3 to embed)
   grl-snam lab-demo    [PNG]             standalone lab visualization
@@ -828,6 +829,41 @@ def coph_hazard(out, seeds, steps, workers, summary_only) -> None:
         "carrier worst-case excess cost: "
         + ", ".join(f"{a} {v:.1f}" for a, v in r["worst_case_excess"].items())
     )
+    click.echo(f"results={Path(out) / 'results.json'}")
+
+
+@coph.command("coverage")
+@_coph_options(default_seeds=10, default_steps=2500, default_workers=12)
+@click.option(
+    "--arms",
+    default=None,
+    help="comma-separated arms (default every arm: off, coverage, coverage_field and their "
+    "vtask_ twins)",
+)
+def coph_coverage(out, seeds, steps, workers, summary_only, arms) -> None:
+    """Demo 2c (GRL-SNAM's): two robots cover a floor while spills appear; 6 arms per seed.
+
+    Unlike crossing and hazard, an existing --out is resumed: episodes already there are kept.
+    """
+    _coph_threads()
+    from .coph import coverage_demo
+
+    argv = ["--out", out]
+    if summary_only:
+        argv.append("--render-only")
+    else:
+        first = coverage_demo.SEEDS[0]
+        argv += ["--steps", str(steps), "--workers", str(workers)]
+        argv += ["--seeds", *(str(first + k) for k in range(seeds))]
+        if arms:
+            argv += ["--arms", *(a.strip() for a in arms.split(","))]
+    r = coverage_demo.main(argv)
+    for arm in r["arms"]:
+        row = r["table"][arm]
+        click.echo(
+            f"  {arm}: success {row['success']['mean']:.2f}, task {row['end']['mean']:.1f} s, "
+            f"overlap {row['overlap']['mean']:.3f}, spill response {row['response']['mean']:.1f} s"
+        )
     click.echo(f"results={Path(out) / 'results.json'}")
 
 
