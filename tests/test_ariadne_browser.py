@@ -315,7 +315,8 @@ def test_the_site_with_the_coph_page_and_without(tmp_path, site):
     the poster's links to it are gone."""
     assemble = _pages_module("assemble")
     assert 'href="live/?demo=crossing"' not in (site / "coph" / "index.html").read_text()
-    assert "coph-live" not in (site / "coph" / "index.html").read_text()
+    assert 'href="live/?demo=coverage"' not in (site / "coph" / "index.html").read_text()
+    assert "coph-live" not in (site / "coph" / "index.html").read_text()  # both blocks go
     runs = [_coph_run(tmp_path / "r" / f"{d}.coph.npz") for d in ("crossing", "hazard")]
     out = tmp_path / "_site"
     host = site / "learn"
@@ -323,6 +324,7 @@ def test_the_site_with_the_coph_page_and_without(tmp_path, site):
                           "--coph-runs", *map(str, runs)]) == 0  # fmt: skip
     poster = (out / "coph" / "index.html").read_text()
     assert 'href="live/?demo=crossing"' in poster and 'href="live/?demo=hazard"' in poster
+    assert 'href="live/?demo=coverage"' in poster and 'src="coverage.mp4"' in poster
     assert (out / "coph" / "live" / "data" / "hazard.coph.npz").is_file()
     assert (out / "coph" / "walkthrough.mp4").is_file()  # the poster as it is, beside the page
 
