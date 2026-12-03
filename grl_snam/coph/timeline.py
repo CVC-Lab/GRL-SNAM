@@ -151,6 +151,14 @@ class Timeline:
         self.packets = {}  # identity -> (sender, recipient, sender_q, bytes, timestamp)
         self.deliveries = []  # (t, sender, receiver, identity, bytes, accepted, reason)
         self.messages = 0
+        # Demo 2c (coverage): goals and what each robot knew of the spills, per agent; the
+        # spills; the coverage messages delivered; the episode's metrics once it ends.
+        self.goals = [[], []]  # (t, [x, y], mode, reason)
+        self.knowledge = [[], []]  # (t, [x, y], kind, source)
+        self.spills = {}  # id -> dict(time, x, y, sigma, amplitude, cleaned, by)
+        self.coverage = []  # (t, sender, receiver, identity, bytes, sender_q, claim)
+        self.metrics = None
+        self._cover = {}
 
     # ── input ──────────────────────────────────────────────────────────────────────────────
 
@@ -178,6 +186,24 @@ class Timeline:
             elif kind == "geometry":
                 _, i, t, k, obstacle = m
                 self.agents[i].geometry.append((t, k, tuple(obstacle)))
+            elif kind == "goal":
+                _, i, t, xy, mode, reason = m
+                self.goals[i].append((t, xy, mode, reason))
+            elif kind == "known":
+                _, i, t, xy, k, source = m
+                self.knowledge[i].append((t, xy, k, source))
+            elif kind == "spill":
+                _, k, t, (x, y, sigma, amplitude) = m
+                held = self.spills.setdefault(k, dict(cleaned=None, by=None))
+                held.update(id=k, time=t, x=x, y=y, sigma=sigma, amplitude=amplitude)
+            elif kind == "cleaned":
+                _, k, t, agent = m
+                self.spills.setdefault(k, dict(id=k)).update(cleaned=t, by=agent)
+            elif kind == "coverage":
+                _, identity, sender, recipient, q, nbytes, t, claim = m
+                self.coverage.append((t, sender, recipient, identity, nbytes, q, claim))
+            elif kind == "metrics":
+                self.metrics = m[1]
             elif kind == "outcome":
                 _, i, success, collision, start, finish, gap, cost, parts, nbytes = m
                 self.agents[i].outcome = dict(
@@ -192,10 +218,16 @@ class Timeline:
                 )
             else:
                 raise ValueError(f"unknown message {kind!r}")
-            if kind != "packet":
+            if kind in ("pose", "step", "update", "geometry", "outcome", "goal", "known"):
                 self.agents[m[1]]._dirty = True
             self.messages += 1
         self.deliveries.sort(key=lambda d: (d[0], d[2], d[3]))
+        for g in self.goals:
+            g.sort(key=lambda e: e[0])
+        for k in self.knowledge:
+            k.sort(key=lambda e: e[0])
+        self.coverage.sort(key=lambda d: (d[0], d[2], d[3]))
+        self._cover.clear()
         return self
 
     @classmethod
@@ -296,6 +328,77 @@ class Timeline:
         """The episode's doors (crossing): ``{row: slab}``."""
         return {k: tuple(v) for k, v in self.spec.get("doors", {}).items()}
 
+    # ── demo 2c (coverage) ─────────────────────────────────────────────────────────────────
+
+    def goal(self, i, t):
+        """Robot ``i``'s goal at ``t``: ``(xy, mode, reason)``, or None before its first."""
+        g = self.goals[i]
+        k = bisect.bisect_right([e[0] for e in g], t + 1e-9) - 1
+        return (g[k][1], g[k][2], g[k][3]) if k >= 0 else None
+
+    def first_cover(self, i):
+        """When robot ``i`` first covered each coverage cell, from its poses (inf where it has
+        not), as the runner counts it (:func:`grl_snam.coph.floor.first_cover`)."""
+        a = self.agents[i]
+        a.index()
+        key = (i, len(a.poses))
+        if key not in self._cover:
+            from .floor import first_cover
+
+            self._cover[key] = first_cover(self.spec, [(p[0], p[1]) for p in a.poses])
+        return self._cover[key]
+
+    def covered(self, t):
+        """The cells each robot had covered by ``t``: two boolean masks over the cells."""
+        return [self.first_cover(i) <= t + 1e-9 for i in range(2)]
+
+    def spills_at(self, t):
+        """The spills out at ``t`` (appeared, not yet cleaned), and those cleaned by then."""
+        out, gone = [], []
+        for s in sorted(self.spills.values(), key=lambda s: s["id"]):
+            if "time" not in s or s["time"] > t + 1e-9:
+                continue
+            (gone if s.get("cleaned") is not None and s["cleaned"] <= t + 1e-9 else out).append(s)
+        return out, gone
+
+    def risk_at(self, points, t):
+        """The true risk at ``points`` at ``t``: the background and the spills out then."""
+        from .floor import spill_risk
+
+        out, _ = self.spills_at(t)
+        return spill_risk(out, points, t)
+
+    def coverage_between(self, t0, t1):
+        """Coverage messages delivered in ``(t0, t1]``."""
+        return [d for d in self.coverage if t0 < d[0] <= t1 + 1e-9]
+
+    def idle(self, i, t):
+        """How long robot ``i`` had patrolled or idled by ``t`` (nothing it knew of left to do),
+        up to the episode's end."""
+        total, g = 0.0, self.goals[i]
+        t = min(t, self.duration)
+        for k, (t0, _, mode, _) in enumerate(g):
+            if t0 > t + 1e-9:
+                break
+            if mode in ("patrol", "idle"):
+                end = g[k + 1][0] if k + 1 < len(g) else math.inf
+                total += max(0.0, min(end, t) - t0)
+        return total
+
+    def coverage_bytes(self, i, t):
+        """Coverage-message bytes robot ``i`` had sent by ``t``."""
+        return sum(d[4] for d in self.coverage if d[0] <= t + 1e-9 and d[1] == i)
+
+    def coverage_state(self, t):
+        """What the floor looked like at ``t``: cells covered (by either, by each, by both, as
+        fractions of the floor), and spills out, cleaned and in all."""
+        c0, c1 = self.covered(t)
+        n = max(len(c0), 1)
+        out, gone = self.spills_at(t)
+        return dict(covered=float((c0 | c1).sum() / n), each=(float(c0.sum() / n),
+                    float(c1.sum() / n)), both=float((c0 & c1).sum() / n), spills_out=len(out),
+                    spills_cleaned=len(gone), spills=len(self.spec.get("spills", [])))  # fmt: skip
+
 
 # ── the floor ──────────────────────────────────────────────────────────────────────────────────
 
@@ -314,6 +417,11 @@ def bounds(spec, margin=1.0):
 #: The heat map's colours, low to high: the corridor's floor, amber, deep red.
 _STOPS = np.array([[0.84, 0.83, 0.79], [0.97, 0.66, 0.24], [0.62, 0.08, 0.10]])
 _OFF = np.array([0.17, 0.19, 0.21])  # off the corridor network
+#: Demo 2c's floor: cells covered by the cleaner only, the avoider only, and both (the overlap),
+#: each blended over the floor's colour by its alpha.
+_COVER = ((np.array([0.93, 0.45, 0.13]), 0.62), (np.array([0.16, 0.47, 0.85]), 0.62),
+          (np.array([0.45, 0.16, 0.58]), 0.78))  # fmt: skip
+_BLOCK_LINE = 0.82  # the 1 m blocks' edges, darkened by this factor
 
 
 def heat(values, vmax):
@@ -376,8 +484,12 @@ class Floor:
         if truth is None and world is not None:
             truth = world.risk_truth(self.points)
         self.truth = None if truth is None else np.asarray(truth, float).reshape(self.h, self.w)
-        #: A scale both the truth and an agent's field share.
+        #: A scale both the truth and an agent's field share (demo 2c: its spills' peak).
         self.vmax = max(float(np.max(self.truth)) if self.truth is not None else 0.0, 0.25)
+        spills = spec.get("spills") or []
+        if spills:
+            self.vmax = max(self.vmax, max(float(s["amplitude"]) for s in spills))
+        self._cells = None
 
     def agent_risk(self, stages):
         """An agent's own risk field ``r`` over its kept stages (the newest stage wins where they
@@ -430,6 +542,52 @@ class Floor:
         """The floor as uint8 RGB (h, w, 3): :meth:`base` with ``overlays`` (:meth:`compose`)."""
         return self.compose(self.base(field), overlays)
 
+    # ── demo 2c (coverage) ─────────────────────────────────────────────────────────────────
+
+    def cells(self):
+        """Per pixel, the coverage cell it lies in (demo 2c's ``spec["coverage"]``), -1 outside
+        the coverage area."""
+        if self._cells is None:
+            c = self.spec.get("coverage")
+            if c is None:
+                self._cells = np.full(self.points.shape[:2], -1)
+            else:
+                col = np.floor((self.points[..., 0] - c["x0"]) / c["cell"]).astype(int)
+                row = np.floor((self.points[..., 1] - c["y0"]) / c["cell"]).astype(int)
+                ok = (col >= 0) & (col < c["cols"]) & (row >= 0) & (row < c["rows"])
+                self._cells = np.where(ok, row * c["cols"] + col, -1)
+        return self._cells
+
+    def coverage_base(self, covered, field=None):
+        """Demo 2c's floor without overlays, uint8 RGB: the cells each robot has covered (the
+        cleaner's orange, the avoider's blue, both purple) with the 1 m blocks' edges, and
+        ``field`` (the true risk now, or a robot's own ``r``; NaN where none) as a heat map over
+        them, transparent where it is dry."""
+        cells = self.cells()
+        inside = cells >= 0
+        idx = np.where(inside, cells, 0)
+        a = np.asarray(covered[0], bool)[idx] & inside
+        b = np.asarray(covered[1], bool)[idx] & inside
+        rgb = np.empty(self.points.shape[:2] + (3,))
+        rgb[:] = _OFF
+        rgb[self.corridor] = _STOPS[0]
+        for mask, (colour, alpha) in zip((a & ~b, b & ~a, a & b), _COVER):
+            rgb[mask] = rgb[mask] * (1 - alpha) + colour * alpha
+        c = self.spec.get("coverage")
+        if c is not None:
+            fx = (self.points[..., 0] - c["x0"]) % 1.0
+            fy = (self.points[..., 1] - c["y0"]) % 1.0
+            edge = inside & (
+                (np.minimum(fx, 1 - fx) * self.px < 0.5) | (np.minimum(fy, 1 - fy) * self.px < 0.5)
+            )
+            rgb[edge] *= _BLOCK_LINE
+        if field is not None:
+            f = np.nan_to_num(np.asarray(field, float), nan=0.0)
+            level = np.clip((f - 0.02) / max(self.vmax - 0.02, 1e-9), 0.0, 1.0)
+            alpha = (0.9 * np.sqrt(level) * self.corridor)[..., None]
+            rgb = rgb * (1 - alpha) + heat(f, self.vmax) * alpha
+        return (np.clip(rgb, 0, 1) * 255).astype(np.uint8)
+
     def _window(self, x0, x1, y0, y1):
         """The rows and columns whose pixel centres can lie in ``[x0, x1] x [y0, y1]`` (with a
         pixel to spare), clipped to the floor."""
@@ -475,16 +633,18 @@ def _num(x):
     return math.nan if x is None else float(x)
 
 
-def field_error(floor, stages, seen):
+def field_error(floor, stages, seen, truth=None):
     """How far an agent's own field is from the truth over the corridor cells of ``floor`` that
     its kept stages cover (the newest stage wins where they overlap): the mean, 10th and 90th
     percentile of ``|r - r_true|`` where it has sensed (``seen``, a mask over ``floor.points``),
-    and the mean elsewhere. NaN where there are no such cells."""
+    and the mean elsewhere. NaN where there are no such cells. ``truth`` stands in for the floor's
+    own (demo 2c's changes with its spills)."""
     r = floor.agent_risk(stages)
     covered = floor.corridor & ~np.isnan(r)
-    if floor.truth is None:
+    truth = floor.truth if truth is None else truth
+    if truth is None:
         return (math.nan,) * 4
-    e = np.abs(r - floor.truth)
+    e = np.abs(r - truth)
     a, b = e[covered & seen], e[covered & ~seen]
     if not a.size:
         return (math.nan, math.nan, math.nan, float(b.mean()) if b.size else math.nan)
@@ -529,7 +689,8 @@ def learning(timeline, agent, floor=None, until=None):
                 k += 1
             key = (t, tick, id(floor))
             if key not in cache:
-                cache[key] = field_error(floor, snap["stages"], seen)
+                truth = timeline.risk_at(floor.points, t) if timeline.spills else None
+                cache[key] = field_error(floor, snap["stages"], seen, truth)
             err = cache[key]
         rows.append((
             t, snap["version"], float(accepted), before, after, after if accepted else before,

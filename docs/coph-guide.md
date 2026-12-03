@@ -1,13 +1,16 @@
 # CoPH-Stagewise in 3-D: a guide to the demo
 
 GRL-SNAM carries CoPH-Sense's CoPH-Stagewise as `grl_snam.coph` (vendored at upstream `c1f1ff3`)
-and shows its two demos, crossing and hazard, in a 3-D viewer, `grl-snam ariadne coph`. Two
-pages run in your browser, with nothing to install:
+and shows its two demos, crossing and hazard, in a 3-D viewer, `grl-snam ariadne coph`. The same
+viewer shows demo 2c, GRL-SNAM's own: two robots clean a floor together while spills appear
+([its section](#demo-2c-two-robots-clean-a-floor-while-spills-appear)). Two pages run in your
+browser, with nothing to install:
 
 - **The playback page**: the 3-D viewer, both arms side by side, playing the reference's own
   episodes with a guided walkthrough.
   - crossing: <https://transfix.github.io/grl-snam-demos/coph/live/?demo=crossing>
   - hazard: <https://transfix.github.io/grl-snam-demos/coph/live/?demo=hazard>
+  - coverage (demo 2c, three arms): <https://transfix.github.io/grl-snam-demos/coph/live/?demo=coverage>
 - **The computing page**: libcvc's C++ port of the learner and fleet computes the crossing as you
   watch, and you can switch the packets off and on:
   <https://transfix.github.io/grl-snam-demos/coph/native/>
@@ -203,6 +206,220 @@ slowly during holds and camera moves. The captions' times come from the episode 
 
 ![Walkthrough, hazard step 3: the scout's field reaches the carrier](img/coph/walkthrough-hazard.jpg)
 
+## Demo 2c: two robots clean a floor while spills appear
+
+![Demo 2c at 45 s, seed 81000: communication off, shared coverage, and shared coverage with CoPH's spill field](img/coph/coverage.jpg)
+
+Demo 2c is the CoPH researchers' request for two agents that share and complete a task. It is
+GRL-SNAM's own demo: CoPH-Sense has no coverage or spill demo, so nothing in it comes from the
+reference. CoPH's learner, router, packets and validation gate are the vendored ones, unchanged
+([`coverage_demo.py`](../grl_snam/coph/coverage_demo.py)). The playback page shows it at
+<https://transfix.github.io/grl-snam-demos/coph/live/?demo=coverage>, with three arms side by side.
+
+### What runs
+
+**The floor** is 8 × 6 blocks of 1 m on a lattice of lanes 1 m apart, which the vendored maze
+router routes on (the hazard demo's network world).
+- Coverage is counted in 0.5 m cells. A cell is covered when a robot's centre passes within 0.6 m
+  of its centre, so a pass along a lane covers that lane's blocks with 0.1 m to spare.
+- A block is covered when its four cells are.
+
+**The robots** are CoPH's own point mass, an omnidirectional base (Aditya's answer 4), drawn as a
+round robot. Both start at 0 s, in opposite corners.
+- **The cleaner** (orange, agent 0, risk weight 0.25, the hazard demo's scout weight) mops. It is
+  drawn to spills, and cleans one by driving within 0.5 m of its centre.
+- **The avoider** (blue, agent 1, risk weight 6, the hazard demo's carrier weight) vacuums and
+  keeps off wet floor.
+- Each prices the spill field at its own weight, as the hazard demo's agents price its hazard: the
+  router's cost for a stretch of lane is its length × (1 + 4 w r).
+
+**The spills.** Each seed has three, at uniform times between 8 and 60 s.
+- Each is a Gaussian risk patch, σ 0.45 m and peak 1.5 (the hazard demo's 'severe' peak).
+- Each sits at a node at least 2 m from both starts and 2.5 m from the others, moved by up to
+  0.15 m.
+- A robot senses a spill as it senses any risk: CoPH's 21 readings within 1.25 m.
+
+**The task** is every cell covered and every spill cleaned. The episode ends when the task is
+done, or at 300 s (2,500 control steps).
+
+**What a robot knows.**
+- Its own path, so the cells it covered.
+- Its own sensor readings. A node is wet when a reading nearest it is at least 0.3, and dry when
+  every reading nearest it is below 0.15.
+- Anything more depends on the arm.
+
+**Two approaches.** Aditya's answer 1 asked for both mapless navigation and navigation in a
+dynamic environment, which could mean either of two ways to put coverage into CoPH. Both run:
+- **Above CoPH** (the arms `off`, `coverage`, `coverage_field`). A planner picks each robot's next
+  goal from its known covered map, and CoPH navigates there as it does to a mission goal.
+  - The planner commits to a run along a lane. The run goes through the nearest uncovered block,
+    along whichever lane has more uncovered blocks in a row; the robot enters at the nearer end and
+    drives to the far end.
+  - It shares the run as a claim, which the other robot leaves alone.
+- **In CoPH's task potential** (the `vtask_` arms). There is no planner and no claim.
+  - At every control step the goal is the nearest uncovered block by the robot's own route cost.
+    For the cleaner, a known spill counts at a third of its cost.
+  - CoPH's task term, ½k|q − target|² with the router's target toward that goal, so descends
+    ½k·d(q, U)², the squared distance to the uncovered floor U. U shrinks as either robot covers
+    floor.
+- In both, the cleaner goes to the spills it knows of first, and the avoider leaves the blocks it
+  believes wet to the cleaner. A robot with nothing left that it knows of patrols the block
+  visited longest ago; that time counts as idle.
+
+**The arms** differ only in what the robots send each other every 0.96 s. There is no byte budget
+(Aditya's answer 2).
+
+| Arm (above CoPH) | Arm (in V_task) | What is shared |
+|---|---|---|
+| `off` | `vtask_off` | nothing |
+| `coverage` | `vtask_coverage` | a coverage message: the cells visited since the last one, the claim (above CoPH only), and the nodes believed wet that were since found dry |
+| `coverage_field` | `vtask_coverage_field` | the coverage message, and CoPH's own field packets as the hazard demo's `field` arm sends them |
+
+A field packet that the receiver's learner accepts tells its planner of wet floor too.
+- The receiver's router already prices the packet's anchors, as in the hazard demo.
+- An anchor at or above 0.3 inside the sender's sensor disc when it sent counts as sensed then.
+- Any other anchor is the sender's older evidence, from its retained stages. It does not make wet a
+  node the receiver has since found dry.
+
+### What it measured
+
+Every arm ran on 10 paired seeds (81000–81009), 60 episodes in all. A seed gives every arm the
+same spills, starts and sensor noise, so on any seed the difference between two arms is the arms'
+alone. Each cell below is the mean over the seeds, with a 95 % t interval.
+- **done**: the task finished within 300 s.
+- **covered**: when the last cell was covered.
+- **spill known after / cleaned after**: per spill, how long after it appeared the cleaner first
+  believed the floor wet there, and when it was cleaned; averaged over the spills.
+- **overlap**: the share of the floor both robots covered.
+- **efficiency**: cells covered, over the cells each robot covered summed (1 is no overlap).
+- **idle**: time spent patrolling, with nothing left that the robot knew of.
+- **kB**: bytes sent by both robots.
+
+| arm | done | task (s) | covered (s) | last spill cleaned (s) | spill known after (s) | spill cleaned after (s) | overlap | efficiency | idle, cleaner (s) | idle, avoider (s) | coverage kB | field kB |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `off` | 10/10 | 136.1 ± 11.9 | 125.8 ± 11.5 | 123.3 ± 20.5 | 35.4 ± 11.0 | 39.5 ± 11.1 | 71% ± 12 | 0.59 ± 0.04 | 0.0 ± 0.0 | 0.1 ± 0.2 | 0 ± 0 | 0 ± 0 |
+| `coverage` | 10/10 | 131.8 ± 28.0 | 90.7 ± 8.8 | 129.9 ± 29.3 | 37.0 ± 13.0 | 41.1 ± 13.0 | 33% ± 14 | 0.77 ± 0.08 | 42.7 ± 25.1 | 46.2 ± 29.0 | 64 ± 13 | 0 ± 0 |
+| `coverage_field` | 10/10 | 112.4 ± 21.4 | 101.2 ± 6.7 | 96.8 ± 26.3 | 16.3 ± 8.2 | 28.1 ± 8.8 | 26% ± 11 | 0.80 ± 0.06 | 14.9 ± 20.7 | 13.8 ± 24.4 | 54 ± 10 | 3699 ± 716 |
+| `vtask_off` | 10/10 | 146.7 ± 13.8 | 146.7 ± 13.8 | 124.2 ± 23.1 | 40.2 ± 12.7 | 42.8 ± 10.5 | 77% ± 11 | 0.57 ± 0.04 | 0.0 ± 0.0 | 0.9 ± 2.1 | 0 ± 0 | 0 ± 0 |
+| `vtask_coverage` | 10/10 | 119.0 ± 15.3 | 101.0 ± 8.1 | 116.0 ± 17.8 | 35.2 ± 7.4 | 39.5 ± 7.7 | 28% ± 12 | 0.79 ± 0.07 | 15.6 ± 15.0 | 22.4 ± 14.5 | 56 ± 7 | 0 ± 0 |
+| `vtask_coverage_field` | 10/10 | 106.9 ± 10.6 | 99.2 ± 8.7 | 97.6 ± 13.8 | 14.2 ± 9.6 | 31.6 ± 7.7 | 25% ± 9 | 0.81 ± 0.05 | 3.9 ± 6.3 | 10.6 ± 8.4 | 50 ± 5 | 3627 ± 490 |
+
+| difference, same seed | task (s) | covered (s) | last spill cleaned (s) | spill known after (s) | spill cleaned after (s) | overlap | efficiency | idle, cleaner (s) | idle, avoider (s) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `coverage` − `off` | -4.3 ± 24.2 | -35.2 ± 15.1 | +6.6 ± 25.8 | +1.6 ± 9.7 | +1.6 ± 9.7 | -38% ± 14 | +0.18 ± 0.08 | +42.7 ± 25.1 | +46.1 ± 28.9 |
+| `coverage_field` − `coverage` | -19.3 ± 22.9 | +10.5 ± 8.1 | -33.1 ± 26.5 | -20.7 ± 12.5 | -13.0 ± 10.8 | -7% ± 11 | +0.04 ± 0.06 | -27.8 ± 17.6 | -32.4 ± 27.0 |
+| `coverage_field` − `off` | -23.6 ± 22.2 | -24.6 ± 13.9 | -26.5 ± 30.8 | -19.1 ± 13.5 | -11.4 ± 14.0 | -45% ± 16 | +0.21 ± 0.08 | +14.9 ± 20.7 | +13.7 ± 24.4 |
+| `vtask_coverage` − `vtask_off` | -27.6 ± 21.1 | -45.6 ± 11.9 | -8.2 ± 26.5 | -5.0 ± 10.1 | -3.3 ± 9.9 | -49% ± 17 | +0.22 ± 0.08 | +15.6 ± 15.0 | +21.5 ± 14.3 |
+| `vtask_coverage_field` − `vtask_coverage` | -12.2 ± 16.9 | -1.8 ± 5.5 | -18.4 ± 18.8 | -21.1 ± 8.9 | -7.9 ± 7.4 | -3% ± 14 | +0.01 ± 0.09 | -11.7 ± 15.1 | -11.8 ± 16.1 |
+| `vtask_coverage_field` − `vtask_off` | -39.8 ± 11.8 | -47.5 ± 14.0 | -26.6 ± 16.1 | -26.0 ± 10.5 | -11.2 ± 9.2 | -52% ± 12 | +0.24 ± 0.06 | +3.9 ± 6.3 | +9.7 ± 7.3 |
+| `vtask_off` − `off` | +10.6 ± 20.2 | +20.8 ± 16.4 | +1.0 ± 23.8 | +4.8 ± 16.1 | +3.3 ± 14.7 | +6% ± 19 | -0.02 ± 0.07 | 0.0 ± 0.0 | +0.8 ± 2.1 |
+| `vtask_coverage` − `coverage` | -12.7 ± 33.3 | +10.3 ± 12.9 | -13.8 ± 35.5 | -1.8 ± 17.4 | -1.7 ± 17.7 | -5% ± 19 | +0.03 ± 0.12 | -27.2 ± 27.6 | -23.8 ± 31.6 |
+| `vtask_coverage_field` − `coverage_field` | -5.6 ± 14.3 | -2.0 ± 13.2 | +0.8 ± 17.9 | -2.1 ± 5.8 | +3.5 ± 8.0 | -1% ± 9 | +0.01 ± 0.06 | -11.0 ± 15.9 | -3.1 ± 20.6 |
+
+What it shows:
+- **Every episode did the task.** All 60 finished within 300 s, with no collision, and every
+  step's energy residual is below 1e-15. In every arm the avoider spent at most 0.4 s on wet floor
+  on average: it senses a spill from 1.25 m away and routes round it, told or not.
+- **Shared coverage splits the floor, but slows spill finding** (above CoPH, `coverage` against
+  `off`). The floor is covered 35 ± 15 s sooner, overlap falls from 71 % to 33 %, and efficiency
+  rises from 0.59 to 0.77. The task time barely moves (−4 ± 24 s). Each robot now covers about half
+  the floor, so a spill that appears in the avoider's half after the cleaner has left is not seen
+  by the cleaner until it patrols. The robots idle about 45 s each, and the last spill is cleaned
+  7 s later than with no communication.
+- **CoPH's spill field fixes that** (`coverage_field` against `coverage`).
+  - The cleaner learns of a spill 21 ± 13 s sooner (16 s after it appears instead of 37), cleans
+    it 13 ± 11 s sooner, and idles 28 s less.
+  - The task takes 112 s, against 136 s with no communication (−24 ± 22 s).
+  - Against shared coverage alone, the task time gain (−19 ± 23 s) is not resolved by 10 seeds; at
+    this spread it would take about 15.
+  - The floor is covered 10 ± 8 s later, as the cleaner leaves its lane for spills sooner.
+- **Coverage in V_task shows the same pattern.**
+  - With nothing shared, the step-by-step descent covers the floor 21 ± 16 s more slowly than the
+    planner's lane runs. Its target is always the nearest uncovered block, so the pull on the robot
+    stays weak.
+  - With coverage and the field shared, it is the fastest arm: 107 s, 40 ± 12 s sooner than with
+    nothing shared.
+- **At equal sharing, the two approaches are not told apart by 10 seeds.** With coverage and the
+  field, the task time differs by 6 ± 14 s, and the overlap is 25 % (V_task) against 26 % (above
+  CoPH). The planner's claims did not cut overlap below what a shared map alone gives.
+- **Bytes.** The coverage messages come to 50–64 kB an episode for both robots. CoPH's field
+  packets come to about 3.6–3.7 MB, some 60 times more. No byte budget was set.
+- **The gate rejects here.** The validation gate rejected 48–83 updates an arm (2–4 %), where demo
+  2a's episodes kept every update. A spill that appears raises the held-out field loss.
+
+Ten paired seeds is five times the reference's crossing protocol (2 seeds). It resolves the main
+effects:
+- shared coverage on time to cover and overlap;
+- the field on spill detection and idle time;
+- either approach with coverage and the field, against communication off.
+
+The smaller effects above are reported with intervals that include zero.
+
+`grl-snam coph coverage --out DIR` reruns them (about 15 minutes an episode on one core); its
+`REPORT.md` holds every column and comparison.
+
+### On the screen
+
+The window is demo 2a's, with three floors. Left to right they are `off`, `coverage` and
+`coverage_field`; `--arms` shows the V_task arms instead.
+- **The floor.** Cells the cleaner covered are orange, the avoider's are blue, and cells both
+  covered are purple (the overlap). The 1 m blocks are outlined faintly.
+- **The spills.** The heat map is the true risk field at the play head. A spill shows red, ringed
+  in blue at twice its σ, from when it appears until it is cleaned; then a small green ring marks
+  where it was. Heat map → an agent's own `r` shows that robot's fitted field instead.
+- **The robots** are discs with a bump at the front. Each robot's goal is a pyramid in its
+  colour, which moves when the planner picks a new goal. The sensor disc, the kept stages and the
+  track are as in crossing and hazard.
+- **Packets.**
+  - A coverage message is a low cyan arc from where the sender was to the receiver.
+  - A CoPH field packet is the higher arc of demo 2a: green when the receiver's gate accepted the
+    update that took it in, red when not.
+- **Headline.**
+  - The green line (what the reference established) is empty: the reference has no coverage demo.
+  - The cyan line says what GRL-SNAM's own paired seeds measured.
+  - The white line gives this run's numbers once every arm has finished.
+  - The amber lines say what is not from the reference, and count the gate's decisions so far. Unlike
+    demo 2a's, this gate rejects some updates.
+- **Robots** (in place of Agents), one row per arm:
+  - the floor covered by either robot and by both, and the spills cleaned of those out so far;
+  - then, as "cleaner / avoider": what each is doing (cover, clean, patrol), the floor it covered
+    itself, its idle seconds, its learner's version and accepts / rejects, the bytes it sent (CoPH
+    field packets, coverage messages), its work, and the ledger's largest residual.
+- **Learning** is demo 2a's. Its markers are the spills' appearances and each arm's time to cover.
+  The own-field-against-truth statistic compares with the truth at each update's time, since the
+  spills come and go.
+
+### The walkthrough
+
+The page opens on the walkthrough's eight steps:
+
+![Walkthrough step 4, seed 81000, at 55.5 s: on the coverage + field floor the cleaner (orange) heads for the spill it found; the green arcs are field packets between the robots](img/coph/walkthrough-coverage.jpg)
+
+1. the setup;
+2. the robots splitting the floor, or not;
+3. the first spill appearing;
+4. when each arm's cleaner learns of it, and how (sensed, or told by a field packet);
+5. when each arm cleans it;
+6. the avoider keeping off wet floor;
+7. each arm's time to cover and its overlap;
+8. this run's numbers, with the cleaner's held-out field loss in the Learning window.
+
+### What it does not show
+
+- **It is a mechanism demo.** It has one floor layout, three spills per seed and the 10 seeds
+  above. It is not a held-out evaluation.
+- **The planner is GRL-SNAM's.** The layer, the claims and each robot's spill registry are new,
+  and the reference has nothing to compare them with.
+- **Cleaning is visiting.** A spill is gone the moment the cleaner's centre comes within 0.5 m of
+  its centre. Wet floor stays covered: a spill does not undo coverage.
+- **Stale evidence.** After the cleaner cleans a spill, the avoider's router can price the
+  cleaner's older anchors there until they expire (300 s, the hazard demo's TTL). Its planner
+  knows the floor is dry from the coverage message's report.
+- **The robots pass through each other**, as in demo 2a: CoPH-Stagewise models no contact between
+  agents.
+- **What demo 2a does not establish, demo 2c does not either.** That covers any gain from replay
+  or from the receiver's field fitting.
+
 ## The computing page
 
 ![The computing page at 57.6 s, packets on: the green line is a packet arriving](img/coph/native.jpg)
@@ -320,6 +537,19 @@ python -m grl_snam.ariadne coph crossing --from runs/crossing --bake crossing.co
 python -m grl_snam.ariadne coph crossing --from crossing.coph.npz         # needs no torch
 ```
 
+Demo 2c works the same way, with three arms:
+
+```bash
+grl-snam coph coverage --out runs/coverage                   # 10 paired seeds x 6 arms -> REPORT.md
+python -m grl_snam.ariadne coph coverage                     # live: off, coverage, coverage_field
+python -m grl_snam.ariadne coph coverage --from runs/coverage --tour
+python -m grl_snam.ariadne coph coverage --from runs/coverage \
+    --arms vtask_off,vtask_coverage,vtask_coverage_field     # coverage in CoPH's task potential
+```
+
+`grl-snam coph coverage` resumes: episodes already under `--out` are kept, and `--summary-only`
+rewrites `results.json` and `REPORT.md` from them.
+
 - `--tour` and `walkthrough` compute any missing episodes under `--from` first (about 20 minutes
   for crossing), then replay them.
 - `--heat agent0` starts on an agent's own field, `--at 60` at a given time, and `--seed`,
@@ -343,9 +573,11 @@ python examples/ariadne/python/coph.py --headless --frames 600  # no window: the
 | What | Where |
 |---|---|
 | The method and the demos, vendored | [`grl_snam/coph/`](../grl_snam/coph/) ([`VENDORED.md`](../grl_snam/coph/VENDORED.md) records every local change) |
+| Demo 2c: the floor, the spills, the planner, the runner and the metrics | [`grl_snam/coph/coverage_demo.py`](../grl_snam/coph/coverage_demo.py), [`floor.py`](../grl_snam/coph/floor.py) (no torch) |
 | The episode as messages, and what the viewer draws from them | [`grl_snam/coph/feed.py`](../grl_snam/coph/feed.py), [`timeline.py`](../grl_snam/coph/timeline.py) |
 | Run files | [`grl_snam/coph/runfile.py`](../grl_snam/coph/runfile.py) |
 | The viewer, its walkthrough and the page's behaviour | [`grl_snam/ariadne/coph.py`](../grl_snam/ariadne/coph.py), [`docs/coph.ari`](../grl_snam/ariadne/docs/coph.ari) |
 | The computing page | [`pages/coph_native.py`](../pages/coph_native.py), which runs libcvc's `examples/ariadne/python/coph.py` and `coph.ari`; libcvc's C++ CoPH is `inc/cvc/nav/coph_*.h` |
 | The live parity test, torch against libcvc | [`tests/coph/test_native_parity.py`](../tests/coph/test_native_parity.py) |
+| Demo 2c's tests | [`tests/test_coph_coverage.py`](../tests/test_coph_coverage.py) |
 | The pages and the poster | [`pages/assemble.py`](../pages/assemble.py) (`--coph`, `--coph-native`), [`pages/site/coph/`](../pages/site/coph/), [`pages/coph_native_link.html`](../pages/coph_native_link.html) |

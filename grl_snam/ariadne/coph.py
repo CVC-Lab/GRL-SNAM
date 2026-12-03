@@ -98,6 +98,8 @@ from grl_snam.coph.timeline import (
 TITLES = {
     "crossing": "Crossing traverses: what one agent has seen saves the other's route",
     "hazard": "Hazard: a shared graded field, priced by each agent's own risk weight",
+    "coverage": "Coverage with spills: two robots clean a floor; the cleaner mops spills, the "
+    "avoider keeps off wet floor",
 }
 #: What the reference establishes (roadmap §1 and §8), with its own seed counts: CoPH-Sense's
 #: CROSSING_DEMO.md and HAZARD_DEMO.md, reproduced here on 2026-11-09 to 0.1.
@@ -108,7 +110,19 @@ REFERENCE = {
     "hazard": "Established by the reference (CoPH-Sense c1f1ff3, its own runs: 1 seed x 4 scenes x "
     "8 arms, 64/64 goals): with the scout's field shared, the carrier's worst-case excess cost is "
     "4.6, against 68.1 with no communication ('severe': 0.0 against 68.1).",
+    "coverage": "",  # the reference has no coverage demo: MEASURED says what is measured here
 }
+#: Demo 2c is GRL-SNAM's own: what its paired seeds measured (coverage_demo, `grl-snam coph
+#: coverage`), in place of a reference result.
+#: 10 paired seeds x 6 arms, 2026-12-02 (docs/coph-guide.md, "What it measured").
+MEASURED = {
+    "coverage": "Measured here (GRL-SNAM's own, 10 paired seeds, all 60 episodes done in 300 s): "
+    "above CoPH the task took 136 s with communication off, 132 s with shared coverage (covered "
+    "35 s sooner, but the spills found later) and 112 s with CoPH's spill field too (spills found "
+    "21 s sooner); with coverage in V_task, 147, 119 and 107 s.",
+}
+#: Demo 2c's gate, over its 60 episodes: it rejects some updates, unlike demo 2a's.
+COVERAGE_GATE = "its 60 measured episodes rejected 2-4 % of updates an arm, demo 2a's none"
 #: What the reference has not established (roadmap §1, "Not established"), and how each piece runs
 #: here. Adaptive-rate sharing is in the vendored code (cooperative.rate_probability) but neither
 #: demo calls it: staggered_demo exports on each sender's fixed 8-step (0.96 s) cadence.
@@ -120,13 +134,19 @@ UNESTABLISHED = {
     "here), from the receiver's field fitting (it runs in the CoPH arm, and the arm without it "
     "ties the shared field at 4.6, as raw readings do at more bytes), or from adaptive-rate "
     "sharing (not exercised: the arms export every 0.96 s).",
+    "coverage": "Not from the reference: CoPH-Sense has no coverage or spill demo. The coverage "
+    "planner, the claims and the spill registry are GRL-SNAM's, above CoPH (or, in the V_task "
+    "arms, CoPH's goal re-set each step); CoPH's learner, router, packets and gate are the "
+    "vendored ones. As in demo 2a, no gain from replay, from the receiver's field fitting or from "
+    "adaptive-rate sharing (the arms send every 0.96 s) is established here either.",
 }
 #: The validation gate over the reference's own 40 episodes (CoPH-Sense's results/*_reproduction,
 #: 2 crossing seeds x 4 arms and 4 hazard scenes x 8 arms, counted 2026-11-23): every update was
 #: kept, 3,112 of the 5,212 with a worse held-out field loss (by at most 0.0022), and the median
 #: held-out field loss was 2.8e-5, about a hundredth of the slack.
 GATE_REFERENCE = "the reference's 40 episodes kept all 5,212 updates"
-ROLES = {"crossing": ("0 west", "1 east"), "hazard": ("scout .25", "carrier 6")}
+ROLES = {"crossing": ("0 west", "1 east"), "hazard": ("scout .25", "carrier 6"),
+         "coverage": ("cleaner .25", "avoider 6")}  # fmt: skip
 ARM_LABELS = {
     "disabled": "comms off",
     "none": "comms off",
@@ -137,11 +157,20 @@ ARM_LABELS = {
     "raw": "raw readings",
     "no_learning": "no rx fitting",
     "decision": "shared decision",
+    "off": "comms off",
+    "coverage": "shared coverage",
+    "coverage_field": "coverage + spill field",
+    "vtask_off": "V_task, comms off",
+    "vtask_coverage": "V_task, shared coverage",
+    "vtask_coverage_field": "V_task, coverage + field",
 }
 #: The arms' names in the Learning charts' legends and markers, and in the Agents table.
 ARM_SHORT = {"disabled": "off", "none": "off", "reciprocal_fixed": "CoPH",
              "one_way_01": "CoPH 0>1", "one_way_10": "CoPH 1>0", "field": "field",
-             "raw": "raw", "no_learning": "no rx fit", "decision": "decision"}  # fmt: skip
+             "raw": "raw", "no_learning": "no rx fit", "decision": "decision",
+             "off": "off", "coverage": "cov", "coverage_field": "cov+field",
+             "vtask_off": "Vt off", "vtask_coverage": "Vt cov",
+             "vtask_coverage_field": "Vt cov+field"}  # fmt: skip
 #: Each floor's nameplate.
 PLATES = {"disabled": "Communication off", "none": "Communication off",
           "reciprocal_fixed": "CoPH: each agent shares what it senses",
@@ -150,7 +179,13 @@ PLATES = {"disabled": "Communication off", "none": "Communication off",
           "field": "CoPH: the scout shares its graded field",
           "raw": "CoPH: the scout shares raw readings",
           "no_learning": "CoPH: shared field, no receiver fitting",
-          "decision": "CoPH: the scout shares its decision"}  # fmt: skip
+          "decision": "CoPH: the scout shares its decision",
+          "off": "Communication off",
+          "coverage": "Shared coverage: where each robot has been",
+          "coverage_field": "Shared coverage and CoPH's spill field",
+          "vtask_off": "Coverage in V_task: communication off",
+          "vtask_coverage": "Coverage in V_task: shared coverage",
+          "vtask_coverage_field": "Coverage in V_task: coverage and field"}  # fmt: skip
 COLORS = ((0.93, 0.45, 0.13), (0.16, 0.47, 0.85))  # agent 0, agent 1
 ACCEPT, REJECT = (0.15, 0.75, 0.25), (0.86, 0.16, 0.16)
 GAP = 3.0  # metres between the two arms' floors
@@ -158,6 +193,10 @@ PLATE = 1.6  # metres of nameplate north of each floor
 CAR = (0.58, 0.30, 0.25)  # a RoboRacer's length, width and height (m)
 ARC_SECONDS = 2.5  # how long a delivered packet's arc stays up (simulated time)
 ARCS = 12  # arc nodes per arm
+COVERAGE_ARC = (0.20, 0.82, 0.92)  # demo 2c: a coverage message's arc
+ROBOT = (0.30, 0.14)  # demo 2c: a round omnidirectional robot's radius and height (m)
+SPILL_RING, CLEANED_RING = (0.10, 0.55, 0.95), (0.20, 0.78, 0.30)  # demo 2c: out, cleaned
+COVERAGE_ARMS = 3  # demo 2c shows its three arms side by side
 
 #: The docked panels as fractions of the work area, as coph.ari places them: the right column
 #: (the CoPH window above Learning) and, left of it, Headline above and Agents below. The camera
@@ -170,16 +209,19 @@ FPS = 30  # frames per simulated second in a tour or a recording
 
 
 def _args(p):
-    p.add_argument("demo", choices=("crossing", "hazard", "walkthrough"),
-                   help="which vendored demo, or the walkthrough of both")  # fmt: skip
+    p.add_argument("demo", choices=("crossing", "hazard", "coverage", "walkthrough"),
+                   help="which demo (crossing and hazard are the reference's, coverage is demo "
+                   "2c), or the walkthrough of crossing and hazard")  # fmt: skip
     p.add_argument("--scene", default="severe", choices=feed.HAZARD_SCENES, help="hazard's scene")
     p.add_argument(
         "--arms",
         default=None,
-        help="the two arms, comma-separated, left then right (default: communication off, then "
-        "crossing's reciprocal_fixed or hazard's field)",
+        help="the arms, comma-separated, left to right: two (coverage: two or three; default: "
+        "communication off, then crossing's reciprocal_fixed or hazard's field; coverage's off, "
+        "coverage and coverage_field, or its vtask_ arms)",
     )
-    p.add_argument("--seed", type=int, default=None, help="default 76000 (crossing), 79000")
+    p.add_argument("--seed", type=int, default=None,
+                   help="default 76000 (crossing), 79000 (hazard), 81000 (coverage)")  # fmt: skip
     p.add_argument(
         "--steps", type=int, default=None, help="the horizon (default the demo's: 2500, 1800)"
     )
@@ -500,6 +542,8 @@ _result_cache: dict = {}
 
 
 def _result_line(demo, timelines, seed, scene):
+    if demo == "coverage":
+        return coverage_result(timelines, seed)
     c = comparison(demo, *timelines)
     if c is None:
         return "This run: its own number appears once both arms finish."
@@ -556,8 +600,22 @@ def gate_line(timelines, t=math.inf):
     )
 
 
+def coverage_gate_line(timelines, t=math.inf):
+    """Demo 2c's gate line: here a spill that appears can raise the held-out field loss past the
+    slack, so the gate rejects some updates."""
+    kept, rejected, worse, rise = gate_counts(timelines, t)
+    return (
+        f"The validation gate (slack {slack():g}) rejects an update when the held-out losses rise "
+        f"by more; {COVERAGE_GATE}. This run so far: {kept} kept, {rejected} rejected; {worse} "
+        f"kept with a worse held-out field loss (up to +{rise:.4f})."
+    )
+
+
 def publish(host, demo, source, t, seed, scene):
+    if demo == "coverage":
+        return publish_coverage(host, source, t, seed)
     host.set_table("agents", rows(demo, source.timelines, t))
+    host.set_table("robots", [])
     left, right = (tl.label for tl in source.timelines)
     host.set("coph.headline", f"{TITLES[demo]}. Left: {left}; right: {right} (same seed).")
     host.set("coph.reference", REFERENCE[demo])
@@ -579,6 +637,107 @@ def publish(host, demo, source, t, seed, scene):
     host.set("coph.status", state)
     host.set("coph.unestablished", UNESTABLISHED[demo])
     host.set("coph.gate", gate_line(source.timelines, t))
+
+
+# ── demo 2c's readouts ─────────────────────────────────────────────────────────────────────────
+
+#: Where each arm stands, by how many there are.
+PLACES = {2: ("left", "right"), 3: ("left", "middle", "right")}
+#: What each of demo 2c's arms shares, as the walkthrough says it.
+SAYS = {
+    "off": "communication off",
+    "coverage": "each robot tells the other where it has been and which lane it has claimed",
+    "coverage_field": "the same, and CoPH's own field packets, which carry the spill field",
+    "vtask_off": "coverage in CoPH's task potential, communication off",
+    "vtask_coverage": "coverage in CoPH's task potential, each robot telling the other where it "
+    "has been",
+    "vtask_coverage_field": "the same, and CoPH's own field packets",
+}
+
+
+def _doing(tl, i, t, state):
+    """What robot ``i`` is doing at ``t``: its goal's mode, or how its episode ended."""
+    if state.outcome is not None:
+        o = state.outcome
+        return "done" if o["success"] else ("collided" if o["collision"] else "timed out")
+    g = tl.goal(i, t)
+    return g[1] if g else "starting"
+
+
+def robot_rows(timelines, t):
+    """Demo 2c's Robots table at ``t``: one row per arm. Its floor: the share covered by either
+    robot and by both (the overlap), and the spills cleaned of those out so far. Then, as
+    "cleaner / avoider": what each is doing, the share of the floor it covered itself, how long it
+    has patrolled with nothing left that it knew of (idle), its learner, its bytes (CoPH's field
+    packets, coverage messages), its work and its energy balance's residual."""
+    out = []
+    for tl in timelines:
+        state = tl.coverage_state(t)
+        out_now, gone = tl.spills_at(t)
+        s = [tl.state(i, t) for i in range(2)]
+
+        def pair(f):
+            return " / ".join(f(i) for i in range(2))
+
+        out.append(dict(
+            arm=ARM_SHORT.get(tl.arm, tl.label),
+            covered=f"{100 * state['covered']:.0f}%",
+            both=f"{100 * state['both']:.0f}%",
+            spills=f"{len(gone)}/{len(gone) + len(out_now)}",
+            doing=pair(lambda i: _doing(tl, i, t, s[i])),
+            own=pair(lambda i: f"{100 * state['each'][i]:.0f}%"),
+            idle=pair(lambda i: f"{tl.idle(i, t):.0f}"),
+            version=pair(lambda i: str(s[i].version)),
+            decisions=pair(lambda i: f"{s[i].accepts}/{s[i].rejects}"),
+            field=pair(lambda i: str(s[i].bytes_sent)),
+            coverage=pair(lambda i: str(tl.coverage_bytes(i, t))),
+            work=pair(lambda i: f"{s[i].ledger['work']:.1f}"),
+            residual=f"{max(abs(x.ledger['residual']) for x in s):.0e}",
+        ))  # fmt: skip
+    return out
+
+
+def _metric(tl, key):
+    """Arm ``tl``'s episode metric ``key`` as a float: NaN before it ends, or where the episode
+    ended before the event (None in the episode file)."""
+    value = (tl.metrics or {}).get(key)
+    return math.nan if value is None else float(value)
+
+
+def coverage_result(timelines, seed):
+    """Demo 2c's own numbers for this run, once every arm has finished."""
+    if not all(tl.finished and tl.metrics for tl in timelines):
+        return "This run: its own numbers appear once every arm finishes."
+    parts = []
+    for tl in timelines:
+        m = tl.metrics
+        task = f"{m['end']:.1f} s" if m["success"] else "not done"
+        parts.append(f"{tl.label} {task} (overlap {100 * m['overlap']:.0f}%, idle "
+                     f"{m['idle'][0]:.0f}/{m['idle'][1]:.0f} s)")  # fmt: skip
+    return (f"This run (seed {seed}): the task (floor covered, every spill cleaned) took "
+            + "; ".join(parts) + ".")  # fmt: skip
+
+
+def publish_coverage(host, source, t, seed):
+    timelines = source.timelines
+    host.set_table("robots", robot_rows(timelines, t))
+    host.set_table("agents", [])
+    places = PLACES.get(len(timelines), tuple(str(k) for k in range(len(timelines))))
+    arms = "; ".join(f"{p}: {tl.label}" for p, tl in zip(places, timelines))
+    host.set("coph.headline", f"{TITLES['coverage']}. {arms[0].upper()}{arms[1:]} (same seed).")
+    host.set("coph.reference", REFERENCE["coverage"])
+    host.set("coph.measured", MEASURED["coverage"])
+    host.set("coph.result", coverage_result(timelines, seed))
+    if source.finished:
+        done = sum(bool(tl.metrics and tl.metrics["success"]) for tl in timelines)
+        state = (f"finished: {done}/{len(timelines)} arms did the task, "
+                 f"{collisions(timelines)} collisions ({source.origin})")  # fmt: skip
+    else:
+        heads = ", ".join(f"{tl.label} {tl.duration:.1f} s" for tl in timelines)
+        state = f"running: {heads} ({source.origin})"
+    host.set("coph.status", state)
+    host.set("coph.unestablished", UNESTABLISHED["coverage"])
+    host.set("coph.gate", coverage_gate_line(timelines, t))
 
 
 # ── the learning panels ────────────────────────────────────────────────────────────────────────
@@ -720,6 +879,16 @@ class Learning:
         """Where the agent first knew of an obstacle (a door) and where it reached its goal,
         per arm."""
         out = []
+        if timelines and timelines[0].demo == "coverage":
+            for s in timelines[0].spills.values():  # the same spills in every arm
+                if "time" in s:
+                    out.append((s["time"], f"spill {s['id']}", "note"))
+            for tl in timelines:
+                name = ARM_SHORT.get(tl.arm, tl.label)
+                cover = _metric(tl, "time_to_cover")
+                if math.isfinite(cover):
+                    out.append((cover, f"covered ({name})", "note"))
+            return sorted(out)
         for tl in timelines:
             a = tl.agents[agent]
             a.index()
@@ -877,11 +1046,12 @@ class View:
         self.offsets = [k * (f0.x1 - f0.x0 + GAP) for k in range(len(timelines))]
         self.frame, self.risk_cache, self.arcs_used = 0, {}, {}
         self.arc_keys = {}  # arc node -> the delivery it draws, (identity, time)
+        self.coverage = demo == "coverage"  # demo 2c: robots, goals that move, a coverage floor
         self.bases = {}  # arm -> (the heat map's key, its floor image without overlays)
         self.pose, self.last_view = None, ("overview",)
         self.sync_size(refit=False)
         lab = host.lab
-        model = _car_model(host)
+        model = None if self.coverage else _car_model(host)
         for k, (tl, floor, ox) in enumerate(zip(timelines, self.floors, self.offsets)):
             v, t, uv = _quad(floor.x0 + ox, floor.x1 + ox, floor.y0, floor.y1)
             lab.add_mesh(f"floor_{k}", v, t, color=(1.0, 1.0, 1.0), uvs=uv)
@@ -902,14 +1072,17 @@ class View:
                 host.scene.getGraphics(f"door_{k}_{name}").setTransform(HIDDEN)
             for i in range(2):
                 colour = COLORS[i]
-                if model is not None:
+                if self.coverage:
+                    lab.add_mesh(f"car_{k}_{i}", *_robot(*ROBOT), color=colour)
+                elif model is not None:
                     model.add(host.scene, f"car_{k}_{i}", colour)
                 else:
                     lab.add_mesh(f"car_{k}_{i}", *_box(*CAR), color=colour)
                 gx, gy = tl.spec["goals"][i]
                 lab.add_mesh(f"goal_{k}_{i}", *_pyramid(0.35), color=colour)
                 host.scene.getGraphics(f"goal_{k}_{i}").setTransform(
-                    _pose(gx + ox + (0.15 if i else -0.15), gy, 0.0, z=0.45)
+                    HIDDEN if self.coverage else _pose(gx + ox + (0.15 if i else -0.15), gy, 0.0,
+                                                       z=0.45)  # fmt: skip
                 )
         self.overview()
 
@@ -1014,6 +1187,9 @@ class View:
         self._last_heat = heat
         for k, (tl, floor, ox) in enumerate(zip(self.timelines, self.floors, self.offsets)):
             states = [tl.state(i, t, track=frame % 6 == 0) for i in range(2)]
+            if self.coverage:
+                self._draw_coverage(k, tl, floor, ox, t, states, redraw)
+                continue
             if redraw:
                 overlays = []
                 for s in states:
@@ -1046,6 +1222,90 @@ class View:
         camera.update(self._follow_target(t))
         self.frame += 1
 
+    # ── demo 2c ────────────────────────────────────────────────────────────────────────────
+
+    def _coverage_heat(self, k, tl, t, states):
+        """Arm ``k``'s heat map now (demo 2c): ``(key, field)``. The truth changes with the
+        spills, so its key names the spills out at ``t``."""
+        source = self.host.get("view.heat", "truth")
+        floor = self.floors[k]
+        if source in ("agent0", "agent1"):
+            return self._heat(k, states)
+        out, _ = tl.spills_at(t)
+        key = ("truth", k, tuple(s["id"] for s in out))
+        if key not in self.risk_cache:
+            if len(self.risk_cache) > 64:
+                self.risk_cache.clear()
+            self.risk_cache[key] = tl.risk_at(floor.points, t)
+        return key, self.risk_cache[key]
+
+    def _draw_coverage(self, k, tl, floor, ox, t, states, redraw):
+        """Arm ``k`` of demo 2c: its floor (who covered what, the spills), robots, goals,
+        tracks and both kinds of arcs."""
+        host = self.host
+        if redraw:
+            covered = tl.covered(t)
+            key, field = self._coverage_heat(k, tl, t, states)
+            key = (key, int(covered[0].sum()), int(covered[1].sum()))
+            held = self.bases.get(k)
+            if held is None or held[0] != key:
+                held = self.bases[k] = (key, floor.coverage_base(covered, field))
+            overlays = []
+            for s in states:
+                colour = COLORS[s.agent]
+                for age, st in enumerate(sorted(s.stages, key=lambda x: -x["id"])):
+                    overlays.append((floor.outline(st["bounds"], 1.0), colour,
+                                     (0.6, 0.35, 0.2)[age % 3]))  # fmt: skip
+                if s.active and s.outcome is None:
+                    overlays.append((floor.ring(s.q, feed_sensor_radius()), colour, 0.7))
+            out, gone = tl.spills_at(t)
+            for sp in out:
+                overlays.append(
+                    (floor.ring((sp["x"], sp["y"]), 2 * sp["sigma"], 2.0), SPILL_RING, 0.9)
+                )
+            for sp in gone:
+                overlays.append((floor.ring((sp["x"], sp["y"]), 0.25, 2.0), CLEANED_RING, 0.9))
+            host.lab.set_texture(f"floor_{k}", texture(floor.compose(held[1], overlays)))
+        for s in states:
+            host.scene.getGraphics(f"car_{k}_{s.agent}").setTransform(
+                _pose(s.q[0] + ox, s.q[1], s.heading, z=0.02)
+            )
+            g = tl.goal(s.agent, t)
+            node = host.scene.getGraphics(f"goal_{k}_{s.agent}")
+            if g is None or s.outcome is not None:
+                node.setTransform(HIDDEN)
+            else:
+                (gx, gy), lift = g[0], 0.45 + 0.12 * s.agent
+                node.setTransform(_pose(gx + ox, gy, 0.0, z=lift))
+            if self.frame % 6 == 0 and len(s.track) >= 2:
+                step = max(1, len(s.track) // 400)
+                pts = [(float(x) + ox, float(y), 0.05) for x, y in s.track[::step]]
+                pts.append((s.q[0] + ox, s.q[1], 0.05))
+                self._path(f"track_{k}_{s.agent}", pts, COLORS[s.agent], 2)
+        self._arcs(k, tl, t, ox)
+        self._coverage_arcs(k, tl, t, ox)
+
+    def _coverage_arcs(self, k, tl, t, ox):
+        """Demo 2c's coverage messages, as low cyan arcs from where the sender was to the
+        receiver, at delivery (CoPH's field packets keep their own, higher arcs)."""
+        host = self.host
+        recent = tl.coverage_between(t - ARC_SECONDS, t)[-ARCS:]
+        for j, (when, sender, receiver, identity, nbytes, a, _) in enumerate(recent):
+            b = tl.state(receiver, when).q
+            span = math.dist(a, b)
+            pts = [(a[0] + (b[0] - a[0]) * n / 16 + ox, a[1] + (b[1] - a[1]) * n / 16,
+                    0.2 + (0.2 + 0.06 * span) * 4 * (n / 16) * (1 - n / 16)) for n in range(17)]  # fmt: skip
+            name = f"carc_{k}_{j}"
+            if self.arc_keys.get(name) == (identity, when):
+                continue
+            self.arc_keys[name] = (identity, when)
+            self._path(name, pts, COVERAGE_ARC, min(6.0, 1.0 + nbytes / 600.0))
+        used = self.arcs_used.get(("cov", k), 0)
+        for j in range(len(recent), used):
+            self.arc_keys.pop(f"carc_{k}_{j}", None)
+            host.scene.getGraphics(f"carc_{k}_{j}").setTransform(HIDDEN)
+        self.arcs_used[("cov", k)] = max(len(recent), used)
+
     def _follow_target(self, t):
         s = self.timelines[-1].state(0, t)
         return (s.q[0] + self.offsets[-1], s.q[1], 0.0)
@@ -1077,6 +1337,28 @@ class View:
             self.arc_keys.pop(f"arc_{k}_{j}", None)
             host.scene.getGraphics(f"arc_{k}_{j}").setTransform(HIDDEN)
         self.arcs_used[k] = max(len(recent), self.arcs_used.get(k, 0))
+
+
+def _robot(radius, height, segments=24):
+    """A round omnidirectional robot: a disc ``radius`` wide and ``height`` tall, base at z = 0,
+    with a small bump at its front (+X) to show which way it is going."""
+    v, t = [], []
+    for z in (0.0, height):
+        v += [0.0, 0.0, z]
+        for k in range(segments):
+            a = 2 * math.pi * k / segments
+            v += [radius * math.cos(a), radius * math.sin(a), z]
+    top = segments + 1
+    for k in range(segments):
+        a, b = 1 + k, 1 + (k + 1) % segments
+        t += [0, b, a, top, top + a, top + b, a, b, top + b, a, top + b, top + a]
+    base = len(v) // 3  # the bump: a box at the front of the top
+    bx0, bx1, hy, z0, z1 = 0.45 * radius, 0.9 * radius, 0.12 * radius, height, height + 0.04
+    v += [bx0, -hy, z0, bx1, -hy, z0, bx1, hy, z0, bx0, hy, z0,
+          bx0, -hy, z1, bx1, -hy, z1, bx1, hy, z1, bx0, hy, z1]  # fmt: skip
+    t += [base + i for i in (4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7,
+                             6, 3, 0, 4, 3, 4, 7)]  # fmt: skip
+    return [float(x) for x in v], t
 
 
 def _pyramid(size):
@@ -1199,7 +1481,120 @@ def tour_steps(demo, timelines, seed, scene):
     return steps
 
 
+def _known(tl, agent, spill):
+    """When robot ``agent`` of arm ``tl`` first believed the floor wet within 1 m of ``spill``
+    after it appeared, and from where ("sensed" or "told"); (None, None) if it never did."""
+    for t, xy, kind, source in tl.knowledge[agent]:
+        if (
+            kind == "wet"
+            and t >= spill["time"] - 1e-9
+            and math.dist(xy, (spill["x"], spill["y"])) <= 1.0
+        ):
+            return t, source
+    return None, None
+
+
+def _coverage_tour(timelines, seed):
+    """Demo 2c's walkthrough, its times read from the episodes (three arms, or two)."""
+    places = PLACES.get(len(timelines), tuple(str(k) for k in range(len(timelines))))
+    first = timelines[0]
+    spills = sorted((s for s in first.spills.values() if "time" in s), key=lambda s: s["time"])
+    ends = [tl.duration if not tl.metrics else _metric(tl, "end") for tl in timelines]
+    covers = [_metric(tl, "time_to_cover") for tl in timelines]
+    right = len(timelines) - 1
+    steps = [
+        Step(
+            "Demo 2c. Two robots clean a floor of 8 x 6 one-metre blocks while spills appear. "
+            "The cleaner (orange, risk weight 0.25) mops spills; the avoider (blue, risk weight 6) "
+            "vacuums and keeps off wet floor. Each prices the spill field at its own weight, as "
+            "the hazard demo's scout and carrier do. "
+            + " ".join(f"{p.capitalize()}: {SAYS.get(tl.arm, tl.label)}."
+                       for p, tl in zip(places, timelines))  # fmt: skip
+            + " The floor shows who covered what: orange, blue, and purple where both did.",
+            hold=7.0,
+            idle=0.25,
+        ),
+        Step(
+            f"{places[0].capitalize()}, with no communication, each robot sets out to cover the "
+            "whole floor itself. Where they share coverage, each tells the other every 0.96 s "
+            "where it has been and which lane it has claimed (the cyan arcs), and they split the "
+            "floor between them.",
+            until=14.0,
+            speed=1.5,
+            hold=3.0,
+        ),
+    ]
+    if spills:
+        s0 = spills[0]
+        when = ", ".join(f"{s['time']:.1f}" for s in spills)
+        steps.append(Step(
+            f"{s0['time']:.1f} s: a spill appears (red, ringed in blue) at ({s0['x']:.1f}, "
+            f"{s0['y']:.1f}), the same in every arm. This seed has {len(spills)}, at {when} s. Only "
+            "the cleaner can clean one, by driving onto it.",
+            until=s0["time"] + 1.0,
+            speed=2.0,
+            hold=3.0,
+        ))  # fmt: skip
+        known = [_known(tl, 0, s0) for tl in timelines]
+        said = []
+        for p, (t, source) in zip(places, known):
+            if t is None:
+                said.append(f"{p}, it never learns of it")
+            else:
+                how = "told by the avoider's field packet" if source == "told" else "by sensing it"
+                said.append(f"{p}, at {t:.1f} s, {how}")
+        latest = max([t for t, _ in known if t is not None] or [s0["time"] + 5.0])
+        steps.append(Step(
+            "The cleaner learns of the spill: " + "; ".join(said) + ". It turns to it at once.",
+            view=("arm", right),
+            until=min(latest + 1.5, max(ends)),
+            speed=2.0,
+            hold=3.5,
+        ))  # fmt: skip
+        cleaned = [tl.spills.get(s0["id"], {}).get("cleaned") for tl in timelines]
+        done = [c for c in cleaned if c is not None]
+        steps.append(Step(
+            "Spill cleaned: " + "; ".join(
+                f"{p} at {c:.1f} s ({c - s0['time']:.1f} s after it appeared)" if c is not None
+                else f"{p} not yet" for p, c in zip(places, cleaned)) + ".",
+            until=max(done) + 1.0 if done else s0["time"] + 20.0,
+            speed=3.0,
+            hold=3.0,
+        ))  # fmt: skip
+    wet = [_metric(tl, "avoider_wet_seconds") for tl in timelines]
+    steps.append(Step(
+        "The avoider keeps off wet floor: its router prices the spill field at its weight, 6, and "
+        "its planner leaves wet blocks to the cleaner. Its time on wet floor in this run: "
+        + ", ".join(f"{p} {w:.1f} s" for p, w in zip(places, wet)) + ".",
+        until=min(c for c in covers + [max(ends)] if math.isfinite(c)),
+        speed=3.0,
+        hold=3.0,
+    ))  # fmt: skip
+    cover = ", ".join(f"{p} {c:.1f} s" if math.isfinite(c) else f"{p} not covered"
+                      for p, c in zip(places, covers))  # fmt: skip
+    overlap = ", ".join(
+        f"{p} {100 * _metric(tl, 'overlap'):.0f}%" for p, tl in zip(places, timelines)
+    )
+    steps.append(Step(
+        f"The floor is covered: {cover}. Overlap, the floor both robots covered (purple): "
+        f"{overlap}.",
+        until=max(ends),
+        speed=4.0,
+        hold=3.0,
+    ))  # fmt: skip
+    steps.append(Step(
+        coverage_result(timelines, seed) + " The headline's measured line gives the paired seeds. "
+        "Learning, right: the cleaner's held-out field loss at each update; the spills come and "
+        "go, so its field against the truth moves with them.",
+        learn=(0, "field"),
+        hold=10.0,
+    ))  # fmt: skip
+    return steps
+
+
 def _tour_steps(demo, timelines, seed, scene):
+    if demo == "coverage":
+        return _coverage_tour(timelines, seed)
     off, on = timelines
     c = comparison(demo, off, on)
     if demo == "crossing":
@@ -1714,15 +2109,17 @@ def main(argv=None) -> int:
     if args.mode != "window" and not any(a.split("=")[0] == "--frames" for a in argv):
         args.frames = 0  # headless and offscreen run to the end, not the host's default 30
     demo = args.demo
-    if _host.BROWSER and os.environ.get(PAGE_DEMO) in ("crossing", "hazard"):
+    if _host.BROWSER and os.environ.get(PAGE_DEMO) in feed.DEMOS:
         demo = os.environ[PAGE_DEMO]  # the page's ?demo= (its config's url_env)
     if args.source:
         args.source = args.source.replace("{demo}", demo)
     played = bool(args.source) and args.source.endswith(runfile.SUFFIX)
     picked = tuple(a.strip() for a in args.arms.split(",")) if args.arms else None
     arms = picked or feed.DEFAULT_ARMS[demo]
-    if len(arms) != 2 or arms[0] == arms[1]:
-        print("grl_snam coph: --arms takes two different arms", file=sys.stderr)
+    counts = (2, COVERAGE_ARMS) if demo == "coverage" else (2,)
+    if len(arms) not in counts or len(set(arms)) != len(arms):
+        words = " or ".join({2: "two", 3: "three"}[n] for n in counts)
+        print(f"grl_snam coph: --arms takes {words} different arms", file=sys.stderr)
         return 2
     seed = args.seed if args.seed is not None else feed.DEFAULT_SEEDS[demo]
     steps = args.steps or feed.DEFAULT_STEPS[demo]
@@ -1788,6 +2185,8 @@ def main(argv=None) -> int:
         if drawn:
             _host.track_camera(host, length=2.0)
         transport = Transport(host, title)
+        host.set("coph.demo", demo)
+        host.set("coph.measured", MEASURED.get(demo, ""))
         host.on("restart", transport.restart)
         panels = Learning(host, demo, source.timelines, transport, source.learning)
         host.set("view.heat", args.heat)
@@ -1846,8 +2245,9 @@ def main(argv=None) -> int:
         _save(args.log, log_arrays(source.timelines, meta))
     arrived = goals(source.timelines)
     print(
-        f"grl_snam coph: {demo} {', '.join(arms)}, seed {seed}: goals {arrived}/4, collisions "
-        f"{collisions(source.timelines)}; {result_line(demo, source.timelines, seed, args.scene)}",
+        f"grl_snam coph: {demo} {', '.join(arms)}, seed {seed}: goals {arrived}/"
+        f"{2 * len(arms)}, collisions {collisions(source.timelines)}; "
+        f"{result_line(demo, source.timelines, seed, args.scene)}",
         flush=True,
     )
     if source.error:

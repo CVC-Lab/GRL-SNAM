@@ -1,0 +1,1297 @@
+"""Demo 2c: two robots cover a floor together while spills appear (GRL-SNAM's own code).
+
+Two of CoPH's point masses, each drawn as a round omnidirectional robot, clean a floor of 8 x 6
+blocks of 1 m. The floor is a lattice of lanes (nodes 1 m apart), which the vendored maze router
+and the hazard demo's learners route on. Spills appear during the episode as risk patches.
+
+- **The cleaner** (agent 0, risk weight 0.25) mops: it is drawn to spills and must visit one to
+  clean it (within :data:`CLEAN_RADIUS` of its centre).
+- **The avoider** (agent 1, risk weight 6) vacuums: it avoids wet floor.
+
+Each prices the spill field by its own weight, as the hazard demo's scout and carrier price its
+hazard. The learners are the hazard demo's (``sharing.LedgerFieldLearner``: a ``NetworkLearner``
+with a risk weight, exporting its retained stages in turn), unchanged.
+
+**Coverage.** The floor is counted in cells of :data:`CELL` (0.5 m). A cell is covered when a
+robot's centre passes within :data:`BRUSH` of the cell's centre. A block (the 1 m square about a
+node) is covered when its four cells are. Each robot knows where it has been. Whether it knows where
+the other has been depends on the arm.
+
+**Two approaches.** A choice of next goal decides what a robot covers. Aditya's answer 1 asked for
+both readings, so both run:
+
+- ``layer`` (coverage above CoPH, "mapless navigation"): a planner (:class:`Planner`) picks each
+  robot's next goal from its known covered map, and CoPH navigates to it as it navigates to a
+  mission goal. The planner commits to a run along a lane (from the nearer end of the longest run
+  of uncovered blocks through the nearest one, to its far end). It shares the run as a claim, which
+  the other robot leaves alone.
+- ``vtask`` (coverage in CoPH's task potential): no planner and no claims. At every control step
+  the robot's goal is the nearest point of its known uncovered floor, with known spills for the
+  cleaner, by its own route cost. So CoPH's task potential, 0.5 k |q - target|^2 with the routed
+  target toward that goal, descends 0.5 k d(q, U)^2, the squared distance to the uncovered set U.
+  U shrinks as either robot covers floor.
+
+Either way the cleaner goes to known spills first. Both robots patrol (the block visited longest
+ago) once their known work is done. :func:`metrics` counts that patrolling as idle time.
+
+**Sharing** (arms, :data:`ARMS`): nothing; a coverage message every 0.96 s (the cells the sender
+visited since its last message, its claim, and the wet floor it found dry since); or the coverage
+message plus CoPH's own field packets, as the hazard demo's ``field`` arm sends them (the channel
+and the receiver's gate unchanged). No byte budget (Aditya's answer 2).
+
+The runner (:func:`execute`) follows ``staggered_demo.execute``: the same boundaries, sensing,
+packet protocol (status query and reply, payload, acknowledgement) and update cadence. It adds
+goals that change, a spill field that changes, and coverage messages. It ends when the team's
+task is done (every cell covered, every spill cleaned) or at the horizon.
+"""
+
+from __future__ import annotations
+
+import argparse
+import copy
+import heapq
+import json
+import math
+import time
+from dataclasses import asdict, dataclass
+from pathlib import Path
+
+import numpy as np
+
+from .floor import (
+    BACKGROUND,
+    BRUSH,
+    CELL,
+    COLS,
+    EDGES,
+    NODES,
+    ROWS,
+    block_cells,
+    grid,
+    spill_risk,
+    swept,
+)
+from .maze_family import NetworkWorld
+from .maze_geometry import CORRIDOR_RADIUS
+from .sharing import LedgerFieldLearner
+
+STARTS = ((0.0, 0.0), (7.0, 5.0))  # cleaner, avoider: opposite corners
+WEIGHTS = (0.25, 6.0)  # each robot's own risk weight: the hazard demo's scout and carrier
+ROLES = ("cleaner", "avoider")
+CLEANER = 0
+UNKNOWN_RISK = BACKGROUND  # unvisited floor is assumed dry (the hazard demo's background)
+SPILL_COUNT = 3
+SPILL_WINDOW = (8.0, 60.0)  # spills appear uniformly in this window (s)
+SPILL_SIGMA = 0.45  # m
+SPILL_AMPLITUDE = 1.5  # the hazard demo's 'severe' peak
+SPILL_JITTER = 0.15  # a spill's centre is a node's, moved up to this far on each axis (m)
+SPILL_CLEARANCE = (2.0, 2.5)  # from either start, and from each other (m)
+CLEAN_RADIUS = 0.5  # the cleaner cleans a spill whose centre comes within its brush
+WET = 0.3  # a route-field value at or above this counts as wet floor
+REACHED = 0.3  # a goal is reached within this (m)
+REACHED_CLEAN = 0.15  # a spill node, closer: its spill is within CLEAN_RADIUS of it
+SPILL_PRIORITY = 3.0  # vtask: a known spill's route cost counts a third of a block's
+TTL = 300.0  # the hazard demo's packet lifetime (s)
+STEPS = 2500  # 300 s
+SEEDS = tuple(range(81000, 81010))
+#: arm: (approach, what is shared)
+ARMS = {
+    "off": ("layer", ()),
+    "coverage": ("layer", ("coverage",)),
+    "coverage_field": ("layer", ("coverage", "field")),
+    "vtask_off": ("vtask", ()),
+    "vtask_coverage": ("vtask", ("coverage",)),
+    "vtask_coverage_field": ("vtask", ("coverage", "field")),
+}
+DEFAULT_ARMS = ("off", "coverage", "coverage_field")
+VTASK_ARMS = ("vtask_off", "vtask_coverage", "vtask_coverage_field")
+
+
+# ── the floor ──────────────────────────────────────────────────────────────────────────────────
+
+
+def draw_spills(seed):
+    """The seed's spills: :data:`SPILL_COUNT` of them, appearing at uniform times in
+    :data:`SPILL_WINDOW`, each at a node at least :data:`SPILL_CLEARANCE` from both starts and
+    from the others, moved by up to :data:`SPILL_JITTER` on each axis."""
+    rng = np.random.default_rng(np.random.SeedSequence([int(seed), 2026, 12]))
+    times = np.sort(rng.uniform(*SPILL_WINDOW, SPILL_COUNT))
+    pool = [n for n in NODES if min(math.dist(n, s) for s in STARTS) >= SPILL_CLEARANCE[0]]
+    chosen = []
+    for _ in range(SPILL_COUNT):
+        free = [n for n in pool if all(math.dist(n, c) >= SPILL_CLEARANCE[1] for c in chosen)]
+        chosen.append(free[int(rng.integers(len(free)))])
+    jitter = rng.uniform(-SPILL_JITTER, SPILL_JITTER, (SPILL_COUNT, 2))
+    return [
+        dict(
+            id=k,
+            time=float(t),
+            x=float(n[0] + j[0]),
+            y=float(n[1] + j[1]),
+            sigma=SPILL_SIGMA,
+            amplitude=SPILL_AMPLITUDE,
+        )
+        for k, (t, n, j) in enumerate(zip(times, chosen, jitter))
+    ]
+
+
+def specification(seed, steps=STEPS):
+    return dict(
+        name="coverage_spills",
+        seed=seed,
+        initials=[[*s, 0.0, 0.0] for s in STARTS],
+        goals=[list(s) for s in STARTS],
+        initial=[*STARTS[0], 0.0, 0.0],
+        goal=list(STARTS[0]),
+        start_seconds=[0.0, 0.0],
+        steps=steps,
+        damping=0.85,
+        obstacles=[],
+        patches=[],
+        spills=draw_spills(seed),
+        risk_weights=list(WEIGHTS),
+        unknown_risk=UNKNOWN_RISK,
+        roles=list(ROLES),
+        cleaner=CLEANER,
+        dynamic=False,
+        network_nodes=[list(n) for n in NODES],
+        network_edges=[list(e) for e in EDGES],
+        corridor_radius=CORRIDOR_RADIUS,
+        coverage=dict(x0=-0.5, y0=-0.5, cell=CELL, cols=2 * COLS, rows=2 * ROWS, brush=BRUSH),
+        clean_radius=CLEAN_RADIUS,
+        experiment="development mechanism demo, not held-out evaluation",
+    )
+
+
+class SpillField:
+    """The spills' truth, shared by both robots' worlds: which have appeared, which the cleaner
+    has cleaned (``cleaned``: {id: (time, agent)})."""
+
+    def __init__(self, spills):
+        self.spills = [dict(s) for s in spills]
+        self.cleaned = {}
+
+    def times(self):
+        return {k: v[0] for k, v in self.cleaned.items()}
+
+    def risk(self, q, t):
+        return spill_risk(self.spills, q, t, self.times())
+
+    def gradient(self, q, t):
+        q = np.asarray(q, float)
+        g = np.zeros_like(q)
+        for s in self.active(t):
+            delta = q - np.array([s["x"], s["y"]])
+            bump = s["amplitude"] * np.exp(-0.5 * np.sum(delta**2, axis=-1) / s["sigma"] ** 2)
+            g -= bump[..., None] * delta / s["sigma"] ** 2
+        return g
+
+    def active(self, t):
+        return [s for s in self.spills if s["time"] <= t + 1e-9 and s["id"] not in self.cleaned]
+
+    def clean(self, q, t, agent, radius=CLEAN_RADIUS):
+        """Clean every spill out by ``t`` whose centre is within ``radius`` of ``q``; their ids."""
+        out = []
+        for s in self.active(t):
+            if math.hypot(q[0] - s["x"], q[1] - s["y"]) <= radius + 1e-12:
+                self.cleaned[s["id"]] = (t, agent)
+                out.append(s["id"])
+        return out
+
+    def done(self, t):
+        return all(s["time"] <= t + 1e-9 for s in self.spills) and not self.active(t)
+
+
+class FloorWorld(NetworkWorld):
+    """The hazard demo's network world on the floor's lattice, its risk the spills now."""
+
+    def __init__(self, spec, cfg, spills=None):
+        super().__init__(spec, cfg)
+        self.spills = spills if spills is not None else SpillField(spec["spills"])
+
+    def risk_truth(self, q):
+        return self.spills.risk(q, self.time)
+
+    def risk_gradient(self, q):
+        return self.spills.gradient(q, self.time)
+
+
+class FloorLearner(LedgerFieldLearner):
+    """The hazard demo's ``field`` learner on the floor (a module-level name, so it pickles)."""
+
+
+def configuration(steps):
+    from .crossing_demo import configuration as demos
+
+    return demos(steps)
+
+
+def communication():
+    """The demos' channel with no byte budget (Aditya's answer 2) and the hazard demo's TTL."""
+    from .cooperative import CommunicationConfig
+
+    return CommunicationConfig(byte_budget=10**12, ttl=TTL)
+
+
+def learner(spec, agent, cfg, x, comm):
+    return FloorLearner(
+        cfg,
+        x,
+        tuple(spec["goals"][agent]),
+        agent_id=str(agent),
+        communication=comm,
+        network=(
+            tuple(map(tuple, spec["network_nodes"])),
+            tuple(map(tuple, spec["network_edges"])),
+        ),
+        risk_weight=spec["risk_weights"][agent],
+        unknown_risk=spec["unknown_risk"],
+    )
+
+
+# ── the coverage message ───────────────────────────────────────────────────────────────────────
+
+
+@dataclass(frozen=True)
+class CoverageMessage:
+    """What a robot tells the other about the floor: the cells it visited since its last message
+    (cell, time), its claim (the nodes of the run it is on; empty in ``vtask``), and the nodes it
+    believed wet and has since found dry, cleaned or by sensing (node, time)."""
+
+    schema: int
+    sender: str
+    recipient: str
+    identity: str
+    timestamp: float
+    q: tuple
+    mode: str
+    claim: tuple
+    visits: tuple
+    dried: tuple
+
+    def bytes(self):
+        return len(json.dumps(asdict(self), sort_keys=True, separators=(",", ":")).encode())
+
+
+def _ms(t):
+    return round(float(t), 3)
+
+
+# ── the planner ────────────────────────────────────────────────────────────────────────────────
+
+
+class Planner:
+    """One robot's coverage layer: what it knows of the floor, and its next goal.
+
+    - ``visits``: its own last visit per cell; ``heard``: the other's, from coverage messages.
+    - ``wet``: the nodes it believes wet, {node: dict(first, last, value, source)}. Its own sensor
+      readings make a node wet (a reading at or above :data:`WET` nearest it) or dry (every reading
+      nearest it below half that), each at the reading's time. A field packet the robot's CoPH
+      learner accepted makes a node wet too ("told"): an anchor at or above :data:`WET` nearest it.
+      An anchor inside the sender's sensor disc when it sent is fresh, sensed then. Any other anchor
+      is the sender's older evidence (its retained stages), which is not taken against a node the
+      robot has since found dry.
+    - ``cleaned``: when it last knew each node dry, by its own sensing or heard.
+    - ``dried``: the nodes it believed wet and then found dry, {node: time}, which its coverage
+      messages report.
+
+    :meth:`decide` sets the learner's goal (``learner.goal``). The router and the controller are
+    CoPH's own, unchanged."""
+
+    def __init__(self, spec, agent, approach, sensor_radius=1.25):
+        self.spec, self.agent, self.approach = spec, agent, approach
+        self.sensor_radius = sensor_radius
+        self.centres = grid(spec)
+        self.blocks = block_cells(spec)
+        self.nodes = np.asarray(spec["network_nodes"], float)
+        self.neighbours = [[] for _ in self.nodes]
+        for i, j in spec["network_edges"]:
+            self.neighbours[i].append(j)
+            self.neighbours[j].append(i)
+        self.cleaner = agent == spec["cleaner"]
+        n = len(self.centres)
+        self.visits = np.full(n, -np.inf)
+        self.heard = np.full(n, -np.inf)
+        self.sent_visits = np.full(n, -np.inf)
+        self.claim_other = ()
+        self.wet = {}
+        self.cleaned = {}
+        self.dried = {}
+        self.sent_dried = {}
+        self.tried = set()  # spill nodes the cleaner reached and found still wet
+        self.goal = None  # a node index
+        self.mode = "start"
+        self.run, self.progress = [], -1  # its run, and the last node of it reached
+        self.events = []  # goal changes, and what it learned of spills
+        self.idle = 0.0
+
+    # what it knows ───────────────────────────────────────────────────────────────────────────
+
+    def nearest_node(self, q):
+        return int(np.argmin(np.linalg.norm(self.nodes - np.asarray(q, float)[:2], axis=1)))
+
+    def visit(self, a, b, t):
+        """Its own move from ``a`` to ``b``, ending at ``t``."""
+        self.visits[swept(self.centres, a, b, self.spec["coverage"]["brush"])] = t
+
+    def known(self):
+        """Cells it knows covered (by either robot)."""
+        return np.isfinite(self.visits) | np.isfinite(self.heard)
+
+    def covered_nodes(self):
+        return np.all(self.known()[self.blocks], axis=1)
+
+    def last_visit(self):
+        """Per node, the oldest last visit among its cells that it knows of."""
+        return np.min(np.maximum(self.visits, self.heard)[self.blocks], axis=1)
+
+    def _wet(self, node, t, value, source):
+        held = self.wet.get(node)
+        if held is None:
+            self.wet[node] = dict(first=t, last=t, value=value, source=source)
+            self.events.append(dict(kind="wet", time=t, node=node, source=source, value=value))
+        elif t >= held["last"]:
+            held.update(last=t, value=value)
+
+    def _dry(self, node, t, source):
+        self.cleaned[node] = max(self.cleaned.get(node, -math.inf), t)
+        held = self.wet.get(node)
+        if held is not None and held["last"] <= t + 1e-9:
+            del self.wet[node]
+            self.tried.discard(node)
+            if source != "told":
+                self.dried[node] = t
+            self.events.append(dict(kind="dry", time=t, node=node, source=source))
+
+    def sense(self, observation, t):
+        """Its own sensor readings at ``t``."""
+        best = {}
+        for r in observation.readings:
+            n = self.nearest_node(r.q)
+            best[n] = max(best.get(n, -math.inf), float(r.value))
+        for n, v in sorted(best.items()):
+            if v >= WET:
+                self._wet(n, t, v, "sensed")
+            elif v < WET / 2:
+                self._dry(n, t, "sensed")
+
+    def told(self, packet, t):
+        """A field packet its learner accepted (``assimilate``'s reason ``eligible``)."""
+        q = np.asarray(packet.q, float)[:2]
+        for a in packet.anchors:
+            if a[2] < WET:
+                continue
+            n = self.nearest_node(a[:2])
+            fresh = float(np.linalg.norm(np.asarray(a[:2], float) - q)) <= self.sensor_radius + 0.05
+            dry = self.cleaned.get(n)
+            if dry is not None and not (fresh and packet.timestamp > dry + 1e-9):
+                continue
+            self._wet(n, float(packet.timestamp), float(a[2]), "told")
+
+    def ingest(self, m, t):
+        """A coverage message from the other robot."""
+        for cell, when in m.visits:
+            self.heard[int(cell)] = max(self.heard[int(cell)], float(when))
+        self.claim_other = tuple(int(n) for n in m.claim)
+        for node, when in m.dried:
+            self._dry(int(node), float(when), "told")
+
+    def message(self, t, q, recipient):
+        """The coverage message to send now: what changed since the last one."""
+        fresh = np.flatnonzero(self.visits > self.sent_visits)
+        self.sent_visits = self.visits.copy()
+        dry = sorted(n for n, when in self.dried.items() if self.sent_dried.get(n) != when)
+        for n in dry:
+            self.sent_dried[n] = self.dried[n]
+        claim = ()
+        if self.approach == "layer":
+            if self.mode == "cover":
+                claim = tuple(int(n) for n in self.run[max(self.progress, 0) :])
+            elif self.mode in ("clean", "patrol") and self.goal is not None:
+                claim = (int(self.goal),)
+        return CoverageMessage(
+            1,
+            str(self.agent),
+            str(recipient),
+            f"{self.agent}:cov:{t:.9f}",
+            _ms(t),
+            (_ms(q[0]), _ms(q[1])),
+            self.mode,
+            claim,
+            tuple((int(c), _ms(self.visits[c])) for c in fresh),
+            tuple((int(n), _ms(self.dried[n])) for n in dry),
+        )
+
+    def spill_targets(self):
+        """The known spills: per 4-connected group of wet nodes, its wettest node the cleaner has
+        not tried (all of them again once every node is tried)."""
+        left, out = set(self.wet), []
+        while left:
+            seed = min(left)
+            group, todo = {seed}, [seed]
+            while todo:
+                n = todo.pop()
+                for m in self.neighbours[n]:
+                    if m in left and m not in group:
+                        group.add(m)
+                        todo.append(m)
+            left -= group
+            untried = group - self.tried or group
+            if not group - self.tried:
+                self.tried -= group
+            out.append((max(untried, key=lambda n: (self.wet[n]["value"], -n)), group))
+        return out
+
+    # its route costs ─────────────────────────────────────────────────────────────────────────
+
+    def costs(self, learner, q):
+        """Its route cost from ``q`` to every node, on CoPH's own priced graph (the router's
+        ``graph_costs``, at its own risk weight over its own route field)."""
+        from .maze_geometry import network
+        from .maze_learning import graph_costs
+        from .route_field import field_key
+
+        ctx = learner.navigation
+        graph, _, _ = graph_costs(
+            tuple(tuple(a) for a in ctx.get("terrain_anchors", [])),
+            tuple(tuple(o) for o in ctx.get("reported_geometry", [])),
+            network(ctx),
+            field_key(ctx),
+            ctx.get("risk_weight", 1.0),
+            ctx.get("unknown_risk", 1.0),
+        )
+        q = np.asarray(q, float)[:2]
+        dist = np.full(len(self.nodes), np.inf)
+        heap = []
+        for k in np.flatnonzero(np.linalg.norm(self.nodes - q, axis=1) <= 1.0 + 1e-9):
+            dist[k] = float(np.linalg.norm(self.nodes[k] - q))
+            heapq.heappush(heap, (dist[k], int(k)))
+        while heap:
+            d, i = heapq.heappop(heap)
+            if d > dist[i] + 1e-12:
+                continue
+            for j, c in graph[i]:
+                if d + c < dist[j] - 1e-12:
+                    dist[j] = d + c
+                    heapq.heappush(heap, (dist[j], j))
+        return dist
+
+    # its goal ────────────────────────────────────────────────────────────────────────────────
+
+    def candidates(self, claims=True):
+        """Nodes worth covering: not known covered, not believed wet (the avoider leaves wet floor
+        to the cleaner), not claimed by the other robot (the layer only)."""
+        ok = ~self.covered_nodes()
+        if not self.cleaner:
+            for n in self.wet:
+                ok[n] = False
+        if claims:
+            for n in self.claim_other:
+                ok[n] = False
+        return ok
+
+    def _set(self, learner, node, mode, reason, t, run=()):
+        node = int(node)
+        changed = node != self.goal or mode != self.mode
+        self.goal, self.mode, self.run = node, mode, [int(n) for n in run]
+        if changed:
+            learner.goal = tuple(map(float, self.nodes[node]))
+            self.events.append(
+                dict(kind="goal", time=t, node=node, mode=mode, reason=reason, run=list(self.run))
+            )
+
+    def _patrol(self, learner, q, t, dist, claims):
+        options = np.isfinite(dist)
+        if not self.cleaner:
+            for n in self.wet:
+                options[n] = False
+        if claims:
+            for n in self.claim_other:
+                options[n] = False
+        here = self.nearest_node(q)
+        if options.sum() > 1:
+            options[here] = False
+        if not options.any():
+            self._set(learner, here, "idle", "nothing to do", t)
+            return
+        last = self.last_visit()
+        pick = min(np.flatnonzero(options), key=lambda n: (last[n], dist[n], n))
+        self._set(learner, pick, "patrol", "oldest visit", t)
+
+    def _reached(self, q):
+        if self.goal is None:
+            return False
+        reach = REACHED_CLEAN if self.mode == "clean" else REACHED
+        return float(np.linalg.norm(q - self.nodes[self.goal])) < reach
+
+    def decide(self, learner, x, t, dt):
+        """Set the robot's goal for the next step."""
+        q = np.asarray(x[:2], float)
+        if self.mode in ("patrol", "idle"):
+            self.idle += dt
+        if self.mode == "clean" and self._reached(q) and self.goal in self.wet:
+            self.tried.add(self.goal)  # there, and still wet: try the group's next wettest node
+        if self.approach == "vtask":
+            self._vtask(learner, q, t)
+        else:
+            self._layer(learner, q, t)
+
+    def _vtask(self, learner, q, t):
+        """The goal is the nearest point of the uncovered set (with known spills, at a third of
+        their route cost, for the cleaner), re-chosen at every step: V_task = 0.5 k d(q, U)^2."""
+        dist = self.costs(learner, q)
+        ok = self.candidates(claims=False) & np.isfinite(dist)
+        options = [
+            (float(dist[n]), int(n), "cover", "nearest uncovered") for n in np.flatnonzero(ok)
+        ]
+        if self.cleaner:
+            for node, _ in self.spill_targets():
+                if np.isfinite(dist[node]):
+                    options.append(
+                        (float(dist[node]) / SPILL_PRIORITY, int(node), "clean", "nearest spill")
+                    )
+        if not options:
+            # U is empty: patrol, keeping a target until it is reached. Re-chosen every step, two
+            # targets equally long unvisited can trade places as the robot nears one (it never
+            # takes the node it is on), and it dithers between them.
+            if self.mode != "patrol" or self._reached(q):
+                self._patrol(learner, q, t, dist, claims=False)
+            return
+        _, node, mode, reason = min(options)
+        self._set(learner, node, mode, reason, t)
+
+    def _layer(self, learner, q, t):
+        """Keep the plan unless something changed: a new run only when the run is done, the goal
+        is reached, a spill turns up (the cleaner), wet floor or the other's claim cuts in."""
+        covered = self.covered_nodes()
+        targets = self.spill_targets() if self.cleaner else []
+        repick = self.goal is None or self.mode in ("start", "idle")
+        if self.mode == "clean":
+            repick = repick or self._reached(q) or self.goal not in self.wet
+        elif self.mode == "patrol":
+            repick = repick or self._reached(q) or bool(targets) or bool(self.candidates().any())
+        elif self.mode == "cover":
+            for k in range(self.progress + 1, len(self.run)):
+                if np.linalg.norm(q - self.nodes[self.run[k]]) < REACHED:
+                    self.progress = k
+            ahead = [n for n in self.run[self.progress + 1 :] if not covered[n]]
+            if self.progress < 0:  # not at the run yet: its first uncovered node is the entry
+                ahead = [n for n in self.run if not covered[n]]
+            if targets or not ahead:
+                repick = True  # a spill to clean, or nothing left ahead (missed blocks behind
+                # it are ordinary candidates again)
+            elif not self.cleaner and any(n in self.wet for n in ahead):
+                repick = True
+            elif self.agent == 1 and set(ahead) & set(self.claim_other):
+                repick = True  # both claimed the same blocks: agent 1 yields
+            else:
+                goal = ahead[0] if self.progress < 0 else ahead[-1]
+                if goal != self.goal:
+                    self._set(learner, goal, "cover", "along the run", t, self.run)
+        if not repick:
+            return
+        dist = self.costs(learner, q)
+        best = None
+        for node, group in targets:
+            if np.isfinite(dist[node]) and (best is None or (dist[node], node) < best[0]):
+                best = ((dist[node], node), node, group)
+        if best is not None:
+            _, node, group = best
+            told = any(self.wet[n]["source"] == "told" for n in group)
+            self._set(learner, node, "clean", "spill told" if told else "spill sensed", t)
+            return
+        ok = self.candidates() & np.isfinite(dist)
+        if not ok.any():
+            self._patrol(learner, q, t, dist, claims=True)
+            return
+        start = min(np.flatnonzero(ok), key=lambda n: (dist[n], n))
+        runs = []
+        for axis in (0, 1):  # along x (the longer lanes) first, so ties go to x
+            line = [int(start)]
+            for step in (-1, 1):
+                n = int(start)
+                while True:
+                    c, r = n % COLS, n // COLS
+                    c, r = (c + step, r) if axis == 0 else (c, r + step)
+                    if not (0 <= c < COLS and 0 <= r < ROWS) or not ok[r * COLS + c]:
+                        break
+                    n = r * COLS + c
+                    line = line + [n] if step == 1 else [n] + line
+            runs.append(line)
+        run = max(runs, key=len)
+        if dist[run[-1]] < dist[run[0]]:
+            run = run[::-1]
+        self.progress = 0 if np.linalg.norm(q - self.nodes[run[0]]) < REACHED else -1
+        self._set(learner, run[-1] if self.progress == 0 else run[0], "cover", "new run", t, run)
+
+
+# ── the runner ─────────────────────────────────────────────────────────────────────────────────
+
+
+def execute(
+    spec, arm, comm=None, config=None, boundary_callback=None, delivery_callback=None, progress=None
+):
+    """One episode of ``arm``. Follows ``staggered_demo.execute`` (both robots start at 0 s);
+    returns its record (the runner's lists, plus goals, spills, coverage and metrics)."""
+    from .cooperative import advertise
+    from .diagnostics import snapshot
+    from .model import potential, tensor
+    from .records import Transition
+    from .staggered_demo import sense
+
+    if arm not in ARMS:
+        raise ValueError(f"coverage has no arm {arm!r}: {', '.join(ARMS)}")
+    approach, shares = ARMS[arm]
+    cfg = config or configuration(spec["steps"])
+    comm = comm or communication()
+    spills = SpillField(spec["spills"])
+    x = [np.array(z, dtype=float) for z in spec["initials"]]
+    worlds, agents, planners = [], [], []
+    for i in range(2):
+        w = FloorWorld(
+            dict(
+                spec,
+                initial=spec["initials"][i],
+                goal=spec["goals"][i],
+                risk_weight=spec["risk_weights"][i],
+            ),
+            cfg,
+            spills,
+        )
+        w.seed = spec["seed"] * 2 + i
+        worlds.append(w)
+        agents.append(learner(spec, i, cfg, x[i], comm))
+        planners.append(Planner(spec, i, approach, cfg.sensor_radius))
+    centres = grid(spec)
+    brush = spec["coverage"]["brush"]
+    first = np.full((2, len(centres)), np.inf)
+    pending, done, hits = [None, None], [False, False], [False, False]
+    records, samples, updates, observations = [[], []], [[], []], [[], []], [[], []]
+    sent = [dict(payload=0, status=0, ack=0, coverage=0) for _ in range(2)]
+    packets, events, coverage_events, queues = [], [], [], [[], []]
+    parts = [dict(time=0.0, risk=0.0, effort=0.0, failure=0.0) for _ in range(2)]
+    wet_time = [0.0, 0.0]
+    appeared = set()
+    dt_us = round(cfg.dt * 1e6)
+    began = time.perf_counter()
+    tick, complete, now = 0, False, 0.0
+    while True:
+        stamp = tick * dt_us
+        now = stamp / 1e6
+        for w in worlds:
+            w.time = now
+        for s in spills.spills:
+            if s["time"] <= now + 1e-9 and s["id"] not in appeared:
+                appeared.add(s["id"])
+                events.append(
+                    dict(
+                        kind="spill",
+                        time=s["time"],  # when it appeared; robots can sense it from now
+                        spill=s["id"],
+                        x=s["x"],
+                        y=s["y"],
+                        sigma=s["sigma"],
+                        amplitude=s["amplitude"],
+                    )
+                )
+        for i in range(2):
+            a, w = agents[i], worlds[i]
+            if done[i]:
+                continue
+            if pending[i] is not None:
+                p = pending[i]
+                after, hit, cost, energy = w.step(x[i], np.array(p["u"]))
+                risk = float(w.risk_truth(after[:2]))
+                components = dict(
+                    time=cfg.dt,
+                    risk=cfg.dt * 4 * spec["risk_weights"][i] * risk,
+                    effort=cfg.dt * 0.03 * float(np.dot(p["u"], p["u"])),
+                )
+                for k, v in components.items():
+                    parts[i][k] += v
+                if risk >= WET:
+                    wet_time[i] += cfg.dt
+                records[i].append(
+                    dict(
+                        p,
+                        after=after.tolist(),
+                        end_time=now,
+                        cost=cost,
+                        components=components,
+                        energy=energy,
+                    )
+                )
+                mask = swept(centres, x[i][:2], after[:2], brush) & np.isinf(first[i])
+                first[i][mask] = now
+                if i == spec["cleaner"]:
+                    for k in spills.clean(after[:2], now, i):
+                        events.append(dict(kind="cleaned", time=now, spill=k, agent=i))
+                tr = Transition(
+                    tick - 1, now, tuple(x[i]), tuple(p["u"]), tuple(after), p["version"]
+                )
+                planners[i].visit(x[i][:2], after[:2], now)
+                x[i] = after
+                obs = sense(w, x[i], tick, now)
+                st = a.stages[-1]
+                before_v = float(
+                    potential(
+                        tensor(x[i][:2]),
+                        tensor(a.control_target(st)),
+                        st.weights,
+                        st.centers,
+                        cfg.rbf_width,
+                        a.policy,
+                        a.control_obstacles(st),
+                        cfg,
+                    )
+                )
+                a.observe(obs, tr)
+                planners[i].sense(obs, now)
+                observations[i].append(asdict(obs))
+                after_v = float(
+                    potential(
+                        tensor(x[i][:2]),
+                        tensor(a.control_target(st)),
+                        st.weights,
+                        st.centers,
+                        cfg.rbf_width,
+                        a.policy,
+                        a.control_obstacles(st),
+                        cfg,
+                    )
+                )
+                records[i][-1]["observation_shaping_jump"] = after_v - before_v
+                hits[i] = bool(hit)
+                done[i] = hits[i] or tick >= cfg.steps
+                if not done[i]:
+                    a.advance(x[i])
+            else:
+                obs = sense(w, x[i], tick, now)
+                a.observe(obs)
+                planners[i].sense(obs, now)
+                observations[i].append(asdict(obs))
+                mask = swept(centres, x[i][:2], x[i][:2], brush)
+                first[i][mask] = np.minimum(first[i][mask], now)
+                planners[i].visit(x[i][:2], x[i][:2], now)
+                events.append(dict(kind="activation", time=now, agent=i))
+            samples[i].append(
+                dict(
+                    time=now,
+                    x=x[i].tolist(),
+                    stage=a.stages[-1].id,
+                    version=a.version,
+                    done=bool(done[i]),
+                )
+            )
+        complete = bool(np.all(np.isfinite(first).any(axis=0)) and spills.done(now))
+        if boundary_callback is not None:
+            boundary_callback(
+                dict(
+                    time=now,
+                    agents=agents,
+                    states=x,
+                    worlds=worlds,
+                    trajectories=records,
+                    samples=samples,
+                    updates=updates,
+                    planners=planners,
+                    events=events,
+                    coverage_events=coverage_events,
+                )
+            )
+        if complete or all(done):
+            break
+        exports = []
+        if tick % cfg.update_every == 0:
+            for i in range(2):
+                j = 1 - i
+                if done[i] or done[j]:
+                    continue
+                if "field" in shares:
+                    m = agents[i].export(x[i], str(j))
+                    if m is not None:
+                        exports.append((i, j, m))
+                if "coverage" in shares:
+                    exports.append((i, j, planners[i].message(now, x[i], str(j))))
+        for i, j, m in exports:
+            if isinstance(m, CoverageMessage):
+                sent[i]["coverage"] += m.bytes()
+                queues[j].append((stamp + comm.delay_ticks * dt_us, m))
+                continue
+            points = [z[:2] for z in m.anchors]
+            query = len(json.dumps(points).encode())
+            status = advertise(agents[j], x[j], str(i), points)
+            sent[i]["status"] += query
+            sent[j]["status"] += status.bytes() if status else 32
+            sent[i]["payload"] += m.bytes()
+            packets.append(asdict(m))
+            queues[j].append((stamp + comm.delay_ticks * dt_us, m))
+            events.append(
+                dict(
+                    kind="sent", time=now, sender=i, receiver=j, packet=m.identity, bytes=m.bytes()
+                )
+            )
+        for i in range(2):
+            a = agents[i]
+            if done[i]:
+                continue
+            delivered = []
+            due = [m for release, m in queues[i] if release <= stamp]
+            queues[i] = [(release, m) for release, m in queues[i] if release > stamp]
+            for m in sorted(due, key=lambda m: (m.timestamp, m.identity)):
+                if isinstance(m, CoverageMessage):
+                    planners[i].ingest(m, now)
+                    coverage_events.append(
+                        dict(
+                            time=now,
+                            sender=int(m.sender),
+                            receiver=i,
+                            identity=m.identity,
+                            bytes=m.bytes(),
+                            sender_q=list(m.q),
+                            claim=list(m.claim),
+                        )
+                    )
+                    continue
+                if delivery_callback is not None:
+                    delivery_callback(a, x[i], m, worlds[i], tick)
+                event = a.assimilate(m)
+                if event["reason"] == "eligible":
+                    planners[i].told(m, now)
+                delivered.append(m.identity)
+                events.append(
+                    dict(
+                        kind="delivered",
+                        time=now,
+                        sender=int(m.sender),
+                        receiver=i,
+                        packet=m.identity,
+                        reason=event["reason"],
+                        version_before=a.version,
+                    )
+                )
+                sent[i]["ack"] += len(json.dumps(event, sort_keys=True).encode())
+            if tick % cfg.update_every == 0 or delivered:
+                pre = snapshot(a)
+                d = a.update(x[i])
+                post = snapshot(a)
+                updates[i].append(
+                    dict(
+                        time=now,
+                        tick=tick,
+                        packets=delivered,
+                        pre=pre,
+                        post=post,
+                        diagnostic=d,
+                        audit_ids=[],
+                    )
+                )
+                for e in events:
+                    if e["kind"] == "delivered" and e["time"] == now and e["receiver"] == i:
+                        e.update(
+                            version_after=a.version,
+                            accepted=d["accepted"],
+                            update_reason=d["reason"],
+                        )
+            planners[i].decide(a, x[i], now, cfg.dt)
+            u, raw = a.action(x[i])
+            pending[i] = dict(
+                time=now,
+                tick=tick,
+                x=x[i].tolist(),
+                u=u.tolist(),
+                nominal=raw.tolist(),
+                version=a.version,
+                stage=a.stages[-1].id,
+                navigation=copy.deepcopy(a.last_control),
+                goal=list(a.goal),
+                mode=planners[i].mode,
+            )
+            if progress is not None and tick % 80 == 0:
+                progress(dict(agent=i, tick=tick, time=now, q=x[i][:2].tolist()))
+        tick += 1
+    for i in range(2):
+        samples[i][-1]["done"] = True
+        parts[i]["failure"] = 0.0 if complete and not any(hits) else 40.0
+    outcomes = []
+    for i in range(2):
+        outcomes.append(
+            dict(
+                agent=i,
+                role=spec["roles"][i],
+                success=bool(complete and not any(hits)),
+                collision=hits[i],
+                timeout=not complete and not any(hits),
+                start_time=0.0,
+                finish_time=samples[i][-1]["time"],
+                active_seconds=len(records[i]) * cfg.dt,
+                goal_gap=0.0,
+                cost=sum(parts[i].values()),
+                components=parts[i],
+                bytes=sent[i],
+                idle_seconds=planners[i].idle,
+                wet_seconds=wet_time[i],
+                max_energy_residual=max(
+                    (abs(t["energy"]["residual"]) for t in records[i]), default=0.0
+                ),
+                context_jumps=agents[i].context_jumps,
+                replay_work=agents[i].counterfactual_steps,
+                identification_work=agents[i].identification_steps,
+            )
+        )
+    record = dict(
+        spec=spec,
+        config=asdict(cfg),
+        communication=asdict(comm),
+        arm=arm,
+        approach=approach,
+        shares=list(shares),
+        agents=outcomes,
+        trajectories=records,
+        samples=samples,
+        observations=observations,
+        updates=updates,
+        packets=packets,
+        events=events,
+        coverage_events=coverage_events,
+        planner_events=[p.events for p in planners],
+        first_cover=[[None if math.isinf(v) else v for v in f] for f in first],
+        cleaned={str(k): list(v) for k, v in spills.cleaned.items()},
+        geometry_events=[getattr(a, "geometry_events", []) for a in agents],
+        learner_events=[getattr(a, "terrain_events", []) for a in agents],
+        pending_packets=sum(map(len, queues)),
+        complete=complete,
+        wall_seconds=time.perf_counter() - began,
+        semantics="both robots start at 0 s; exports each .96 s; delivery at the receiver's next "
+        "control boundary; the episode ends when every cell is covered and every spill cleaned, "
+        "or at the horizon; no inter-agent contact dynamics",
+    )
+    record["metrics"] = metrics(record)
+    return record
+
+
+# ── what an episode measured ───────────────────────────────────────────────────────────────────
+
+
+def _cover_time(first):
+    team = np.min(first, axis=0)
+    return float(team.max()) if np.all(np.isfinite(team)) else math.nan
+
+
+def _finite(value):
+    """``value`` with every non-finite float as None (JSON null): episode files are written with
+    ``allow_nan=False``."""
+    if isinstance(value, dict):
+        return {k: _finite(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_finite(v) for v in value]
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    return value
+
+
+def number(value):
+    """A metric as a float: NaN where it is None (the episode ended before the event)."""
+    return math.nan if value is None else float(value)
+
+
+def metrics(record):
+    """An episode's numbers: time to cover and to clean, overlap, idle time, spill response,
+    success and bytes. None where the episode ended before the event."""
+    return _finite(_metrics(record))
+
+
+def _metrics(record):
+    spec = record["spec"]
+    first = np.array([[math.inf if v is None else v for v in f] for f in record["first_cover"]])
+    each = np.isfinite(first)
+    union = each.any(axis=0)
+    both = each.all(axis=0)
+    n = first.shape[1]
+    end = max(s[-1]["time"] for s in record["samples"])
+    cleaned = {int(k): v[0] for k, v in record["cleaned"].items()}
+    response, detect = [], []
+    cleaner_events = record["planner_events"][spec["cleaner"]]
+    for s in spec["spills"]:
+        response.append(cleaned.get(s["id"], math.nan) - s["time"])
+        known = [
+            e["time"]
+            for e in cleaner_events
+            if e["kind"] == "wet"
+            and e["time"] >= s["time"] - 1e-9
+            and math.dist(NODES[e["node"]], (s["x"], s["y"])) <= 1.0
+        ]
+        detect.append(min(known) - s["time"] if known else math.nan)
+    appeared = [s for s in spec["spills"] if s["time"] <= end + 1e-9]
+    clean_time = (
+        max(cleaned[s["id"]] for s in spec["spills"])
+        if all(s["id"] in cleaned for s in spec["spills"])
+        else math.nan
+    )
+    paths = []
+    for samples in record["samples"]:
+        q = np.array([s["x"][:2] for s in samples], float)
+        paths.append(
+            float(np.sum(np.linalg.norm(np.diff(q, axis=0), axis=1))) if len(q) > 1 else 0.0
+        )
+    cover = _cover_time(first)
+    by = [int(e.sum()) for e in each]
+    out = dict(
+        arm=record["arm"],
+        seed=spec["seed"],
+        success=bool(record["complete"] and not any(a["collision"] for a in record["agents"])),
+        end=end,
+        time_to_cover=cover,
+        time_to_clean=clean_time,
+        covered=float(union.mean()),
+        overlap=float(both.sum() / n),
+        redundancy=float(sum(by) / max(union.sum(), 1) - 1.0),
+        efficiency=float(union.sum() / max(sum(by), 1)),
+        cells_each=by,
+        path=paths,
+        idle=[a["idle_seconds"] for a in record["agents"]],
+        spills=len(spec["spills"]),
+        spills_appeared=len(appeared),
+        spills_cleaned=len(cleaned),
+        response=response,
+        response_mean=float(np.nanmean(response)) if np.isfinite(response).any() else math.nan,
+        detection=detect,
+        avoider_wet_seconds=record["agents"][1 - spec["cleaner"]]["wet_seconds"],
+        avoider_risk_cost=record["agents"][1 - spec["cleaner"]]["components"]["risk"],
+        bytes=[dict(a["bytes"]) for a in record["agents"]],
+        bytes_coverage=sum(a["bytes"]["coverage"] for a in record["agents"]),
+        bytes_field=sum(
+            a["bytes"]["payload"] + a["bytes"]["status"] + a["bytes"]["ack"]
+            for a in record["agents"]
+        ),
+        collisions=sum(bool(a["collision"]) for a in record["agents"]),
+        max_energy_residual=max(a["max_energy_residual"] for a in record["agents"]),
+    )
+    return out
+
+
+# ── the command ────────────────────────────────────────────────────────────────────────────────
+
+
+def run(job):
+    """One episode (``(seed, arm, root, steps)``), written to ``root/episodes``; its metrics."""
+    import torch
+
+    seed, arm, root, steps = job
+    torch.set_num_threads(1)
+    r = execute(specification(seed, steps), arm)
+    path = Path(root) / "episodes" / f"{seed}_{arm}.json.gz"
+    part = path.with_name(path.name + ".part")  # whole files only: a resumed run trusts these
+    _dump_gz(part, r)
+    part.replace(path)
+    return r["metrics"]
+
+
+def _dump_gz(path, data):
+    """``evaluation.dump`` to a gzip file whatever ``path``'s suffix (a ``.part`` file)."""
+    import gzip
+
+    with gzip.open(path, "wt") as f:
+        json.dump(data, f, allow_nan=False)
+
+
+def main(argv=None):
+    from concurrent.futures import ProcessPoolExecutor, as_completed
+    from multiprocessing import get_context
+
+    from .cli import archive_sources, source_hashes
+    from .evaluation import dump
+
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--steps", type=int, default=STEPS)
+    ap.add_argument("--workers", type=int, default=8)
+    ap.add_argument("--seeds", type=int, nargs="+", default=list(SEEDS))
+    ap.add_argument("--arms", nargs="+", default=list(ARMS), choices=list(ARMS))
+    ap.add_argument("--render-only", action="store_true")
+    args = ap.parse_args(argv)
+    if not args.render_only:
+        args.out.mkdir(parents=True, exist_ok=True)
+        (args.out / "episodes").mkdir(exist_ok=True)
+        dump(
+            args.out / "manifest.json",
+            dict(
+                specs=[specification(s, args.steps) for s in args.seeds],
+                arms=list(args.arms),
+                arm_definitions={
+                    k: dict(approach=v[0], shares=list(v[1])) for k, v in ARMS.items()
+                },
+                config=asdict(configuration(args.steps)),
+                communication=asdict(communication()),
+                source_hashes=source_hashes(),
+                animation_seed=args.seeds[0],
+            ),
+        )
+        archive_sources(args.out)
+        jobs = [
+            (s, a, str(args.out), args.steps)
+            for s in args.seeds
+            for a in args.arms
+            if not (args.out / "episodes" / f"{s}_{a}.json.gz").exists()
+        ]
+        done = []
+        # Spawned on every OS, as the vendored demos' main() do (VENDORED.md, change 9).
+        with ProcessPoolExecutor(max_workers=args.workers, mp_context=get_context("spawn")) as pool:
+            for f in as_completed([pool.submit(run, j) for j in jobs]):
+                done.append(f.result())
+                print(
+                    json.dumps(
+                        {
+                            k: done[-1][k]
+                            for k in (
+                                "seed",
+                                "arm",
+                                "success",
+                                "end",
+                                "time_to_cover",
+                                "time_to_clean",
+                            )
+                        }
+                    ),
+                    flush=True,
+                )
+    return summarize(args.out)
+
+
+# ── the summary ────────────────────────────────────────────────────────────────────────────────
+
+#: summarize()'s per-arm columns: (key, label, how a value is read from an episode's metrics).
+COLUMNS = (
+    ("success", "success", lambda m: float(m["success"])),
+    ("time_to_cover", "time to cover (s)", lambda m: number(m["time_to_cover"])),
+    ("time_to_clean", "time to clean (s)", lambda m: number(m["time_to_clean"])),
+    ("end", "task time (s)", lambda m: m["end"] if m["success"] else math.nan),
+    ("overlap", "overlap (floor share)", lambda m: m["overlap"]),
+    ("efficiency", "coordination efficiency", lambda m: m["efficiency"]),
+    ("idle_cleaner", "idle, cleaner (s)", lambda m: m["idle"][0]),
+    ("idle_avoider", "idle, avoider (s)", lambda m: m["idle"][1]),
+    ("response", "spill response (s)", lambda m: number(m["response_mean"])),
+    ("detection", "spill detection (s)", lambda m: _nanmean(m["detection"])),
+    ("wet", "avoider on wet floor (s)", lambda m: m["avoider_wet_seconds"]),
+    ("bytes_coverage", "coverage bytes", lambda m: float(m["bytes_coverage"])),
+    ("bytes_field", "field bytes", lambda m: float(m["bytes_field"])),
+)
+
+
+def _nanmean(values):
+    v = np.array([number(x) for x in values], float)
+    return float(np.nanmean(v)) if np.isfinite(v).any() else math.nan
+
+
+def _t95(n):
+    # Two-sided 95 % Student t quantiles for small samples; 1.96 beyond the table.
+    table = {
+        1: 12.706,
+        2: 4.303,
+        3: 3.182,
+        4: 2.776,
+        5: 2.571,
+        6: 2.447,
+        7: 2.365,
+        8: 2.306,
+        9: 2.262,
+        10: 2.228,
+        11: 2.201,
+        12: 2.179,
+        13: 2.160,
+        14: 2.145,
+        15: 2.131,
+        19: 2.093,
+        24: 2.064,
+        29: 2.045,
+    }
+    return table.get(n, 1.96 if n > 29 else table[max(k for k in table if k <= n)])
+
+
+def stats(values):
+    """Mean, a 95 % t interval's half width, and the count of the finite values."""
+    v = np.asarray([x for x in values if x is not None and np.isfinite(x)], float)
+    if not len(v):
+        return dict(mean=math.nan, ci=math.nan, n=0)
+    ci = _t95(len(v) - 1) * float(v.std(ddof=1)) / math.sqrt(len(v)) if len(v) > 1 else math.nan
+    return dict(mean=float(v.mean()), ci=ci, n=int(len(v)))
+
+
+def summarize(root):
+    """``results.json`` and ``REPORT.md`` from the episodes under ``root``: per arm, each column's
+    mean with a 95 % interval over seeds; per comparison, the paired difference over the seeds
+    both arms have."""
+    from .evaluation import dump, load
+
+    root = Path(root)
+    rows = {}
+    for path in sorted((root / "episodes").glob("*.json.gz")):
+        m = load(path)["metrics"] if path.stat().st_size else None
+        if m is None:
+            continue
+        rows.setdefault(m["arm"], {})[int(m["seed"])] = m
+    arms = [a for a in ARMS if a in rows]
+    table = {
+        a: {k: stats([read(m) for m in rows[a].values()]) for k, _, read in COLUMNS} for a in arms
+    }
+    pairs = [
+        ("off", "coverage"),
+        ("coverage", "coverage_field"),
+        ("off", "coverage_field"),
+        ("vtask_off", "vtask_coverage"),
+        ("vtask_coverage", "vtask_coverage_field"),
+        ("vtask_off", "vtask_coverage_field"),
+        ("off", "vtask_off"),
+        ("coverage", "vtask_coverage"),
+        ("coverage_field", "vtask_coverage_field"),
+    ]
+    paired = {}
+    for a, b in pairs:
+        if a not in rows or b not in rows:
+            continue
+        seeds = sorted(set(rows[a]) & set(rows[b]))
+        paired[f"{b} - {a}"] = {
+            k: stats([read(rows[b][s]) - read(rows[a][s]) for s in seeds]) for k, _, read in COLUMNS
+        }
+    out = dict(arms=arms, seeds={a: sorted(rows[a]) for a in arms}, table=table, paired=paired)
+    dump(root / "results.json", _finite(out))
+    (root / "REPORT.md").write_text(report(out), encoding="utf-8")
+    return out
+
+
+def _fmt(s, digits=1):
+    if not s["n"]:
+        return "-"
+    ci = "" if not np.isfinite(s["ci"]) else f" ± {s['ci']:.{digits}f}"
+    return f"{s['mean']:.{digits}f}{ci} ({s['n']})"
+
+
+def report(out):
+    lines = [
+        "# Demo 2c: coverage with spills",
+        "",
+        "Mean ± 95 % t interval over seeds (count of seeds with a value).",
+        "",
+    ]
+    lines.append("| arm | " + " | ".join(label for _, label, _ in COLUMNS) + " |")
+    lines.append("|---" * (len(COLUMNS) + 1) + "|")
+    for a in out["arms"]:
+        cells = [
+            _fmt(out["table"][a][k], 3 if k in ("overlap", "efficiency", "success") else 1)
+            for k, _, _ in COLUMNS
+        ]
+        lines.append(f"| {a} | " + " | ".join(cells) + " |")
+    lines += ["", "Paired differences (second arm minus first, same seeds):", ""]
+    lines.append("| comparison | " + " | ".join(label for _, label, _ in COLUMNS) + " |")
+    lines.append("|---" * (len(COLUMNS) + 1) + "|")
+    for name, row in out["paired"].items():
+        cells = [
+            _fmt(row[k], 3 if k in ("overlap", "efficiency", "success") else 1)
+            for k, _, _ in COLUMNS
+        ]
+        lines.append(f"| {name} | " + " | ".join(cells) + " |")
+    return "\n".join(lines) + "\n"
+
+
+if __name__ == "__main__":
+    main()

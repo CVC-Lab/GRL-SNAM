@@ -464,7 +464,7 @@ north of each floor names its arm.
     (`grl_snam.coph.timeline.risk`, equal to the vendored torch `model.risk` to 1e-12).
 - **In a web page** (`pages/assemble.py --coph`, on libcvc's ariglx-web): the Pages site's
   `coph/live/` plays each demo's run file, baked when the site is built. It opens on the
-  walkthrough. `?demo=crossing` or `?demo=hazard` picks the demo (`GRL_SNAM_COPH_DEMO`, which
+  walkthrough. `?demo=crossing`, `?demo=hazard` or `?demo=coverage` picks the demo (`GRL_SNAM_COPH_DEMO`, which
   `{demo}` in `--from` names), the tour runs on the page's frames, and the camera refits when the
   canvas changes size. The poster (`pages/site/coph/`) links to it.
 - **The floor:**
@@ -507,6 +507,29 @@ north of each floor names its arm.
   - `--at SECONDS` starts the play head mid-run, for a screenshot (`--offscreen --png`).
 
 It needs torch, as `grl-snam coph` does (but not to play a run file), and no city.
+
+#### `coph coverage`: two robots clean a floor while spills appear (demo 2c)
+
+```bash
+grl-snam coph coverage --out runs/coverage                       # 10 paired seeds x 6 arms, headless
+python -m grl_snam.ariadne coph coverage                         # live: off, coverage, coverage_field
+python -m grl_snam.ariadne coph coverage --from runs/coverage --tour
+python -m grl_snam.ariadne coph coverage --from runs/coverage --arms vtask_off,vtask_coverage,vtask_coverage_field
+```
+
+GRL-SNAM's own demo (`grl_snam.coph.coverage_demo`), on the same viewer with three floors side by
+side. Two of CoPH's point masses, drawn as round robots, cover a floor of 8 x 6 blocks of 1 m
+while spills appear: the cleaner (risk weight 0.25) mops them and the avoider (6) keeps off wet
+floor, each pricing the spill field at its own weight.
+- The arms share nothing, a coverage message every 0.96 s, or that and CoPH's field packets. A
+  planner above CoPH picks the goals, or (the `vtask_` arms) the goal is the nearest uncovered
+  block, re-chosen every step.
+- The floor shows who covered what (orange, blue, purple for both), the spills as the true risk
+  field at the play head, and each robot's goal. Coverage messages are low cyan arcs.
+- The Robots table stands in for Agents: per arm, the floor covered and the spills cleaned, then
+  cleaner / avoider. The Headline has no reference result; its cyan line gives the paired seeds.
+- [`docs/coph-guide.md`](../../docs/coph-guide.md#demo-2c-two-robots-clean-a-floor-while-spills-appear)
+  covers it in full, with the measured numbers.
 
 ### `coph-cars`: CoPH drives the cars (demo 2b, exploratory)
 

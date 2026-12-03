@@ -20,7 +20,7 @@ name: pages
 #      with --scrub-austin, scrub-austin/ beside it: the same runs deployed in Austin, where the
 #      policies were trained, the city (the cvcpkg package cy-pca/scene-austin-south-small, 10 MB)
 #      fetched by the page from cvcpkg.org; and, with --coph, coph/live/ inside the CoPH poster:
-#      `grl-snam ariadne coph` playing back a run file per demo (crossing, hazard), baked here
+#      `grl-snam ariadne coph` playing back a run file per demo (crossing, hazard, coverage), baked here
 #      with torch from the vendored demos' episodes (cached by grl_snam/coph/); and, with
 #      --coph-native, coph/native/ beside it: libcvc's own crossing demo (its
 #      examples/ariadne/python/coph.py, from the libcvc checkout) computed in the page on pycvc's
@@ -173,6 +173,7 @@ jobs:
           python3 pages/assemble.py --host ariglx-web/share/ariglx-web --coph-only \
             --out _other_site/demos/coph/live \
             --coph-runs coph-runs/crossing.coph.npz coph-runs/hazard.coph.npz \
+              coph-runs/coverage.coph.npz \
             --vehicle-model "$PREFIX/share/cvc-scenes/shared/Humvee.glb"
           python3 pages/assemble.py --host ariglx-web/share/ariglx-web --coph-native-only \
             --coph-native libcvc --out _other_site/demos/coph/native
