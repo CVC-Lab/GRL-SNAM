@@ -529,7 +529,9 @@ floor, each pricing the spill field at its own weight.
 - The Robots table stands in for Agents: per arm, the floor covered and the spills cleaned, then
   cleaner / avoider. The Headline has no reference result; its cyan line gives the paired seeds.
 - [`docs/coph-guide.md`](../../docs/coph-guide.md#demo-2c-two-robots-clean-a-floor-while-spills-appear)
-  covers it in full, with the measured numbers.
+  covers it in full, with the measured numbers. Its walkthrough video is on the CoPH poster's
+  demo 2c section (`pages/site/coph/coverage.mp4`), recorded with `--tour --offscreen --width 1920
+  --height 1080 --record`.
 
 ### `coph-cars`: CoPH drives the cars (demo 2b, exploratory)
 

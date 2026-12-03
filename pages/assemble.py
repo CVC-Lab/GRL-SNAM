@@ -605,13 +605,15 @@ def learn_page(host: Path, page: Path, histories, arms: Path | None) -> dict:
 
 def drop_card(site: Path, card=SCRUB_CARD, picture: str | None = "img/scrub.jpg") -> None:
     """The landing page (``site``/index.html) without a page's card (and the card's picture),
-    for a site without the page: the scrub page's by default."""
+    for a site without the page: the scrub page's by default. Every block between the card's
+    marks goes (the CoPH poster has one per demo section)."""
     index = site / "index.html"
     html = index.read_text(encoding="utf-8")
     start, end = html.find(card[0]), html.find(card[1])
-    if start >= 0 and end > start:
-        cut = html[: html.rfind("\n", 0, start) + 1] + html[end + len(card[1]) + 1 :]
-        index.write_text(cut, encoding="utf-8")
+    while start >= 0 and end > start:
+        html = html[: html.rfind("\n", 0, start) + 1] + html[end + len(card[1]) + 1 :]
+        start, end = html.find(card[0]), html.find(card[1])
+    index.write_text(html, encoding="utf-8")
     if picture:
         (site / picture).unlink(missing_ok=True)
 

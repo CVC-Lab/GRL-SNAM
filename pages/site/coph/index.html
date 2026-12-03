@@ -4,19 +4,20 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CoPH in GRL-SNAM</title>
-<meta name="description" content="CoPH-Stagewise: navigation energies learned stage by stage and shared between agents, as GRL-SNAM runs them: the two results the reference establishes, what it does not, and the demo.">
+<meta name="description" content="CoPH-Stagewise: navigation energies learned stage by stage and shared between agents, as GRL-SNAM runs them: the two results the reference establishes, what it does not, the demo, and demo 2c, two robots that share a floor-cleaning task.">
 <link rel="stylesheet" href="coph.css">
 <script src="coph.js" defer></script>
 </head>
 <body class="poster">
 <header class="band">
-  <p class="kicker"><a href="../">GRL-SNAM</a> · demo 2a</p>
+  <p class="kicker"><a href="../">GRL-SNAM</a> · demos 2a and <a href="#demo-2c">2c</a></p>
   <h1>CoPH: navigation energies learned stage by stage, and shared</h1>
   <p class="lead">CoPH-Stagewise learns an agent's navigation energy online, one stretch of route
   at a time, commits a revision only when it passes validation, and books every jump it causes
   apart from the physical work. Agents share what they have learned as small packets. GRL-SNAM
   carries the method as <code>grl_snam.coph</code> and shows its two demos in 3-D: communication
-  off on the left, CoPH on the right, on the same seed.</p>
+  off on the left, CoPH on the right, on the same seed. <a href="#demo-2c">Demo 2c</a>, further
+  down, is GRL-SNAM's own: two robots share a floor-cleaning task while spills appear.</p>
 </header>
 
 <main>
@@ -109,6 +110,99 @@
   </article>
 </section>
 
+<section class="video" id="demo-2c">
+  <h2>Demo 2c: two robots clean a floor while spills appear</h2>
+  <p class="lead">The CoPH researchers asked for two agents that share and complete a task. Two of
+  CoPH's point masses, drawn as round robots, cover a floor of 8&nbsp;×&nbsp;6 one-metre blocks
+  while spills appear. The cleaner mops spills; the avoider keeps off wet floor. Each prices the
+  spill field at its own risk weight, as the hazard demo's scout and carrier do. Three arms stand
+  side by side: communication off, shared coverage, and shared coverage with CoPH's spill field.
+  This demo is GRL-SNAM's; the reference has none like it.</p>
+  <video id="coverage-walkthrough" controls preload="metadata" playsinline
+         poster="coverage-poster.jpg" width="1920" height="1080">
+    <source src="coverage.mp4" type="video/mp4">
+    <a href="coverage.mp4">The demo 2c walkthrough (mp4)</a>
+  </video>
+  <p class="chapters"><a href="coverage.mp4">download (mp4)</a>
+    · <a href="https://github.com/CVC-Lab/GRL-SNAM/blob/main/docs/coph-guide.md#demo-2c-two-robots-clean-a-floor-while-spills-appear">how
+    demo 2c works: what it runs, measures and shows</a></p>
+  <p class="caption">The walkthrough of <code>python -m grl_snam.ariadne coph coverage
+  --tour</code> on seed 81000, rendered at 1920×1080. The episodes run CoPH's vendored learner,
+  router, packets and gate unchanged; the planner above them and the floor are GRL-SNAM's.</p>
+  <!-- coph-live: demo 2c's link to the page that plays the runs back (live/); assemble.py drops it when the site has no such page -->
+  <div class="live">
+    <p><b>In your browser:</b>
+      <a class="btn" href="live/?demo=coverage">Coverage with spills, live</a></p>
+    <p class="note">The same viewer and walkthrough, playing back seed 81000's three arms in the
+    page.</p>
+  </div>
+  <!-- /coph-live -->
+</section>
+
+<section class="grid">
+  <article class="panel">
+    <h2>What runs</h2>
+    <ul>
+      <li><b>The floor.</b> A lattice of lanes 1&nbsp;m apart, which CoPH's maze router routes on.
+      A cell is covered when a robot's centre passes within 0.6&nbsp;m of it.</li>
+      <li><b>The robots.</b> CoPH's own point mass, an omnidirectional base. The cleaner (risk
+      weight 0.25) cleans a spill by driving onto it. The avoider (risk weight 6) routes round
+      wet floor.</li>
+      <li><b>The spills.</b> Three a seed appear between 8 and 60&nbsp;s, as risk patches at the
+      hazard demo's peak. The task is every cell covered and every spill cleaned.</li>
+      <li><b>Two approaches</b>, both asked for. <i>Above CoPH</i>: a planner picks each robot's
+      goals from its known covered map, commits to runs along a lane and shares them as claims.
+      <i>In CoPH's task potential</i>: no planner; the goal is the nearest uncovered block,
+      re-chosen every step.</li>
+      <li><b>What is shared</b>, every 0.96&nbsp;s, with no byte budget: nothing; a coverage
+      message (where the robot has been, its claim, wet floor since found dry); or that and
+      CoPH's own field packets.</li>
+    </ul>
+  </article>
+
+  <article class="panel">
+    <h2>What it measured</h2>
+    <p>Task time in seconds over 10 paired seeds (the same spills, starts and sensor noise in
+    every arm), mean with a 95&nbsp;% interval. All 60 episodes finished within 300&nbsp;s, with
+    no collisions.</p>
+    <table class="numbers">
+      <thead><tr><th></th><th>off</th><th>coverage</th><th>+ field</th></tr></thead>
+      <tbody>
+        <tr><th>above CoPH</th><td>136&nbsp;±&nbsp;12</td><td>132&nbsp;±&nbsp;28</td><td>112&nbsp;±&nbsp;21</td></tr>
+        <tr><th>in V_task</th><td>147&nbsp;±&nbsp;14</td><td>119&nbsp;±&nbsp;15</td><td>107&nbsp;±&nbsp;11</td></tr>
+      </tbody>
+    </table>
+    <ul>
+      <li><b>Shared coverage</b> splits the floor: covered 35&nbsp;±&nbsp;15&nbsp;s sooner, the
+      share both robots covered down from 71&nbsp;% to 33&nbsp;%. But each robot now covers half
+      the floor, so the cleaner finds spills in the other half late.</li>
+      <li><b>CoPH's spill field</b> fixes that: the cleaner learns of a spill
+      21&nbsp;±&nbsp;13&nbsp;s sooner, and the task takes 112&nbsp;s against 136&nbsp;s with no
+      communication.</li>
+      <li><b>The field costs bytes</b>: about 3.7&nbsp;MB an episode, against 50–64&nbsp;kB of
+      coverage messages.</li>
+    </ul>
+  </article>
+
+  <article class="panel warn">
+    <h2>What it does not show</h2>
+    <ul>
+      <li><b>A held-out result.</b> One floor, three spills a seed, 10 seeds: a mechanism
+      demo.</li>
+      <li><b>Which approach is better.</b> At equal sharing the planner and the task-potential
+      arms differ by 6&nbsp;±&nbsp;14&nbsp;s, which 10 seeds do not resolve; nor do they resolve
+      the field's gain over shared coverage alone (19&nbsp;±&nbsp;23&nbsp;s).</li>
+      <li><b>The reference's backing.</b> The planner, the claims and the robots' spill
+      bookkeeping are GRL-SNAM's. As in demo 2a, no gain from replay or the receiver's field
+      fitting is established.</li>
+      <li><b>A gate that never rejects.</b> Here it rejects 2–4&nbsp;% of updates, since a spill
+      that appears raises the held-out field loss.</li>
+      <li><b>Contact.</b> The robots pass through each other, and cleaning is driving within
+      0.5&nbsp;m of a spill's centre.</li>
+    </ul>
+  </article>
+</section>
+
 <section class="grid two">
   <article class="panel">
     <h2>How GRL-SNAM carries it</h2>
@@ -116,7 +210,7 @@
       <li><a href="https://github.com/CVC-Lab/GRL-SNAM/blob/main/grl_snam/coph/VENDORED.md"><code>grl_snam.coph</code></a>:
       the method's core and the two demos, vendored from CoPH-Sense at <code>c1f1ff3</code>
       (25 modules), with every local change recorded. <code>grl-snam coph crossing|hazard</code>
-      runs them.</li>
+      runs them, and <code>grl-snam coph coverage</code> runs demo 2c's paired seeds.</li>
       <li><a href="https://github.com/CVC-Lab/GRL-SNAM/blob/main/grl_snam/ariadne/README.md"><code>grl-snam ariadne coph</code></a>:
       this viewer. It runs the vendored runner live, one process per arm, or replays a run. Its
       panels show each agent's learner, packets and energy ledger, and the learning charts
@@ -129,8 +223,9 @@
   <article class="panel coming">
     <h2>Coming</h2>
     <ul>
-      <li><b>CoPH learning in the page.</b> torch does not run in a browser, so running the
-      method itself in the page waits for the C++ port's bindings in a libcvc release.</li>
+      <li><b>Demo 2c's byte budgets.</b> The arms above send without a budget. CoPH's field
+      packets are about 60 times the coverage messages' bytes, so the next runs vary the
+      budget.</li>
       <li><b>CoPH drives the cars</b> (demo 2b, exploratory). One learner per car of libcvc's
       cars template. Its first report is the allocation residual and the ledger, not a
       navigation gain.</li>

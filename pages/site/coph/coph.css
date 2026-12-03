@@ -133,6 +133,12 @@ footer {
 .panel.warn { background: var(--warn-bg); border-color: var(--warn); }
 .panel.warn h2 { color: var(--warn); }
 .panel.coming { border-style: dashed; }
+.video h2 { margin: 32px 0 8px; }
+.video .lead { max-width: 90ch; }
+.numbers { width: 100%; border-collapse: collapse; margin: 4px 0 12px; font-size: 0.9rem; }
+.numbers th, .numbers td { padding: 4px 6px; border-bottom: 1px solid var(--line); text-align: right; }
+.numbers th:first-child { text-align: left; }
+.numbers thead th { color: var(--muted); font-weight: 600; }
 @media (max-width: 1000px) {
   .grid, .grid.two { grid-template-columns: minmax(0, 1fr); }
 }
