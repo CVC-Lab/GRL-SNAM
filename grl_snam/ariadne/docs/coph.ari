@@ -19,9 +19,9 @@
 #   own seed counts (green); this run's number once both arms finish; what it has not established
 #   (amber); and that the validation gate cannot reject at its slack, with this run's count.
 # - Agents: one row per agent per arm: its learner, its packet bytes and its energy ledger. In demo
-#   2c (coph.demo "coverage") the Robots table stands in for it: each arm's floor (covered, both,
-#   spills cleaned) on its first row, and per robot what it is doing, the floor it covered, its
-#   idle time, its learner, its bytes (field packets, coverage messages) and its ledger.
+#   2c (coph.demo "coverage") the Robots table stands in for it, one row per arm: its floor
+#   (covered, both, spills cleaned) and, cleaner / avoider, what each is doing, the floor it
+#   covered, its idle time, its learner, its bytes (field packets, coverage messages) and work.
 # - Headline, demo 2c: the reference has no coverage demo, so its green line is empty and the
 #   measured line (cyan) says what GRL-SNAM's own paired seeds measured.
 # - Learning (pycvc_gl's chart:, libcvc 3.7.14; hidden without it): for one agent, what each
@@ -211,31 +211,29 @@ windows:
     children:
       - text: "learner (version, pi, damping, accepts / rejects, last reason); payload bytes; energy ledger (J, unit mass): work, heat, dKE, shaping, residual"
         visible_when: (not (= (state-get "coph.demo") "coverage"))
-      - text: "each arm's floor (covered by either robot, by both, spills cleaned of those out); per robot: doing, floor it covered, idle (s), learner, bytes (field packets, coverage messages), energy ledger (J, unit mass)"
+      - text: "per arm: the floor covered (by either robot, by both) and the spills cleaned of those out; then cleaner / avoider: doing, floor it covered itself, idle (s), learner version, accepts / rejects, bytes sent (CoPH field packets, coverage messages), work (J, unit mass); the ledger's largest residual"
         visible_when: (= (state-get "coph.demo") "coverage")
       - type: group
         visible_when: (= (state-get "coph.demo") "coverage")
-        layout: { kind: grid, col_widths: [74, 60, 46, 52, 82, 62, 46, 46, 34, 58, 70, 62, 56, 56, 66] }
+        layout: { kind: grid, col_widths: [70, 62, 46, 50, 128, 82, 62, 72, 86, 126, 114, 86, 56] }
         children:
           - text: "arm"
           - text: "covered"
           - text: "both"
           - text: "spills"
-          - text: "robot"
           - text: "doing"
           - text: "own"
-          - text: "idle"
+          - text: "idle s"
           - text: "ver"
           - text: "acc/rej"
           - text: "field B"
           - text: "cover B"
           - text: "work"
-          - text: "heat"
           - text: "residual"
       - type: group
         visible_when: (= (state-get "coph.demo") "coverage")
         repeat: (state-get "robots")
-        layout: { kind: grid, col_widths: [74, 60, 46, 52, 82, 62, 46, 46, 34, 58, 70, 62, 56, 56, 66] }
+        layout: { kind: grid, col_widths: [70, 62, 46, 50, 128, 82, 62, 72, 86, 126, 114, 86, 56] }
         children:
           - text: ""
             bind: robots.{i}.arm
@@ -245,8 +243,6 @@ windows:
             bind: robots.{i}.both
           - text: ""
             bind: robots.{i}.spills
-          - text: ""
-            bind: robots.{i}.robot
           - text: ""
             bind: robots.{i}.doing
           - text: ""
@@ -263,8 +259,6 @@ windows:
             bind: robots.{i}.coverage
           - text: ""
             bind: robots.{i}.work
-          - text: ""
-            bind: robots.{i}.heat
           - text: ""
             bind: robots.{i}.residual
       - type: group

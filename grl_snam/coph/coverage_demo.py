@@ -805,9 +805,30 @@ def _cover_time(first):
     return float(team.max()) if np.all(np.isfinite(team)) else math.nan
 
 
+def _finite(value):
+    """``value`` with every non-finite float as None (JSON null): episode files are written with
+    ``allow_nan=False``."""
+    if isinstance(value, dict):
+        return {k: _finite(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_finite(v) for v in value]
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    return value
+
+
+def number(value):
+    """A metric as a float: NaN where it is None (the episode ended before the event)."""
+    return math.nan if value is None else float(value)
+
+
 def metrics(record):
     """An episode's numbers: time to cover and to clean, overlap, idle time, spill response,
-    success and bytes. NaN where the episode ended before the event."""
+    success and bytes. None where the episode ended before the event."""
+    return _finite(_metrics(record))
+
+
+def _metrics(record):
     spec = record["spec"]
     first = np.array([[math.inf if v is None else v for v in f] for f in record["first_cover"]])
     each = np.isfinite(first)
@@ -875,13 +896,22 @@ def run(job):
     """One episode (``(seed, arm, root, steps)``), written to ``root/episodes``; its metrics."""
     import torch
 
-    from .evaluation import dump
-
     seed, arm, root, steps = job
     torch.set_num_threads(1)
     r = execute(specification(seed, steps), arm)
-    dump(Path(root) / "episodes" / f"{seed}_{arm}.json.gz", r)
+    path = Path(root) / "episodes" / f"{seed}_{arm}.json.gz"
+    part = path.with_name(path.name + ".part")  # whole files only: a resumed run trusts these
+    _dump_gz(part, r)
+    part.replace(path)
     return r["metrics"]
+
+
+def _dump_gz(path, data):
+    """``evaluation.dump`` to a gzip file whatever ``path``'s suffix (a ``.part`` file)."""
+    import gzip
+
+    with gzip.open(path, "wt") as f:
+        json.dump(data, f, allow_nan=False)
 
 
 def main(argv=None):
@@ -927,14 +957,14 @@ def main(argv=None):
 #: summarize()'s per-arm columns: (key, label, how a value is read from an episode's metrics).
 COLUMNS = (
     ("success", "success", lambda m: float(m["success"])),
-    ("time_to_cover", "time to cover (s)", lambda m: m["time_to_cover"]),
-    ("time_to_clean", "time to clean (s)", lambda m: m["time_to_clean"]),
+    ("time_to_cover", "time to cover (s)", lambda m: number(m["time_to_cover"])),
+    ("time_to_clean", "time to clean (s)", lambda m: number(m["time_to_clean"])),
     ("end", "task time (s)", lambda m: m["end"] if m["success"] else math.nan),
-    ("overlap", "overlap (cells)", lambda m: m["overlap"]),
+    ("overlap", "overlap (floor share)", lambda m: m["overlap"]),
     ("efficiency", "coordination efficiency", lambda m: m["efficiency"]),
     ("idle_cleaner", "idle, cleaner (s)", lambda m: m["idle"][0]),
     ("idle_avoider", "idle, avoider (s)", lambda m: m["idle"][1]),
-    ("response", "spill response (s)", lambda m: m["response_mean"]),
+    ("response", "spill response (s)", lambda m: number(m["response_mean"])),
     ("detection", "spill detection (s)", lambda m: _nanmean(m["detection"])),
     ("wet", "avoider on wet floor (s)", lambda m: m["avoider_wet_seconds"]),
     ("bytes_coverage", "coverage bytes", lambda m: float(m["bytes_coverage"])),
@@ -943,7 +973,7 @@ COLUMNS = (
 
 
 def _nanmean(values):
-    v = np.asarray(values, float)
+    v = np.array([number(x) for x in values], float)
     return float(np.nanmean(v)) if np.isfinite(v).any() else math.nan
 
 

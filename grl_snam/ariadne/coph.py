@@ -598,6 +598,7 @@ def publish(host, demo, source, t, seed, scene):
     if demo == "coverage":
         return publish_coverage(host, source, t, seed)
     host.set_table("agents", rows(demo, source.timelines, t))
+    host.set_table("robots", [])
     left, right = (tl.label for tl in source.timelines)
     host.set("coph.headline", f"{TITLES[demo]}. Left: {left}; right: {right} (same seed).")
     host.set("coph.reference", REFERENCE[demo])
@@ -637,37 +638,43 @@ def _doing(tl, i, t, state):
 
 
 def robot_rows(timelines, t):
-    """Demo 2c's Robots table at ``t``: one row per robot per arm. The first row of an arm also
-    holds the arm's floor: the share covered by either robot, by both (the overlap), and the
-    spills cleaned of those out so far. Each row: what the robot is doing, the share of the floor
-    it covered itself, how long it has patrolled with nothing left that it knew of (idle), its
-    learner, its bytes (CoPH's field packets, coverage messages) and its energy ledger."""
+    """Demo 2c's Robots table at ``t``: one row per arm. Its floor: the share covered by either
+    robot and by both (the overlap), and the spills cleaned of those out so far. Then, as
+    "cleaner / avoider": what each is doing, the share of the floor it covered itself, how long it
+    has patrolled with nothing left that it knew of (idle), its learner, its bytes (CoPH's field
+    packets, coverage messages), its work and its energy balance's residual."""
     out = []
     for tl in timelines:
         state = tl.coverage_state(t)
         out_now, gone = tl.spills_at(t)
-        for i in range(2):
-            s = tl.state(i, t)
-            g = s.ledger
-            first = i == 0
-            out.append(dict(
-                arm=ARM_SHORT.get(tl.arm, tl.label) if first else "",
-                covered=f"{100 * state['covered']:.0f}%" if first else "",
-                both=f"{100 * state['both']:.0f}%" if first else "",
-                spills=f"{len(gone)}/{len(gone) + len(out_now)}" if first else "",
-                robot=ROLES["coverage"][i],
-                doing=_doing(tl, i, t, s),
-                own=f"{100 * state['each'][i]:.0f}%",
-                idle=f"{tl.idle(i, t):.1f}",
-                version=str(s.version),
-                decisions=f"{s.accepts}/{s.rejects}",
-                field=str(s.bytes_sent),
-                coverage=str(tl.coverage_bytes(i, t)),
-                work=f"{g['work']:.2f}",
-                heat=f"{g['heat']:.2f}",
-                residual=f"{g['residual']:.1e}",
-            ))  # fmt: skip
+        s = [tl.state(i, t) for i in range(2)]
+
+        def pair(f):
+            return " / ".join(f(i) for i in range(2))
+
+        out.append(dict(
+            arm=ARM_SHORT.get(tl.arm, tl.label),
+            covered=f"{100 * state['covered']:.0f}%",
+            both=f"{100 * state['both']:.0f}%",
+            spills=f"{len(gone)}/{len(gone) + len(out_now)}",
+            doing=pair(lambda i: _doing(tl, i, t, s[i])),
+            own=pair(lambda i: f"{100 * state['each'][i]:.0f}%"),
+            idle=pair(lambda i: f"{tl.idle(i, t):.0f}"),
+            version=pair(lambda i: str(s[i].version)),
+            decisions=pair(lambda i: f"{s[i].accepts}/{s[i].rejects}"),
+            field=pair(lambda i: str(s[i].bytes_sent)),
+            coverage=pair(lambda i: str(tl.coverage_bytes(i, t))),
+            work=pair(lambda i: f"{s[i].ledger['work']:.1f}"),
+            residual=f"{max(abs(x.ledger['residual']) for x in s):.0e}",
+        ))  # fmt: skip
     return out
+
+
+def _metric(tl, key):
+    """Arm ``tl``'s episode metric ``key`` as a float: NaN before it ends, or where the episode
+    ended before the event (None in the episode file)."""
+    value = (tl.metrics or {}).get(key)
+    return math.nan if value is None else float(value)
 
 
 def coverage_result(timelines, seed):
@@ -687,6 +694,7 @@ def coverage_result(timelines, seed):
 def publish_coverage(host, source, t, seed):
     timelines = source.timelines
     host.set_table("robots", robot_rows(timelines, t))
+    host.set_table("agents", [])
     places = PLACES.get(len(timelines), tuple(str(k) for k in range(len(timelines))))
     arms = "; ".join(f"{p}: {tl.label}" for p, tl in zip(places, timelines))
     host.set("coph.headline", f"{TITLES['coverage']}. {arms[0].upper()}{arms[1:]} (same seed).")
@@ -850,9 +858,9 @@ class Learning:
                     out.append((s["time"], f"spill {s['id']}", "note"))
             for tl in timelines:
                 name = ARM_SHORT.get(tl.arm, tl.label)
-                m = tl.metrics or {}
-                if math.isfinite(m.get("time_to_cover", math.nan)):
-                    out.append((m["time_to_cover"], f"covered ({name})", "note"))
+                cover = _metric(tl, "time_to_cover")
+                if math.isfinite(cover):
+                    out.append((cover, f"covered ({name})", "note"))
             return sorted(out)
         for tl in timelines:
             a = tl.agents[agent]
@@ -1458,9 +1466,8 @@ def _coverage_tour(timelines, seed):
     places = PLACES.get(len(timelines), tuple(str(k) for k in range(len(timelines))))
     first = timelines[0]
     spills = sorted((s for s in first.spills.values() if "time" in s), key=lambda s: s["time"])
-    metrics = [tl.metrics or {} for tl in timelines]
-    ends = [m.get("end", tl.duration) for m, tl in zip(metrics, timelines)]
-    covers = [m.get("time_to_cover", math.nan) for m in metrics]
+    ends = [tl.duration if not tl.metrics else _metric(tl, "end") for tl in timelines]
+    covers = [_metric(tl, "time_to_cover") for tl in timelines]
     right = len(timelines) - 1
     steps = [
         Step(
@@ -1521,7 +1528,7 @@ def _coverage_tour(timelines, seed):
             speed=3.0,
             hold=3.0,
         ))  # fmt: skip
-    wet = [m.get("avoider_wet_seconds", math.nan) for m in metrics]
+    wet = [_metric(tl, "avoider_wet_seconds") for tl in timelines]
     steps.append(Step(
         "The avoider keeps off wet floor: its router prices the spill field at its weight, 6, and "
         "its planner leaves wet blocks to the cleaner. Its time on wet floor in this run: "
@@ -1532,7 +1539,7 @@ def _coverage_tour(timelines, seed):
     ))  # fmt: skip
     cover = ", ".join(f"{p} {c:.1f} s" if math.isfinite(c) else f"{p} not covered"
                       for p, c in zip(places, covers))  # fmt: skip
-    overlap = ", ".join(f"{p} {100 * m.get('overlap', math.nan):.0f}%" for p, m in zip(places, metrics))
+    overlap = ", ".join(f"{p} {100 * _metric(tl, 'overlap'):.0f}%" for p, tl in zip(places, timelines))
     steps.append(Step(
         f"The floor is covered: {cover}. Overlap, the floor both robots covered (purple): "
         f"{overlap}.",

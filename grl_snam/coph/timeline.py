@@ -417,8 +417,8 @@ _STOPS = np.array([[0.84, 0.83, 0.79], [0.97, 0.66, 0.24], [0.62, 0.08, 0.10]])
 _OFF = np.array([0.17, 0.19, 0.21])  # off the corridor network
 #: Demo 2c's floor: cells covered by the cleaner only, the avoider only, and both (the overlap),
 #: each blended over the floor's colour by its alpha.
-_COVER = ((np.array([0.93, 0.45, 0.13]), 0.42), (np.array([0.16, 0.47, 0.85]), 0.42),
-          (np.array([0.50, 0.22, 0.62]), 0.62))  # fmt: skip
+_COVER = ((np.array([0.93, 0.45, 0.13]), 0.62), (np.array([0.16, 0.47, 0.85]), 0.62),
+          (np.array([0.45, 0.16, 0.58]), 0.78))  # fmt: skip
 _BLOCK_LINE = 0.82  # the 1 m blocks' edges, darkened by this factor
 
 

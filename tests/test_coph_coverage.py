@@ -1,0 +1,299 @@
+"""Demo 2c (grl_snam.coph.coverage_demo): coverage with spills, two robots on CoPH.
+
+The floor's cells and how a move covers them, the spills, each robot's planner (what it knows, and
+its goal under both approaches), short episodes of the three default arms through the feed (a live
+run's messages equal its replay's), the timeline the viewer draws from, a run file, and the
+walkthrough's steps. The episodes use two early spills (``SPILLS``) in place of the seed's, so
+that 60 steps (7.2 s) reach them. These tests need torch, not pycvc_gl.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from grl_snam.ariadne import coph
+from grl_snam.coph import coverage_demo as C
+from grl_snam.coph import feed, runfile
+from grl_snam.coph.evaluation import load
+from grl_snam.coph.floor import block_cells, first_cover, grid, spill_risk, swept
+from grl_snam.coph.records import Observation, Reading
+from grl_snam.coph.timeline import Timeline
+
+STEPS = 60  # 7.2 s
+SEED = 81000
+#: Two early spills: one on the cleaner's first lane (row 0), one beside the avoider's start.
+SPILLS = [
+    dict(id=0, time=1.0, x=2.05, y=0.1, sigma=0.45, amplitude=1.5),
+    dict(id=1, time=2.0, x=6.0, y=4.95, sigma=0.45, amplitude=1.5),
+]
+
+
+def _spec(steps=STEPS):
+    return dict(C.specification(SEED, steps), spills=[dict(s) for s in SPILLS])
+
+
+# ── the floor ──────────────────────────────────────────────────────────────────────────────────
+
+
+def test_the_floor_is_8_by_6_blocks_of_4_cells():
+    spec = C.specification(SEED)
+    assert grid(spec).shape == (192, 2)
+    blocks = block_cells(spec)
+    assert blocks.shape == (48, 4)
+    assert sorted(blocks.ravel().tolist()) == list(range(192))  # each cell in one block
+
+
+def test_a_pass_along_a_lane_covers_its_blocks():
+    spec = C.specification(SEED)
+    centres, blocks = grid(spec), block_cells(spec)
+    row0 = set(blocks[:8].ravel().tolist())
+    for off in (0.0, 0.1):  # on the lane, and 0.1 m off it
+        hit = swept(centres, (0.0, off), (7.0, off), spec["coverage"]["brush"])
+        assert set(np.flatnonzero(hit).tolist()) == row0
+    # first_cover is the runner's rule over poses: the start covers its own block.
+    t = first_cover(spec, [(0.0, [0.0, 0.0]), (1.0, [1.0, 0.0])])
+    assert np.isfinite(t).sum() == 8 and set(t[np.isfinite(t)]) == {0.0, 1.0}
+
+
+def test_spills_are_seeded_and_kept_apart():
+    a, b = C.draw_spills(SEED), C.draw_spills(SEED)
+    assert a == b and a != C.draw_spills(SEED + 1)
+    assert len(a) == C.SPILL_COUNT
+    times = [s["time"] for s in a]
+    assert times == sorted(times) and all(C.SPILL_WINDOW[0] <= t <= C.SPILL_WINDOW[1] for t in times)
+    slack = 2 * math.hypot(C.SPILL_JITTER, C.SPILL_JITTER)
+    for s in a:
+        assert min(math.dist((s["x"], s["y"]), p) for p in C.STARTS) >= C.SPILL_CLEARANCE[0] - slack
+    for s, t in zip(a, a[1:]):
+        assert math.dist((s["x"], s["y"]), (t["x"], t["y"])) >= C.SPILL_CLEARANCE[1] - slack
+
+
+def test_a_spill_is_out_from_its_time_until_it_is_cleaned():
+    field = C.SpillField(SPILLS)
+    at = np.array([2.05, 0.1])
+    assert field.risk(at, 0.5) == pytest.approx(0.02)
+    assert field.risk(at, 1.0) == pytest.approx(1.52)
+    assert field.clean((2.05, 0.7), 1.5, 0) == []  # 0.6 m away: outside the brush
+    assert field.clean((2.0, 0.0), 1.5, 0) == [0]
+    assert field.risk(at, 1.6) == pytest.approx(0.02) and not field.done(1.6)
+    assert spill_risk(SPILLS, at, 1.4, {0: 1.5}) == pytest.approx(1.52)  # before its cleaning
+    field.clean((6.0, 5.0), 2.5, 0)
+    assert field.done(2.5) and field.cleaned == {0: (1.5, 0), 1: (2.5, 0)}
+
+
+# ── the planner ────────────────────────────────────────────────────────────────────────────────
+
+
+def _robot(agent, approach="layer", spec=None):
+    """A robot's planner and its CoPH learner at its start."""
+    spec = spec or _spec()
+    cfg, comm = C.configuration(spec["steps"]), C.communication()
+    x = np.array(spec["initials"][agent], float)
+    planner = C.Planner(spec, agent, approach, cfg.sensor_radius)
+    planner.visit(x[:2], x[:2], 0.0)
+    return planner, C.learner(spec, agent, cfg, x, comm), x
+
+
+def _observation(t, points, values):
+    return Observation(t, tuple(Reading(f"r:{k}", t, tuple(q), float(v))
+                                for k, (q, v) in enumerate(zip(points, values))), ())  # fmt: skip
+
+
+def test_a_robot_believes_what_it_senses():
+    p, _, _ = _robot(0)
+    p.sense(_observation(1.0, [(2.0, 0.0), (1.0, 0.0)], [1.2, 0.02]), 1.0)
+    assert set(p.wet) == {2}
+    assert p.events[-1] == dict(kind="wet", time=1.0, node=2, source="sensed", value=1.2)
+    p.sense(_observation(3.0, [(2.1, 0.1)], [0.02]), 3.0)
+    assert not p.wet and p.dried == {2: 3.0} and p.events[-1]["kind"] == "dry"
+
+
+def test_a_stale_report_does_not_wet_a_node_found_dry():
+    p, _, _ = _robot(0)
+    p.sense(_observation(5.0, [(4.0, 2.0)], [0.02]), 5.0)  # node 20, dry at 5 s
+    far = SimpleNamespace(q=(0.0, 5.0), timestamp=9.0, anchors=((4.0, 2.0, 1.0, 0.0, 0.0),))
+    p.told(far, 9.0)  # outside the sender's sensor disc: its older evidence
+    assert 20 not in p.wet
+    near = SimpleNamespace(q=(4.5, 2.5), timestamp=9.0, anchors=((4.0, 2.0, 1.0, 0.0, 0.0),))
+    p.told(near, 9.0)  # sensed when sent, after the robot found it dry: a new spill
+    assert p.wet[20]["source"] == "told"
+
+
+def test_a_coverage_message_carries_what_changed():
+    a, la, xa = _robot(0)
+    b, _, _ = _robot(1)
+    a.decide(la, xa, 0.0, 0.12)  # a run along row 0
+    m = a.message(0.0, xa, "1")
+    assert m.claim == tuple(range(1, 8)) and len(m.visits) == 4 and m.dried == ()
+    assert a.message(0.12, xa, "1").visits == ()  # nothing new since
+    b.ingest(m, 0.0)
+    assert b.covered_nodes()[0] and b.claim_other == tuple(range(1, 8))
+    a.sense(_observation(1.0, [(3.0, 0.0)], [1.0]), 1.0)
+    a.sense(_observation(2.0, [(3.0, 0.0)], [0.02]), 2.0)
+    m = a.message(2.0, xa, "1")
+    assert m.dried == ((3, 2.0),) and json.loads(json.dumps(m.dried)) == [[3, 2.0]]
+    assert m.bytes() == len(json.dumps(m.__dict__, sort_keys=True, separators=(",", ":")))
+
+
+def test_the_layer_takes_a_lane_and_leaves_the_others_claim():
+    p, learner, x = _robot(0)
+    p.decide(learner, x, 0.0, 0.12)
+    assert (p.mode, p.goal, p.run) == ("cover", 1, list(range(1, 8)))
+    assert learner.goal == (1.0, 0.0)
+    q, learner, x = _robot(0)
+    q.claim_other = tuple(range(1, 8))
+    q.decide(learner, x, 0.0, 0.12)
+    assert q.goal == 8 and q.run == list(range(8, 16))  # row 1 instead
+
+
+def test_vtask_goes_to_the_nearest_uncovered_block_every_step():
+    p, learner, x = _robot(0, "vtask")
+    p.claim_other = tuple(range(1, 8))  # vtask has no claims: it ignores this
+    p.decide(learner, x, 0.0, 0.12)
+    assert (p.mode, p.goal, p.run) == ("cover", 1, [])
+    p.visit((0.0, 0.0), (1.0, 0.0), 1.0)
+    p.decide(learner, np.array([1.0, 0.0, 0.0, 0.0]), 1.0, 0.12)
+    assert p.goal == 2
+
+
+def test_the_cleaner_goes_to_a_spill_and_the_avoider_leaves_wet_floor_to_it():
+    p, learner, x = _robot(0)
+    p.decide(learner, x, 0.0, 0.12)
+    p.sense(_observation(1.0, [(3.0, 1.0)], [1.4]), 1.0)
+    p.decide(learner, x, 1.0, 0.12)
+    assert (p.mode, p.goal) == ("clean", 11) and p.events[-1]["reason"] == "spill sensed"
+    a, learner, x = _robot(1)
+    a.sense(_observation(1.0, [(6.0, 4.0)], [1.4]), 1.0)
+    assert not a.candidates()[38]
+    a.decide(learner, x, 1.0, 0.12)
+    assert a.mode == "cover" and 38 not in a.run
+
+
+# ── episodes ───────────────────────────────────────────────────────────────────────────────────
+
+
+@pytest.fixture(scope="module")
+def episodes(tmp_path_factory):
+    """The three default arms at 60 steps with SPILLS: each live through the feed (its messages
+    and its episode file), and the run file baked from them."""
+    mp = pytest.MonkeyPatch()
+    mp.setattr(C, "draw_spills", lambda seed: [dict(s) for s in SPILLS])
+    root = tmp_path_factory.mktemp("coph-coverage")
+    out = {}
+    try:
+        for arm in feed.DEFAULT_ARMS["coverage"]:
+            live = []
+            feed.run("coverage", arm, SEED, STEPS, sink=live.extend, out=root / "run")
+            record = load(root / "run" / "episodes" / f"{SEED}_{arm}.json.gz")
+            out[arm] = dict(live=live, record=record)
+        path = coph.bake(root / "coverage.coph.npz", "coverage", feed.DEFAULT_ARMS["coverage"],
+                         SEED, STEPS, "severe", root / "run")  # fmt: skip
+    finally:
+        mp.undo()
+    return dict(arms=out, path=path, root=root)
+
+
+def test_live_messages_equal_the_replay(episodes):
+    for arm, e in episodes["arms"].items():
+        live, replay = e["live"], feed.messages(e["record"])
+        assert sorted(json.dumps(m) for m in live) == sorted(json.dumps(m) for m in replay), arm
+
+
+def test_the_episodes_run_cleanly(episodes):
+    for arm, e in episodes["arms"].items():
+        m = e["record"]["metrics"]
+        assert m["collisions"] == 0 and m["max_energy_residual"] < 1e-12, arm
+        assert 0.2 < m["covered"] < 1.0 and not m["success"]  # 7.2 s: not done
+        bytes_ = {k: sum(b[k] for b in m["bytes"]) for k in ("payload", "coverage")}
+        assert (bytes_["coverage"] > 0) == (arm != "off"), arm
+        assert (bytes_["payload"] > 0) == (arm == "coverage_field"), arm
+
+
+def test_the_cleaner_cleans_the_spill_on_its_lane(episodes):
+    for arm, e in episodes["arms"].items():
+        r = e["record"]
+        cleaned = [ev for ev in r["events"] if ev["kind"] == "cleaned"]
+        assert [(c["spill"], c["agent"]) for c in cleaned] == [(0, 0)], arm
+        modes = [ev["mode"] for ev in r["planner_events"][0] if ev["kind"] == "goal"]
+        assert "clean" in modes, arm
+        assert r["metrics"]["response"][0] < 6.0, arm
+
+
+def test_shared_field_tells_the_cleaner_of_the_far_spill(episodes):
+    def told(arm):
+        events = episodes["arms"][arm]["record"]["planner_events"][0]
+        return any(e["kind"] == "wet" and e["source"] == "told" and e["node"] in (38, 45, 46, 47)
+                   for e in events)  # fmt: skip
+
+    assert told("coverage_field") and not told("coverage") and not told("off")
+
+
+def test_the_timeline_answers_what_the_runner_counted(episodes):
+    for arm, e in episodes["arms"].items():
+        r = e["record"]
+        tl = Timeline("coverage", r["spec"], arm).ingest(e["live"])
+        end = tl.duration
+        for i in range(2):
+            ours = np.array([math.inf if v is None else v for v in r["first_cover"][i]])
+            assert np.array_equal(tl.first_cover(i), ours), arm
+        state = tl.coverage_state(end)
+        assert state["covered"] == pytest.approx(r["metrics"]["covered"])
+        assert state["both"] == pytest.approx(r["metrics"]["overlap"])
+        assert tl.metrics == r["metrics"]
+        goals = [ev for ev in r["planner_events"][1] if ev["kind"] == "goal"]
+        g = tl.goal(1, goals[-1]["time"])
+        assert g[1] == goals[-1]["mode"] and tuple(g[0]) == C.NODES[goals[-1]["node"]]
+        out, gone = tl.spills_at(end)
+        assert [s["id"] for s in gone] == [0] and [s["id"] for s in out] == [1]
+        assert tl.risk_at(np.array([[6.0, 4.95]]), end)[0] == pytest.approx(1.52)
+        assert tl.idle(0, end) == pytest.approx(r["agents"][0]["idle_seconds"], abs=0.13)
+
+
+def test_a_run_file_holds_the_three_arms(episodes):
+    run = runfile.read(episodes["path"])
+    assert run.demo == "coverage" and [a.arm for a in run.arms] == list(feed.DEFAULT_ARMS["coverage"])
+    for a, (arm, e) in zip(run.arms, episodes["arms"].items()):
+        tl = a.timeline("coverage")
+        assert tl.metrics == e["record"]["metrics"]
+        assert np.array_equal(tl.covered(tl.duration)[0], np.isfinite(
+            [math.inf if v is None else v for v in e["record"]["first_cover"][0]]))  # fmt: skip
+        assert len(a.learning) == 2 and len(a.learning[0]["t"]) == len(tl.agents[0].updates)
+    floor = run.floors()[0]
+    assert floor.vmax == pytest.approx(1.5)  # the spills' peak, not the dry floor's
+    image = floor.coverage_base(run.timelines()[0].covered(7.0), np.full(floor.points.shape[:2], 0.02))
+    assert image.shape == (floor.h, floor.w, 3) and image.dtype == np.uint8
+
+
+def test_the_walkthrough_reads_the_episodes(episodes):
+    timelines = runfile.read(episodes["path"]).timelines()
+    steps = coph.tour_steps("coverage", timelines, SEED, "severe")
+    assert len(steps) == 8 and steps[-1].learn == (0, "field")
+    ends = [s.until for s in steps if s.until is not None]
+    assert ends == sorted(ends)
+    assert "1.0 s: a spill appears" in steps[2].caption
+    assert "Spill cleaned: left at" in steps[4].caption
+    rows = coph.robot_rows(timelines, 7.0)
+    assert [r["arm"] for r in rows] == ["off", "cov", "cov+field"]
+    assert rows[0]["spills"] == "1/2" and rows[0]["coverage"] == "0 / 0"
+
+
+def test_summarize_pairs_the_arms_by_seed(episodes, tmp_path):
+    (tmp_path / "episodes").mkdir()
+    for arm, e in episodes["arms"].items():
+        for seed in (SEED, SEED + 1):
+            r = dict(e["record"], metrics=dict(e["record"]["metrics"], seed=seed))
+            from grl_snam.coph.evaluation import dump
+
+            dump(tmp_path / "episodes" / f"{seed}_{arm}.json.gz", r)
+    out = C.summarize(tmp_path)
+    assert out["arms"] == list(feed.DEFAULT_ARMS["coverage"])
+    assert out["table"]["off"]["overlap"]["n"] == 2
+    d = out["paired"]["coverage - off"]["overlap"]
+    m = {a: episodes["arms"][a]["record"]["metrics"]["overlap"] for a in ("off", "coverage")}
+    assert d["mean"] == pytest.approx(m["coverage"] - m["off"]) and d["ci"] == pytest.approx(0.0)
+    assert "| coverage - off |" in (tmp_path / "REPORT.md").read_text()
