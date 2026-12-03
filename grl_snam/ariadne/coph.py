@@ -132,7 +132,8 @@ UNESTABLISHED = {
     "coverage": "Not from the reference: CoPH-Sense has no coverage or spill demo. The coverage "
     "planner, the claims and the spill registry are GRL-SNAM's, above CoPH (or, in the V_task "
     "arms, CoPH's goal re-set each step); CoPH's learner, router, packets and gate are the "
-    "vendored ones, and no gain from replay or receiver fitting is established here either.",
+    "vendored ones. As in demo 2a, no gain from replay, from the receiver's field fitting or from "
+    "adaptive-rate sharing (the arms send every 0.96 s) is established here either.",
 }
 #: The validation gate over the reference's own 40 episodes (CoPH-Sense's results/*_reproduction,
 #: 2 crossing seeds x 4 arms and 4 hazard scenes x 8 arms, counted 2026-11-23): every update was
@@ -626,6 +627,16 @@ def publish(host, demo, source, t, seed, scene):
 
 #: Where each arm stands, by how many there are.
 PLACES = {2: ("left", "right"), 3: ("left", "middle", "right")}
+#: What each of demo 2c's arms shares, as the walkthrough says it.
+SAYS = {
+    "off": "communication off",
+    "coverage": "each robot tells the other where it has been and which lane it has claimed",
+    "coverage_field": "the same, and CoPH's own field packets, which carry the spill field",
+    "vtask_off": "coverage in CoPH's task potential, communication off",
+    "vtask_coverage": "coverage in CoPH's task potential, each robot telling the other where it "
+    "has been",
+    "vtask_coverage_field": "the same, and CoPH's own field packets",
+}
 
 
 def _doing(tl, i, t, state):
@@ -1233,7 +1244,9 @@ class View:
                     overlays.append((floor.ring(s.q, feed_sensor_radius()), colour, 0.7))
             out, gone = tl.spills_at(t)
             for sp in out:
-                overlays.append((floor.ring((sp["x"], sp["y"]), 2 * sp["sigma"], 2.0), SPILL_RING, 0.9))
+                overlays.append(
+                    (floor.ring((sp["x"], sp["y"]), 2 * sp["sigma"], 2.0), SPILL_RING, 0.9)
+                )
             for sp in gone:
                 overlays.append((floor.ring((sp["x"], sp["y"]), 0.25, 2.0), CLEANED_RING, 0.9))
             host.lab.set_texture(f"floor_{k}", texture(floor.compose(held[1], overlays)))
@@ -1456,7 +1469,11 @@ def _known(tl, agent, spill):
     """When robot ``agent`` of arm ``tl`` first believed the floor wet within 1 m of ``spill``
     after it appeared, and from where ("sensed" or "told"); (None, None) if it never did."""
     for t, xy, kind, source in tl.knowledge[agent]:
-        if kind == "wet" and t >= spill["time"] - 1e-9 and math.dist(xy, (spill["x"], spill["y"])) <= 1.0:
+        if (
+            kind == "wet"
+            and t >= spill["time"] - 1e-9
+            and math.dist(xy, (spill["x"], spill["y"])) <= 1.0
+        ):
             return t, source
     return None, None
 
@@ -1475,9 +1492,9 @@ def _coverage_tour(timelines, seed):
             "The cleaner (orange, risk weight 0.25) mops spills; the avoider (blue, risk weight 6) "
             "vacuums and keeps off wet floor. Each prices the spill field at its own weight, as "
             "the hazard demo's scout and carrier do. "
-            + "; ".join(f"{p.capitalize()}: {PLATES.get(tl.arm, tl.label).lower()}"
-                        for p, tl in zip(places, timelines))  # fmt: skip
-            + ". The floor shows who covered what: orange, blue, and purple where both did.",
+            + " ".join(f"{p.capitalize()}: {SAYS.get(tl.arm, tl.label)}."
+                       for p, tl in zip(places, timelines))  # fmt: skip
+            + " The floor shows who covered what: orange, blue, and purple where both did.",
             hold=7.0,
             idle=0.25,
         ),
@@ -1539,7 +1556,9 @@ def _coverage_tour(timelines, seed):
     ))  # fmt: skip
     cover = ", ".join(f"{p} {c:.1f} s" if math.isfinite(c) else f"{p} not covered"
                       for p, c in zip(places, covers))  # fmt: skip
-    overlap = ", ".join(f"{p} {100 * _metric(tl, 'overlap'):.0f}%" for p, tl in zip(places, timelines))
+    overlap = ", ".join(
+        f"{p} {100 * _metric(tl, 'overlap'):.0f}%" for p, tl in zip(places, timelines)
+    )
     steps.append(Step(
         f"The floor is covered: {cover}. Overlap, the floor both robots covered (purple): "
         f"{overlap}.",
@@ -2083,8 +2102,8 @@ def main(argv=None) -> int:
     arms = picked or feed.DEFAULT_ARMS[demo]
     counts = (2, COVERAGE_ARMS) if demo == "coverage" else (2,)
     if len(arms) not in counts or len(set(arms)) != len(arms):
-        print(f"grl_snam coph: --arms takes {' or '.join(map(str, counts))} different arms",
-              file=sys.stderr)  # fmt: skip
+        words = " or ".join({2: "two", 3: "three"}[n] for n in counts)
+        print(f"grl_snam coph: --arms takes {words} different arms", file=sys.stderr)
         return 2
     seed = args.seed if args.seed is not None else feed.DEFAULT_SEEDS[demo]
     steps = args.steps or feed.DEFAULT_STEPS[demo]

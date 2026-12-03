@@ -14,7 +14,8 @@ graded hazards. The copy is kept in sync with upstream by re-vendoring and by th
 
 The copied files keep upstream's formatting and names, so that re-syncing is a mechanical diff.
 black and ruff skip them (`pyproject.toml` lists them). `__init__.py`, `results.py`, `feed.py`,
-`timeline.py`, `runfile.py` and `allocation.py` are GRL-SNAM's own code and are linted.
+`timeline.py`, `runfile.py`, `allocation.py`, `coverage_demo.py` and `floor.py` are GRL-SNAM's own
+code and are linted.
 
 ## What was copied
 
@@ -59,6 +60,16 @@ from wall-clock fields) and that its messages equal its replay's.
 planar force to a car's steer and acceleration (the Ackermann allocation) and books the force the
 car did not take. The golden pins it (G11), so the cars controller and libcvc's fleet driver
 share it. It changes no vendored module.
+
+**New for demo 2c** (GRL-SNAM code; libcvc workstream, "The researchers' ask, 2026-11-24"):
+`coverage_demo.py` runs two robots that cover a floor while spills appear, on the hazard demo's
+learners (`sharing.LedgerFieldLearner`) and the vendored maze router, unchanged. A planner above
+CoPH picks each robot's goals (`layer`), or the goal is re-set each step to the nearest uncovered
+floor (`vtask`). Its runner follows `staggered_demo.execute`'s boundaries, sensing, packet protocol
+and update cadence, and adds goals that change, a spill field that changes and coverage messages.
+`floor.py` holds the floor's cells and spills without torch, so that the viewer's page counts
+coverage as the runner does. `feed.py` and `timeline.py` carry its goals, spills, cleanings and
+coverage messages. None of this changes a vendored module. `grl-snam coph coverage` runs it.
 
 This is 25 of upstream's 120 modules. It is more than the roadmap's estimate of about 15 because
 the demos call into `staggered_demo`, `cooperative_evaluation`, `maze_family`, `terrain_warning`,

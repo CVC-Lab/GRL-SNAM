@@ -215,7 +215,7 @@ windows:
         visible_when: (= (state-get "coph.demo") "coverage")
       - type: group
         visible_when: (= (state-get "coph.demo") "coverage")
-        layout: { kind: grid, col_widths: [70, 62, 46, 50, 128, 82, 62, 72, 86, 126, 114, 86, 56] }
+        layout: { kind: grid, col_widths: [62, 62, 46, 50, 120, 82, 62, 72, 112, 126, 110, 82, 56] }
         children:
           - text: "arm"
           - text: "covered"
@@ -233,7 +233,7 @@ windows:
       - type: group
         visible_when: (= (state-get "coph.demo") "coverage")
         repeat: (state-get "robots")
-        layout: { kind: grid, col_widths: [70, 62, 46, 50, 128, 82, 62, 72, 86, 126, 114, 86, 56] }
+        layout: { kind: grid, col_widths: [62, 62, 46, 50, 120, 82, 62, 72, 112, 126, 110, 82, 56] }
         children:
           - text: ""
             bind: robots.{i}.arm

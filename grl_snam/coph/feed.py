@@ -345,7 +345,9 @@ def _node_xy(view, node):
 
 def outcomes(record):
     """The ``outcome`` messages of a finished episode (and demo 2c's ``metrics``)."""
-    return _outcomes(record) + ([plain(("metrics", record["metrics"]))] if "metrics" in record else [])
+    return _outcomes(record) + (
+        [plain(("metrics", record["metrics"]))] if "metrics" in record else []
+    )
 
 
 def _outcomes(record):

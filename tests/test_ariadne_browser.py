@@ -296,6 +296,20 @@ def test_the_coph_page_plays_back_a_run_file_per_demo(tmp_path, site):
     assert config["args"][1] == "hazard" and config["url_env"]["demo"]["match"] == "^(hazard)$"
 
 
+def test_the_coph_page_carries_demo_2c(tmp_path, site):
+    """With coverage's run file too, the page has all three demos; ?demo=coverage picks 2c."""
+    assemble = _pages_module("assemble")
+    runs = [_coph_run(tmp_path / "r" / f"{d}.coph.npz") for d in ("coverage", "hazard", "crossing")]
+    out = tmp_path / "three"
+    assert assemble.main(["--host", str(site / "learn"), "--out", str(out), "--coph-only",
+                          "--coph-runs", *map(str, runs)]) == 0  # fmt: skip
+    config = json.loads((out / "ariadne.config.json").read_text())
+    assert config["args"][1] == "crossing"  # still opens on crossing
+    assert config["url_env"]["demo"]["match"] == "^(crossing|hazard|coverage)$"
+    assert config["preload"][1:4] == ["data/crossing.coph.npz", "data/hazard.coph.npz",
+                                      "data/coverage.coph.npz"]  # fmt: skip
+
+
 def test_the_site_with_the_coph_page_and_without(tmp_path, site):
     """--coph puts the page inside the poster (coph/live/), which links to it; without the page
     the poster's links to it are gone."""

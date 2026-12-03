@@ -373,8 +373,10 @@ class Timeline:
         return [d for d in self.coverage if t0 < d[0] <= t1 + 1e-9]
 
     def idle(self, i, t):
-        """How long robot ``i`` had patrolled or idled by ``t`` (nothing it knew of left to do)."""
+        """How long robot ``i`` had patrolled or idled by ``t`` (nothing it knew of left to do),
+        up to the episode's end."""
         total, g = 0.0, self.goals[i]
+        t = min(t, self.duration)
         for k, (t0, _, mode, _) in enumerate(g):
             if t0 > t + 1e-9:
                 break
@@ -575,7 +577,9 @@ class Floor:
         if c is not None:
             fx = (self.points[..., 0] - c["x0"]) % 1.0
             fy = (self.points[..., 1] - c["y0"]) % 1.0
-            edge = inside & ((np.minimum(fx, 1 - fx) * self.px < 0.5) | (np.minimum(fy, 1 - fy) * self.px < 0.5))
+            edge = inside & (
+                (np.minimum(fx, 1 - fx) * self.px < 0.5) | (np.minimum(fy, 1 - fy) * self.px < 0.5)
+            )
             rgb[edge] *= _BLOCK_LINE
         if field is not None:
             f = np.nan_to_num(np.asarray(field, float), nan=0.0)

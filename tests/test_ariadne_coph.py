@@ -161,3 +161,27 @@ def test_the_learning_charts(live, monkeypatch):
         "off sensed", "off not sensed", "CoPH sensed", "CoPH not sensed",
     ]  # fmt: skip
     assert "lo" in stat["s"][0] and host.get("learn.show") == "field"
+
+
+def test_coverage_runs_its_three_arms_side_by_side(tmp_path, capsys):
+    """Demo 2c: three arms live, headless; its log has a column per robot per arm, and the
+    arms' count is checked."""
+    log = tmp_path / "coverage.npz"
+    code = _main(["coverage", "--headless", "--steps", "30", "--out", str(tmp_path / "run"),
+                  "--log", str(log)])  # fmt: skip
+    assert code == 0
+    assert sorted(p.name for p in (tmp_path / "run" / "episodes").iterdir()) == [
+        "81000_coverage.json.gz", "81000_coverage_field.json.gz", "81000_off.json.gz",
+    ]  # fmt: skip
+    z = np.load(log)
+    assert z["x"].shape == (31, 6) and z["t"][-1] == pytest.approx(3.6)
+    meta = json.loads(str(z["meta"]))
+    assert meta["arms"] == ["off", "coverage", "coverage_field"]
+    # Only the coverage_field arm sends CoPH's field packets.
+    assert (z["coef_bytes_sent"][-1, :4] == 0).all() and (z["coef_bytes_sent"][-1, 4:] > 0).all()
+    assert "goals 0/6" in capsys.readouterr().out  # 3.6 s: the floor is not covered yet
+    assert _main(["coverage", "--headless", "--arms", "off"]) == 2
+    assert _main(["coverage", "--headless", "--arms", "off,coverage,coverage_field,vtask_off"]) == 2
+    assert _main(["coverage", "--headless", "--arms", "off,field"]) == 2
+    err = capsys.readouterr().err
+    assert "two or three different arms" in err and "no arm 'field'" in err

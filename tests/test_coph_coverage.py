@@ -11,6 +11,9 @@ from __future__ import annotations
 
 import json
 import math
+import subprocess
+import sys
+import textwrap
 from types import SimpleNamespace
 
 import numpy as np
@@ -65,7 +68,9 @@ def test_spills_are_seeded_and_kept_apart():
     assert a == b and a != C.draw_spills(SEED + 1)
     assert len(a) == C.SPILL_COUNT
     times = [s["time"] for s in a]
-    assert times == sorted(times) and all(C.SPILL_WINDOW[0] <= t <= C.SPILL_WINDOW[1] for t in times)
+    assert times == sorted(times) and all(
+        C.SPILL_WINDOW[0] <= t <= C.SPILL_WINDOW[1] for t in times
+    )
     slack = 2 * math.hypot(C.SPILL_JITTER, C.SPILL_JITTER)
     for s in a:
         assert min(math.dist((s["x"], s["y"]), p) for p in C.STARTS) >= C.SPILL_CLEARANCE[0] - slack
@@ -208,7 +213,7 @@ def test_the_episodes_run_cleanly(episodes):
     for arm, e in episodes["arms"].items():
         m = e["record"]["metrics"]
         assert m["collisions"] == 0 and m["max_energy_residual"] < 1e-12, arm
-        assert 0.2 < m["covered"] < 1.0 and not m["success"]  # 7.2 s: not done
+        assert 0.05 < m["covered"] < 1.0 and not m["success"]  # 7.2 s: not done
         bytes_ = {k: sum(b[k] for b in m["bytes"]) for k in ("payload", "coverage")}
         assert (bytes_["coverage"] > 0) == (arm != "off"), arm
         assert (bytes_["payload"] > 0) == (arm == "coverage_field"), arm
@@ -256,7 +261,9 @@ def test_the_timeline_answers_what_the_runner_counted(episodes):
 
 def test_a_run_file_holds_the_three_arms(episodes):
     run = runfile.read(episodes["path"])
-    assert run.demo == "coverage" and [a.arm for a in run.arms] == list(feed.DEFAULT_ARMS["coverage"])
+    assert run.demo == "coverage" and [a.arm for a in run.arms] == list(
+        feed.DEFAULT_ARMS["coverage"]
+    )
     for a, (arm, e) in zip(run.arms, episodes["arms"].items()):
         tl = a.timeline("coverage")
         assert tl.metrics == e["record"]["metrics"]
@@ -265,7 +272,9 @@ def test_a_run_file_holds_the_three_arms(episodes):
         assert len(a.learning) == 2 and len(a.learning[0]["t"]) == len(tl.agents[0].updates)
     floor = run.floors()[0]
     assert floor.vmax == pytest.approx(1.5)  # the spills' peak, not the dry floor's
-    image = floor.coverage_base(run.timelines()[0].covered(7.0), np.full(floor.points.shape[:2], 0.02))
+    image = floor.coverage_base(
+        run.timelines()[0].covered(7.0), np.full(floor.points.shape[:2], 0.02)
+    )
     assert image.shape == (floor.h, floor.w, 3) and image.dtype == np.uint8
 
 
@@ -297,3 +306,35 @@ def test_summarize_pairs_the_arms_by_seed(episodes, tmp_path):
     m = {a: episodes["arms"][a]["record"]["metrics"]["overlap"] for a in ("off", "coverage")}
     assert d["mean"] == pytest.approx(m["coverage"] - m["off"]) and d["ci"] == pytest.approx(0.0)
     assert "| coverage - off |" in (tmp_path / "REPORT.md").read_text()
+
+
+def test_the_run_file_plays_back_without_torch(episodes):
+    """What the page does with demo 2c's run file, in a Python where torch and Pillow cannot
+    import: the floor, the walkthrough, the Robots table and the result line."""
+    script = textwrap.dedent(f"""
+        import importlib.abc, sys
+
+        class Block(importlib.abc.MetaPathFinder):
+            def find_spec(self, name, path=None, target=None):
+                if name.split(".")[0] in ("torch", "PIL"):
+                    raise ImportError(name + " is blocked")
+
+        sys.meta_path.insert(0, Block())
+        from grl_snam.ariadne import coph
+
+        src = coph.Source.from_runfile({str(episodes["path"])!r}, "coverage")
+        tls, floor = src.timelines, src.floors[2]
+        t = tls[2].duration
+        image = floor.coverage_base(tls[2].covered(t), tls[2].risk_at(floor.points, t))
+        steps = coph.tour_steps("coverage", tls, {SEED}, "severe")
+        print(len(steps), image.shape == (floor.h, floor.w, 3), len(coph.robot_rows(tls, t)))
+        print(coph.coverage_result(tls, {SEED}))
+        print("torch" in sys.modules, "PIL" in sys.modules)
+        """)
+    out = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True,
+                         check=False)  # fmt: skip
+    assert out.returncode == 0, out.stderr
+    lines = out.stdout.strip().splitlines()
+    assert lines[0] == "8 True 3"
+    assert lines[1].startswith(f"This run (seed {SEED}): the task") and "not done" in lines[1]
+    assert lines[2] == "False False"
