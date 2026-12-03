@@ -208,7 +208,7 @@ slowly during holds and camera moves. The captions' times come from the episode 
 
 ## Demo 2c: two robots clean a floor while spills appear
 
-![Demo 2c at 60 s: off, shared coverage, and coverage with CoPH's spill field](img/coph/coverage.jpg)
+![Demo 2c at 45 s, seed 81000: communication off, shared coverage, and shared coverage with CoPH's spill field](img/coph/coverage.jpg)
 
 Demo 2c is the CoPH researchers' request for two agents that share and complete a task. It is
 GRL-SNAM's own demo: CoPH-Sense has no coverage or spill demo, so nothing in it comes from the

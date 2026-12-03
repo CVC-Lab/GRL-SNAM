@@ -551,7 +551,11 @@ class Planner:
                         (float(dist[node]) / SPILL_PRIORITY, int(node), "clean", "nearest spill")
                     )
         if not options:
-            self._patrol(learner, q, t, dist, claims=False)
+            # U is empty: patrol, keeping a target until it is reached. Re-chosen every step, two
+            # targets equally long unvisited can trade places as the robot nears one (it never
+            # takes the node it is on), and it dithers between them.
+            if self.mode != "patrol" or self._reached(q):
+                self._patrol(learner, q, t, dist, claims=False)
             return
         _, node, mode, reason = min(options)
         self._set(learner, node, mode, reason, t)

@@ -166,6 +166,21 @@ def test_vtask_goes_to_the_nearest_uncovered_block_every_step():
     assert p.goal == 2
 
 
+def test_vtask_keeps_its_patrol_target_until_it_gets_there():
+    """With the floor covered, a vtask robot patrols. Re-chosen every step, its two oldest
+    targets traded places as it neared one, which it then never reached (seed 81002)."""
+    p, learner, x = _robot(1, "vtask")
+    p.visits[:] = 10.0
+    p.visits[p.blocks[0]] = 1.0  # (0, 0): visited long ago
+    p.visits[p.blocks[47]] = 0.0  # (7, 5): longer ago still
+    p.decide(learner, np.array([6.5, 4.5, 0.0, 0.0]), 20.0, 0.12)
+    assert (p.mode, p.goal) == ("patrol", 47)
+    p.decide(learner, np.array([6.6, 4.6, 0.0, 0.0]), 20.12, 0.12)  # (7, 5) is its nearest now
+    assert p.goal == 47
+    p.decide(learner, np.array([6.9, 4.9, 0.0, 0.0]), 20.24, 0.12)  # there: the next oldest
+    assert p.goal == 0
+
+
 def test_the_cleaner_goes_to_a_spill_and_the_avoider_leaves_wet_floor_to_it():
     p, learner, x = _robot(0)
     p.decide(learner, x, 0.0, 0.12)
