@@ -283,7 +283,80 @@ A field packet that the receiver's learner accepts tells its planner of wet floo
 
 ### What it measured
 
-<!-- coverage-results -->
+Every arm ran on 10 paired seeds (81000–81009), 60 episodes in all. A seed gives every arm the
+same spills, starts and sensor noise, so on any seed the difference between two arms is the arms'
+alone. Each cell below is the mean over the seeds, with a 95 % t interval.
+- **done**: the task finished within 300 s.
+- **covered**: when the last cell was covered.
+- **spill known after / cleaned after**: per spill, how long after it appeared the cleaner first
+  believed the floor wet there, and when it was cleaned; averaged over the spills.
+- **overlap**: the share of the floor both robots covered.
+- **efficiency**: cells covered, over the cells each robot covered summed (1 is no overlap).
+- **idle**: time spent patrolling, with nothing left that the robot knew of.
+- **kB**: bytes sent by both robots.
+
+| arm | done | task (s) | covered (s) | last spill cleaned (s) | spill known after (s) | spill cleaned after (s) | overlap | efficiency | idle, cleaner (s) | idle, avoider (s) | coverage kB | field kB |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `off` | 10/10 | 136.1 ± 11.9 | 125.8 ± 11.5 | 123.3 ± 20.5 | 35.4 ± 11.0 | 39.5 ± 11.1 | 71% ± 12 | 0.59 ± 0.04 | 0.0 ± 0.0 | 0.1 ± 0.2 | 0 ± 0 | 0 ± 0 |
+| `coverage` | 10/10 | 131.8 ± 28.0 | 90.7 ± 8.8 | 129.9 ± 29.3 | 37.0 ± 13.0 | 41.1 ± 13.0 | 33% ± 14 | 0.77 ± 0.08 | 42.7 ± 25.1 | 46.2 ± 29.0 | 64 ± 13 | 0 ± 0 |
+| `coverage_field` | 10/10 | 112.4 ± 21.4 | 101.2 ± 6.7 | 96.8 ± 26.3 | 16.3 ± 8.2 | 28.1 ± 8.8 | 26% ± 11 | 0.80 ± 0.06 | 14.9 ± 20.7 | 13.8 ± 24.4 | 54 ± 10 | 3699 ± 716 |
+| `vtask_off` | 10/10 | 146.7 ± 13.8 | 146.7 ± 13.8 | 124.2 ± 23.1 | 40.2 ± 12.7 | 42.8 ± 10.5 | 77% ± 11 | 0.57 ± 0.04 | 0.0 ± 0.0 | 0.9 ± 2.1 | 0 ± 0 | 0 ± 0 |
+| `vtask_coverage` | 10/10 | 119.0 ± 15.3 | 101.0 ± 8.1 | 116.0 ± 17.8 | 35.2 ± 7.4 | 39.5 ± 7.7 | 28% ± 12 | 0.79 ± 0.07 | 15.6 ± 15.0 | 22.4 ± 14.5 | 56 ± 7 | 0 ± 0 |
+| `vtask_coverage_field` | 10/10 | 106.9 ± 10.6 | 99.2 ± 8.7 | 97.6 ± 13.8 | 14.2 ± 9.6 | 31.6 ± 7.7 | 25% ± 9 | 0.81 ± 0.05 | 3.9 ± 6.3 | 10.6 ± 8.4 | 50 ± 5 | 3627 ± 490 |
+
+| difference, same seed | task (s) | covered (s) | last spill cleaned (s) | spill known after (s) | spill cleaned after (s) | overlap | efficiency | idle, cleaner (s) | idle, avoider (s) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `coverage` − `off` | -4.3 ± 24.2 | -35.2 ± 15.1 | +6.6 ± 25.8 | +1.6 ± 9.7 | +1.6 ± 9.7 | -38% ± 14 | +0.18 ± 0.08 | +42.7 ± 25.1 | +46.1 ± 28.9 |
+| `coverage_field` − `coverage` | -19.3 ± 22.9 | +10.5 ± 8.1 | -33.1 ± 26.5 | -20.7 ± 12.5 | -13.0 ± 10.8 | -7% ± 11 | +0.04 ± 0.06 | -27.8 ± 17.6 | -32.4 ± 27.0 |
+| `coverage_field` − `off` | -23.6 ± 22.2 | -24.6 ± 13.9 | -26.5 ± 30.8 | -19.1 ± 13.5 | -11.4 ± 14.0 | -45% ± 16 | +0.21 ± 0.08 | +14.9 ± 20.7 | +13.7 ± 24.4 |
+| `vtask_coverage` − `vtask_off` | -27.6 ± 21.1 | -45.6 ± 11.9 | -8.2 ± 26.5 | -5.0 ± 10.1 | -3.3 ± 9.9 | -49% ± 17 | +0.22 ± 0.08 | +15.6 ± 15.0 | +21.5 ± 14.3 |
+| `vtask_coverage_field` − `vtask_coverage` | -12.2 ± 16.9 | -1.8 ± 5.5 | -18.4 ± 18.8 | -21.1 ± 8.9 | -7.9 ± 7.4 | -3% ± 14 | +0.01 ± 0.09 | -11.7 ± 15.1 | -11.8 ± 16.1 |
+| `vtask_coverage_field` − `vtask_off` | -39.8 ± 11.8 | -47.5 ± 14.0 | -26.6 ± 16.1 | -26.0 ± 10.5 | -11.2 ± 9.2 | -52% ± 12 | +0.24 ± 0.06 | +3.9 ± 6.3 | +9.7 ± 7.3 |
+| `vtask_off` − `off` | +10.6 ± 20.2 | +20.8 ± 16.4 | +1.0 ± 23.8 | +4.8 ± 16.1 | +3.3 ± 14.7 | +6% ± 19 | -0.02 ± 0.07 | 0.0 ± 0.0 | +0.8 ± 2.1 |
+| `vtask_coverage` − `coverage` | -12.7 ± 33.3 | +10.3 ± 12.9 | -13.8 ± 35.5 | -1.8 ± 17.4 | -1.7 ± 17.7 | -5% ± 19 | +0.03 ± 0.12 | -27.2 ± 27.6 | -23.8 ± 31.6 |
+| `vtask_coverage_field` − `coverage_field` | -5.6 ± 14.3 | -2.0 ± 13.2 | +0.8 ± 17.9 | -2.1 ± 5.8 | +3.5 ± 8.0 | -1% ± 9 | +0.01 ± 0.06 | -11.0 ± 15.9 | -3.1 ± 20.6 |
+
+What it shows:
+- **Every episode did the task.** All 60 finished within 300 s, with no collision, and every
+  step's energy residual is below 1e-15. In every arm the avoider spent at most 0.4 s on wet floor
+  on average: it senses a spill from 1.25 m away and routes round it, told or not.
+- **Shared coverage splits the floor, but slows spill finding** (above CoPH, `coverage` against
+  `off`). The floor is covered 35 ± 15 s sooner, overlap falls from 71 % to 33 %, and efficiency
+  rises from 0.59 to 0.77. The task time barely moves (−4 ± 24 s). Each robot now covers about half
+  the floor, so a spill that appears in the avoider's half after the cleaner has left is not seen
+  by the cleaner until it patrols. The robots idle about 45 s each, and the last spill is cleaned
+  7 s later than with no communication.
+- **CoPH's spill field fixes that** (`coverage_field` against `coverage`).
+  - The cleaner learns of a spill 21 ± 13 s sooner (16 s after it appears instead of 37), cleans
+    it 13 ± 11 s sooner, and idles 28 s less.
+  - The task takes 112 s, against 136 s with no communication (−24 ± 22 s).
+  - Against shared coverage alone, the task time gain (−19 ± 23 s) is not resolved by 10 seeds; at
+    this spread it would take about 15.
+  - The floor is covered 10 ± 8 s later, as the cleaner leaves its lane for spills sooner.
+- **Coverage in V_task shows the same pattern.**
+  - With nothing shared, the step-by-step descent covers the floor 21 ± 16 s more slowly than the
+    planner's lane runs. Its target is always the nearest uncovered block, so the pull on the robot
+    stays weak.
+  - With coverage and the field shared, it is the fastest arm: 107 s, 40 ± 12 s sooner than with
+    nothing shared.
+- **At equal sharing, the two approaches are not told apart by 10 seeds.** With coverage and the
+  field, the task time differs by 6 ± 14 s, and the overlap is 25 % (V_task) against 26 % (above
+  CoPH). The planner's claims did not cut overlap below what a shared map alone gives.
+- **Bytes.** The coverage messages come to 50–64 kB an episode for both robots. CoPH's field
+  packets come to about 3.6–3.7 MB, some 60 times more. No byte budget was set.
+- **The gate rejects here.** The validation gate rejected 48–83 updates an arm (2–4 %), where demo
+  2a's episodes kept every update. A spill that appears raises the held-out field loss.
+
+Ten paired seeds is five times the reference's crossing protocol (2 seeds). It resolves the main
+effects:
+- shared coverage on time to cover and overlap;
+- the field on spill detection and idle time;
+- either approach with coverage and the field, against communication off.
+
+The smaller effects above are reported with intervals that include zero.
+
+`grl-snam coph coverage --out DIR` reruns them (about 15 minutes an episode on one core); its
+`REPORT.md` holds every column and comparison.
 
 ### On the screen
 
@@ -305,7 +378,8 @@ The window is demo 2a's, with three floors. Left to right they are `off`, `cover
   - The green line (what the reference established) is empty: the reference has no coverage demo.
   - The cyan line says what GRL-SNAM's own paired seeds measured.
   - The white line gives this run's numbers once every arm has finished.
-  - The amber lines say what is not from the reference, and give the gate's count, as in demo 2a.
+  - The amber lines say what is not from the reference, and count the gate's decisions so far. Unlike
+    demo 2a's, this gate rejects some updates.
 - **Robots** (in place of Agents), one row per arm:
   - the floor covered by either robot and by both, and the spills cleaned of those out so far;
   - then, as "cleaner / avoider": what each is doing (cover, clean, patrol), the floor it covered
@@ -318,6 +392,9 @@ The window is demo 2a's, with three floors. Left to right they are `off`, `cover
 ### The walkthrough
 
 The page opens on the walkthrough's eight steps:
+
+![Walkthrough step 4, seed 81000, at 55.5 s: on the coverage + field floor the cleaner (orange) heads for the spill it found; the green arcs are field packets between the robots](img/coph/walkthrough-coverage.jpg)
+
 1. the setup;
 2. the robots splitting the floor, or not;
 3. the first spill appearing;

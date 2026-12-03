@@ -304,6 +304,9 @@ def test_the_walkthrough_reads_the_episodes(episodes):
     rows = coph.robot_rows(timelines, 7.0)
     assert [r["arm"] for r in rows] == ["off", "cov", "cov+field"]
     assert rows[0]["spills"] == "1/2" and rows[0]["coverage"] == "0 / 0"
+    gate = coph.coverage_gate_line(timelines)
+    assert "rejects an update" in gate and "demo 2a's none" in gate
+    assert "10 paired seeds" in coph.MEASURED["coverage"] and coph.REFERENCE["coverage"] == ""
 
 
 def test_summarize_pairs_the_arms_by_seed(episodes, tmp_path):
