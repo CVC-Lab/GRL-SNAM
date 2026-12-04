@@ -229,6 +229,9 @@ def guarded_control(atlas,x,index,policy,damping,context,step):
     target=tensor(atlas.goal if cfg.navigation_target=='mission' else s.target)
     old_target=tensor(context.get('target',target.tolist()))
     if cfg.controller_mode=='routed':target,extra=route(atlas,x,context,step);meta.update(extra)
+    # grl_snam.coph: a demo may move the routed target aside to pass another robot (VENDORED.md, change 10).
+    if context.get('target_offset') is not None:
+        offset=tensor(context['target_offset']);target=target+offset;meta['target_offset']=offset.tolist()
     if cfg.shaping_mode=='progress':
         meta.update(shaping_mode='progress',**shaping_parameters(tensor(s.weights),cfg.rbf_width,atlas.geometry,cfg,residual=s.local_residual))
         d2=float((x[:2]-target).square().sum().detach());meta['taper']=d2/(d2+cfg.shaping_ell**2)
@@ -271,9 +274,16 @@ def guarded_control(atlas,x,index,policy,damping,context,step):
         attraction=-cfg.shaping_k*(x[:2]-target)
         meta.update(attraction_force=attraction.detach().tolist(),shaping_force=(raw+1.4*x[2:]-attraction).detach().tolist())
     applied=nominal;meta.update(nominal=raw.detach().tolist(),nominal_clipped=nominal.detach().tolist(),constrained=nominal.detach().tolist(),reason='nominal',infeasible=False)
+    # grl_snam.coph: moving discs (another robot this agent senses) join the safety projection
+    # ('moving_obstacles') and the step guard ('moving_guard'), never routing or the geometry
+    # store; none unless a demo sets them (VENDORED.md, change 10).
+    moving=tuple(tuple(map(float,o)) for o in context.get('moving_obstacles',()))
+    guarded=tuple(tuple(map(float,o)) for o in context.get('moving_guard',()))
+    shapes=tuple(atlas.geometry)+moving;guard_shapes=tuple(atlas.geometry)+guarded
+    if moving or guarded:meta.update(moving_obstacles=[list(o) for o in moving],moving_guard=[list(o) for o in guarded])
     if cfg.controller_mode in ('protected','routed') or atlas.overflow:
         if atlas.overflow or meta.get('no_route'):candidate=None;count=0;residual=None
-        else:candidate,count,residual=project(raw,x,atlas.geometry,damping,cfg,fast=bool(context.get("maze_graph")))
+        else:candidate,count,residual=project(raw,x,shapes,damping,cfg,fast=bool(context.get("maze_graph")))
         meta.update(projection_candidates=count,constraint_residual=residual)
         def guard(u):
             valid=True
@@ -287,7 +297,7 @@ def guarded_control(atlas,x,index,policy,damping,context,step):
                     valid &= corridor_clear(a,b,nodes=nodes,edges=edges)
                     endpoint=b+vel/(np.linalg.norm(vel)+1e-20)*stopping
                     valid &= corridor_clear(b,endpoint,nodes=nodes,edges=edges)
-                for shape in atlas.geometry:
+                for shape in guard_shapes:
                     if is_slab(shape):
                         valid &= slab_sweep(a,b,shape)>=.12+cfg.safety_margin-1e-9
                         valid &= float(slab_distance(b,shape))>=.12+cfg.safety_margin+stopping-1e-9

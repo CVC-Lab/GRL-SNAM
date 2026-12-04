@@ -105,9 +105,12 @@ The numbers refer to the picture at the top.
      typical held-out field loss, and the reference's 40 episodes kept all 5,212 updates. The line
      counts this run's updates so far: kept, rejected, and kept with a worse held-out loss (and by
      how much at most);
-   - **grey:** the run's state (finished or running, goals, collisions, where the run came from).
-     Whenever two driving agents overlap it adds that they pass through each other: CoPH-Stagewise
-     models no contact between agents.
+   - **grey:** the run's state: finished or running, goals, wall hits, and where the run came
+     from. A wall hit is an agent's step ending in geometry, which ends its run; the reference's
+     "collisions" are these. Once the run is finished it also counts the contacts between the
+     agents (their drawn cars overlapping) and their closest approach, and whenever two driving
+     agents are within 0.3 m it says they pass through each other: CoPH-Stagewise models no
+     contact between agents.
 2. **CoPH**, the controls.
    - *Position* scrubs through the run (0 to 1), and *time* reads the play head against the run's
      end.
@@ -136,7 +139,7 @@ The numbers refer to the picture at the top.
      there.
 4. **Agents**: one row per agent per arm. In crossing the agents are "0 west" and "1 east"; in
    hazard, "scout .25" and "carrier 6", by risk weight.
-   - *status*: waiting (not yet started), driving, arrived, collided or timed out;
+   - *status*: waiting (not yet started), driving, arrived, hit a wall or timed out;
    - *ver*: the learner's version;
    - *π r\** and *π b\**: the policy's risk and barrier weights;
    - *d*: the damping estimate;

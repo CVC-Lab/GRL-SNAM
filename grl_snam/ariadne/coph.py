@@ -105,8 +105,9 @@ TITLES = {
 #: CROSSING_DEMO.md and HAZARD_DEMO.md, reproduced here on 2026-11-09 to 0.1.
 REFERENCE = {
     "crossing": "Established by the reference (CoPH-Sense c1f1ff3, its own runs: 2 seeds x 4 arms, "
-    "16/16 goals, 0 collisions): sharing what each agent senses saves the team 27.1 m of detour, "
-    "on both seeds (28.0 m predicted in advance).",
+    "16/16 goals, no wall hit): sharing what each agent senses saves the team 27.1 m of detour, "
+    "on both seeds (28.0 m predicted in advance). The agents are points to each other, so their "
+    "cars may overlap.",
     "hazard": "Established by the reference (CoPH-Sense c1f1ff3, its own runs: 1 seed x 4 scenes x "
     "8 arms, 64/64 goals): with the scout's field shared, the carrier's worst-case excess cost is "
     "4.6, against 68.1 with no communication ('severe': 0.0 against 68.1).",
@@ -495,7 +496,7 @@ def status(state):
         return "waiting"
     if state.outcome is not None:
         o = state.outcome
-        return "arrived" if o["success"] else ("collided" if o["collision"] else "timed out")
+        return "arrived" if o["success"] else ("hit a wall" if o["collision"] else "timed out")
     return "driving"
 
 
@@ -566,7 +567,24 @@ def goals(timelines):
 
 
 def collisions(timelines):
+    """Wall hits: an agent's step that ended in geometry (2a) or left the lanes (2c), which ends
+    its run. Not contacts between the agents: see :func:`contacts`."""
     return sum(bool(a.outcome and a.outcome["collision"]) for tl in timelines for a in tl.agents)
+
+
+def contacts(timelines):
+    """The agents' drawn bodies overlapping, over every arm: (contacts, closest centres' distance
+    or None). Demo 2a's agents are points to each other; demo 2c's robots avoid each other, and a
+    contact ends the episode."""
+    found = [tl.encounters() for tl in timelines]
+    near = [e["closest"] for e in found if e["closest"] is not None]
+    return sum(len(e["contacts"]) for e in found), (min(near) if near else None)
+
+
+def contact_text(timelines):
+    n, closest = contacts(timelines)
+    near = f", closest {closest:.2f} m" if closest is not None else ""
+    return f"{n} contact{'' if n == 1 else 's'} between agents{near}"
 
 
 def gate_counts(timelines, t=math.inf):
@@ -623,7 +641,8 @@ def publish(host, demo, source, t, seed, scene):
     if source.finished:
         state = (
             f"finished: {goals(source.timelines)}/4 goals, "
-            f"{collisions(source.timelines)} collisions ({source.origin})"
+            f"{collisions(source.timelines)} wall hits, {contact_text(source.timelines)} "
+            f"({source.origin})"
         )
     else:
         heads = ", ".join(f"{tl.label} {tl.duration:.1f} s" for tl in source.timelines)
@@ -659,7 +678,11 @@ def _doing(tl, i, t, state):
     """What robot ``i`` is doing at ``t``: its goal's mode, or how its episode ended."""
     if state.outcome is not None:
         o = state.outcome
-        return "done" if o["success"] else ("collided" if o["collision"] else "timed out")
+        if o["success"]:
+            return "done"
+        if o["collision"]:
+            return "hit a wall"
+        return "touched" if tl.metrics and tl.metrics.get("contacts") else "timed out"
     g = tl.goal(i, t)
     return g[1] if g else "starting"
 
@@ -731,7 +754,7 @@ def publish_coverage(host, source, t, seed):
     if source.finished:
         done = sum(bool(tl.metrics and tl.metrics["success"]) for tl in timelines)
         state = (f"finished: {done}/{len(timelines)} arms did the task, "
-                 f"{collisions(timelines)} collisions ({source.origin})")  # fmt: skip
+                 f"{collisions(timelines)} wall hits, {contact_text(timelines)} ({source.origin})")  # fmt: skip
     else:
         heads = ", ".join(f"{tl.label} {tl.duration:.1f} s" for tl in timelines)
         state = f"running: {heads} ({source.origin})"
@@ -2246,7 +2269,8 @@ def main(argv=None) -> int:
     arrived = goals(source.timelines)
     print(
         f"grl_snam coph: {demo} {', '.join(arms)}, seed {seed}: goals {arrived}/"
-        f"{2 * len(arms)}, collisions {collisions(source.timelines)}; "
+        f"{2 * len(arms)}, wall hits {collisions(source.timelines)}, "
+        f"{contact_text(source.timelines)}; "
         f"{result_line(demo, source.timelines, seed, args.scene)}",
         flush=True,
     )

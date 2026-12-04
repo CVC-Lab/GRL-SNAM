@@ -39,10 +39,30 @@ visited since its last message, its claim, and the wet floor it found dry since)
 message plus CoPH's own field packets, as the hazard demo's ``field`` arm sends them (the channel
 and the receiver's gate unchanged). No byte budget (Aditya's answer 2).
 
+**The robots avoid each other.** CoPH's point masses do not see each other, and the robots are
+drawn :data:`ROBOT_RADIUS` in radius, so without help they drive through each other. Each robot
+senses the other within its sensor range (1.25 m, as it senses spills), in every arm: a sensor, not
+a message. The other robot becomes two moving discs (:func:`other_robot`) in the robot's own safety
+layer, the vendored controller's CBF projection and step guard (``navigation.guarded_control``;
+``VENDORED.md``, change 10), never in its routing or its map. While the other robot is ahead, the
+robot also moves its controller's target :data:`PASS` to its right. The projection keeps the robot
+:data:`SEPARATION` from the other's centre shifted :data:`KEEP_RIGHT` to the robot's left, so two
+robots meeting head on both pass on the right instead of stopping face to face; the guard keeps it
+:data:`GUARD` from the other's true centre, plus its stopping distance. Already closer than that, a
+robot may hold the gap or open it, never close it. Bodies that touch anyway (centres under
+:data:`CONTACT`) end the episode as a failure.
+
+Avoidance alone can stall: two robots whose routes each run through the other's node hold each
+other off for good. So the cleaner has right of way. When either robot has been held up by the other
+(:data:`HELD`), the avoider gives way (:meth:`Planner.give_way`): it drives to the node next to its
+own that is farthest from the cleaner's line of travel, and waits there until the cleaner is out of
+sensor range or :data:`GIVE_WAY_HOLD` has passed, then takes up its own goal again.
+
 The runner (:func:`execute`) follows ``staggered_demo.execute``: the same boundaries, sensing,
 packet protocol (status query and reply, payload, acknowledgement) and update cadence. It adds
-goals that change, a spill field that changes, and coverage messages. It ends when the team's
-task is done (every cell covered, every spill cleaned) or at the horizon.
+goals that change, a spill field that changes, coverage messages and the other robot. It ends
+when the team's task is done (every cell covered, every spill cleaned), at a contact or wall hit,
+or at the horizon.
 """
 
 from __future__ import annotations
@@ -92,6 +112,14 @@ REACHED = 0.3  # a goal is reached within this (m)
 REACHED_CLEAN = 0.15  # a spill node, closer: its spill is within CLEAN_RADIUS of it
 SPILL_PRIORITY = 3.0  # vtask: a known spill's route cost counts a third of a block's
 TTL = 300.0  # the hazard demo's packet lifetime (s)
+ROBOT_RADIUS = 0.30  # a robot's drawn radius (m; ariadne's coph.ROBOT)
+CONTACT = 2 * ROBOT_RADIUS  # two robots whose centres are closer than this touch
+SEPARATION = 0.9  # the safety projection keeps a robot this far from the other's shifted centre
+KEEP_RIGHT = 0.15  # that centre is shifted this far to the robot's left: both pass on the right
+PASS = 0.5  # a robot with the other ahead moves its controller's target this far to its right (m)
+HELD = (8, 0.05)  # held up: this many steps in a row slower than this (m/s), the other shaping it
+GIVE_WAY_HOLD = 4.0  # the avoider waits this long at the node it gave way to, at most (s)
+GUARD = CONTACT + 0.12  # the step guard: this far from the other's true centre, plus stopping
 STEPS = 2500  # 300 s
 SEEDS = tuple(range(81000, 81010))
 #: arm: (approach, what is shared)
@@ -324,6 +352,10 @@ class Planner:
         self.run, self.progress = [], -1  # its run, and the last node of it reached
         self.events = []  # goal changes, and what it learned of spills
         self.idle = 0.0
+        self.other = None  # the other robot's state (x, y, vx, vy) while sensed, else None
+        self.other_heading = None  # its last heading seen moving (a unit vector)
+        self.giving_way = None  # dict(node, until, resume) while giving way
+        self.gave_way = []  # (time, node) each time it gave way
 
     # what it knows ───────────────────────────────────────────────────────────────────────────
 
@@ -524,11 +556,63 @@ class Planner:
         reach = REACHED_CLEAN if self.mode == "clean" else REACHED
         return float(np.linalg.norm(q - self.nodes[self.goal])) < reach
 
+    def see(self, other):
+        """The other robot's state as sensed this step (None out of range)."""
+        self.other = None if other is None else np.asarray(other, float)
+        if self.other is not None and len(self.other) >= 4:
+            v = self.other[2:4]
+            if float(np.hypot(v[0], v[1])) > HELD[1]:
+                self.other_heading = v / float(np.hypot(v[0], v[1]))
+
+    def give_way(self, learner, q, t):
+        """Give way to the other robot (the cleaner has right of way): drive to the node next to
+        this robot's nearest that is farthest from the cleaner's line of travel (2 m along its
+        last heading, toward this robot if it has not moved), and wait there."""
+        if self.giving_way is not None or self.other is None:
+            return
+        q = np.asarray(q[:2], float)
+        c = self.other[:2]
+        toward = q - c
+        heading = self.other_heading
+        if heading is None:
+            heading = toward / max(float(np.hypot(*toward)), 1e-9)
+        end = c + 2.0 * heading
+
+        def clearance(n):
+            p = self.nodes[n]
+            d = end - c
+            k = float(np.clip((p - c) @ d / float(d @ d), 0.0, 1.0))
+            return float(np.linalg.norm(p - (c + k * d)))
+
+        here = self.nearest_node(q)
+        node = max(
+            self.neighbours[here] + [here],
+            key=lambda n: (round(clearance(n), 6), math.dist(self.nodes[n], c), -n),
+        )
+        self.giving_way = dict(
+            node=int(node), until=None, resume=(self.goal, self.mode, list(self.run), self.progress)
+        )
+        self.gave_way.append((t, int(node)))
+        self._set(learner, node, "give way", "the cleaner has right of way", t)
+
     def decide(self, learner, x, t, dt):
         """Set the robot's goal for the next step."""
         q = np.asarray(x[:2], float)
-        if self.mode in ("patrol", "idle"):
+        if self.mode in ("patrol", "idle", "give way"):
             self.idle += dt
+        if self.giving_way is not None:
+            g = self.giving_way
+            if g["until"] is None and np.linalg.norm(q - self.nodes[g["node"]]) < REACHED:
+                g["until"] = t + GIVE_WAY_HOLD
+            if self.other is not None and (g["until"] is None or t < g["until"]):
+                return
+            goal, mode, run, progress = g["resume"]
+            self.giving_way = None
+            if goal is not None and mode not in ("start", "give way"):
+                self.progress = progress
+                self._set(learner, goal, mode, "after giving way", t, run)
+            else:
+                self.goal, self.mode = None, "start"
         if self.mode == "clean" and self._reached(q) and self.goal in self.wet:
             self.tried.add(self.goal)  # there, and still wet: try the group's next wettest node
         if self.approach == "vtask":
@@ -625,6 +709,55 @@ class Planner:
         self._set(learner, run[-1] if self.progress == 0 else run[0], "cover", "new run", t, run)
 
 
+# ── the other robot ────────────────────────────────────────────────────────────────────────────
+
+
+def other_robot(q, other, sensor_radius, cfg):
+    """What a robot at state ``q`` (x, y, vx, vy) gives its controller about the other robot
+    (``navigation.guarded_control``): ``(projection, guard, offset)``, or None when it is out of
+    sensor range. The discs are ``(x, y, r)``; each keeps the robot ``r + 0.12 + safety_margin``
+    from its centre.
+
+    - The offset moves the routed target :data:`PASS` to the robot's right, across its heading
+      (toward the other robot when it is standing), scaled by how far ahead the other robot is
+      (the cosine between that heading and the line to it, none behind). Two robots meeting on a
+      lane each move over to their right and pass; the routed controller would otherwise pull
+      each back to the lane's centre line, into the other.
+
+    - The projection's disc shapes the force: the robot is kept :data:`SEPARATION` from the other
+      robot's centre shifted :data:`KEEP_RIGHT` to this robot's left (across the line between
+      them), so a head-on approach turns right, and two robots meeting pass on their right.
+    - The guard's disc is the hard limit, on the other's true centre: :data:`GUARD`, plus the
+      robot's own stopping distance, which leaves one step of the other robot's motion (at most
+      0.12 m at 1 m/s) before the bodies would touch.
+
+    Already closer than either distance, its disc is the present gap: the robot may hold or open
+    the gap, not close it."""
+    state = np.asarray(q, float)
+    q = state[:2]
+    d = np.asarray(other[:2], float) - q
+    gap = float(np.hypot(d[0], d[1]))
+    if gap > sensor_radius:
+        return None
+    unit = d / max(gap, 1e-9)
+    centre = q + d + KEEP_RIGHT * np.array([-unit[1], unit[0]])
+    own = 0.12 + cfg.safety_margin
+
+    def disc(c, distance, now):
+        return (float(c[0]), float(c[1]), max(min(distance, now - 1e-6) - own, 0.0))
+
+    v = state[2:4] if len(state) >= 4 else np.zeros(2)
+    speed = float(np.hypot(v[0], v[1]))
+    heading = v / speed if speed > 0.05 else unit
+    ahead = max(float(heading @ unit), 0.0)
+    offset = PASS * ahead * np.array([heading[1], -heading[0]])
+    return (
+        disc(centre, SEPARATION, float(np.hypot(*(centre - q)))),
+        disc(q + d, GUARD, gap),
+        (float(offset[0]), float(offset[1])),
+    )
+
+
 # ── the runner ─────────────────────────────────────────────────────────────────────────────────
 
 
@@ -666,6 +799,9 @@ def execute(
     brush = spec["coverage"]["brush"]
     first = np.full((2, len(centres)), np.inf)
     pending, done, hits = [None, None], [False, False], [False, False]
+    contact = None  # (time, centres' distance) when the robots touched
+    held = [0, 0]  # steps in a row each robot was held up by the other
+    yielder = 1 - spec["cleaner"]
     records, samples, updates, observations = [[], []], [[], []], [[], []], [[], []]
     sent = [dict(payload=0, status=0, ack=0, coverage=0) for _ in range(2)]
     packets, events, coverage_events, queues = [], [], [], [[], []]
@@ -783,6 +919,15 @@ def execute(
                     done=bool(done[i]),
                 )
             )
+        gap = float(np.hypot(*(x[0][:2] - x[1][:2])))
+        if contact is None and gap < CONTACT:
+            contact = (now, gap)
+            events.append(
+                dict(
+                    kind="contact", time=now, distance=gap, q=[x[0][:2].tolist(), x[1][:2].tolist()]
+                )
+            )
+            done = [True, True]
         complete = bool(np.all(np.isfinite(first).any(axis=0)) and spills.done(now))
         if boundary_callback is not None:
             boundary_callback(
@@ -831,6 +976,12 @@ def execute(
                     kind="sent", time=now, sender=i, receiver=j, packet=m.identity, bytes=m.bytes()
                 )
             )
+        sensed = [other_robot(x[i], x[1 - i], cfg.sensor_radius, cfg) for i in range(2)]
+        for i in range(2):
+            planners[i].see(x[1 - i] if sensed[i] is not None else None)
+        if max(held) >= HELD[0] and planners[yielder].giving_way is None and not done[yielder]:
+            planners[yielder].give_way(agents[yielder], x[yielder], now)
+            held = [0, 0]
         for i in range(2):
             a = agents[i]
             if done[i]:
@@ -894,7 +1045,20 @@ def execute(
                             update_reason=d["reason"],
                         )
             planners[i].decide(a, x[i], now, cfg.dt)
-            u, raw = a.action(x[i])
+            if sensed[i] is not None:
+                a.navigation.update(
+                    moving_obstacles=[sensed[i][0]],
+                    moving_guard=[sensed[i][1]],
+                    target_offset=sensed[i][2],
+                )
+            try:
+                u, raw = a.action(x[i])
+            finally:
+                for key in ("moving_obstacles", "moving_guard", "target_offset"):
+                    a.navigation.pop(key, None)
+            slow = float(np.hypot(x[i][2], x[i][3])) < HELD[1]
+            shaped = a.last_control.get("reason", "nominal") != "nominal"
+            held[i] = held[i] + 1 if sensed[i] is not None and slow and shaped else 0
             pending[i] = dict(
                 time=now,
                 tick=tick,
@@ -912,16 +1076,17 @@ def execute(
         tick += 1
     for i in range(2):
         samples[i][-1]["done"] = True
-        parts[i]["failure"] = 0.0 if complete and not any(hits) else 40.0
+        parts[i]["failure"] = 0.0 if complete and not any(hits) and contact is None else 40.0
     outcomes = []
     for i in range(2):
         outcomes.append(
             dict(
                 agent=i,
                 role=spec["roles"][i],
-                success=bool(complete and not any(hits)),
+                success=bool(complete and not any(hits) and contact is None),
                 collision=hits[i],
-                timeout=not complete and not any(hits),
+                contact=contact is not None,
+                timeout=not complete and not any(hits) and contact is None,
                 start_time=0.0,
                 finish_time=samples[i][-1]["time"],
                 active_seconds=len(records[i]) * cfg.dt,
@@ -930,6 +1095,7 @@ def execute(
                 components=parts[i],
                 bytes=sent[i],
                 idle_seconds=planners[i].idle,
+                gave_way=[list(g) for g in planners[i].gave_way],
                 wet_seconds=wet_time[i],
                 max_energy_residual=max(
                     (abs(t["energy"]["residual"]) for t in records[i]), default=0.0
@@ -964,7 +1130,8 @@ def execute(
         wall_seconds=time.perf_counter() - began,
         semantics="both robots start at 0 s; exports each .96 s; delivery at the receiver's next "
         "control boundary; the episode ends when every cell is covered and every spill cleaned, "
-        "or at the horizon; no inter-agent contact dynamics",
+        "at a wall hit or a contact (centres under 0.6 m), or at the horizon; each robot's safety "
+        "layer avoids the other once sensed (1.25 m); no contact dynamics",
     )
     record["metrics"] = metrics(record)
     return record
@@ -999,6 +1166,13 @@ def metrics(record):
     """An episode's numbers: time to cover and to clean, overlap, idle time, spill response,
     success and bytes. None where the episode ended before the event."""
     return _finite(_metrics(record))
+
+
+def separation(samples):
+    """The robots' centres' distance at each boundary both have a sample for."""
+    a = {round(s["time"], 6): s["x"][:2] for s in samples[0]}
+    b = {round(s["time"], 6): s["x"][:2] for s in samples[1]}
+    return np.array([math.dist(a[t], b[t]) for t in sorted(set(a) & set(b))], float)
 
 
 def _metrics(record):
@@ -1036,10 +1210,22 @@ def _metrics(record):
         )
     cover = _cover_time(first)
     by = [int(e.sum()) for e in each]
+    gaps = separation(record["samples"])
+    avoiding = [
+        sum(
+            record["config"]["dt"]
+            for t in trajectory
+            if t["navigation"].get("moving_obstacles") and t["navigation"]["reason"] != "nominal"
+        )
+        for trajectory in record["trajectories"]
+    ]
     out = dict(
         arm=record["arm"],
         seed=spec["seed"],
-        success=bool(record["complete"] and not any(a["collision"] for a in record["agents"])),
+        success=bool(
+            record["complete"]
+            and not any(a["collision"] or a.get("contact", False) for a in record["agents"])
+        ),
         end=end,
         time_to_cover=cover,
         time_to_clean=clean_time,
@@ -1065,6 +1251,13 @@ def _metrics(record):
             for a in record["agents"]
         ),
         collisions=sum(bool(a["collision"]) for a in record["agents"]),
+        contacts=int(any(a.get("contact", False) for a in record["agents"])),
+        closest=float(gaps.min()) if len(gaps) else math.nan,
+        within_sensing=float(
+            record["config"]["dt"] * np.sum(gaps <= record["config"]["sensor_radius"])
+        ),
+        avoiding=avoiding,
+        gave_way=sum(len(a.get("gave_way", ())) for a in record["agents"]),
         max_energy_residual=max(a["max_energy_residual"] for a in record["agents"]),
     )
     return out
@@ -1173,9 +1366,15 @@ COLUMNS = (
     ("response", "spill response (s)", lambda m: number(m["response_mean"])),
     ("detection", "spill detection (s)", lambda m: _nanmean(m["detection"])),
     ("wet", "avoider on wet floor (s)", lambda m: m["avoider_wet_seconds"]),
+    ("contacts", "robots touched (share)", lambda m: float(m.get("contacts", 0))),
+    ("closest", "closest approach (m)", lambda m: number(m.get("closest"))),
+    ("avoiding", "avoiding the other robot (s, both)", lambda m: float(sum(m.get("avoiding", ())))),
+    ("gave_way", "times the avoider gave way", lambda m: float(m.get("gave_way", 0))),
     ("bytes_coverage", "coverage bytes", lambda m: float(m["bytes_coverage"])),
     ("bytes_field", "field bytes", lambda m: float(m["bytes_field"])),
 )
+
+PRECISE = ("overlap", "efficiency", "success", "contacts", "closest")  # shown to 3 places
 
 
 def _nanmean(values):
@@ -1209,12 +1408,12 @@ def _t95(n):
 
 
 def stats(values):
-    """Mean, a 95 % t interval's half width, and the count of the finite values."""
+    """Mean, a 95 % t interval's half width, the count of the finite values, and their range."""
     v = np.asarray([x for x in values if x is not None and np.isfinite(x)], float)
     if not len(v):
-        return dict(mean=math.nan, ci=math.nan, n=0)
+        return dict(mean=math.nan, ci=math.nan, n=0, min=math.nan, max=math.nan)
     ci = _t95(len(v) - 1) * float(v.std(ddof=1)) / math.sqrt(len(v)) if len(v) > 1 else math.nan
-    return dict(mean=float(v.mean()), ci=ci, n=int(len(v)))
+    return dict(mean=float(v.mean()), ci=ci, n=int(len(v)), min=float(v.min()), max=float(v.max()))
 
 
 def summarize(root):
@@ -1276,19 +1475,13 @@ def report(out):
     lines.append("| arm | " + " | ".join(label for _, label, _ in COLUMNS) + " |")
     lines.append("|---" * (len(COLUMNS) + 1) + "|")
     for a in out["arms"]:
-        cells = [
-            _fmt(out["table"][a][k], 3 if k in ("overlap", "efficiency", "success") else 1)
-            for k, _, _ in COLUMNS
-        ]
+        cells = [_fmt(out["table"][a][k], 3 if k in PRECISE else 1) for k, _, _ in COLUMNS]
         lines.append(f"| {a} | " + " | ".join(cells) + " |")
     lines += ["", "Paired differences (second arm minus first, same seeds):", ""]
     lines.append("| comparison | " + " | ".join(label for _, label, _ in COLUMNS) + " |")
     lines.append("|---" * (len(COLUMNS) + 1) + "|")
     for name, row in out["paired"].items():
-        cells = [
-            _fmt(row[k], 3 if k in ("overlap", "efficiency", "success") else 1)
-            for k, _, _ in COLUMNS
-        ]
+        cells = [_fmt(row[k], 3 if k in PRECISE else 1) for k, _, _ in COLUMNS]
         lines.append(f"| {name} | " + " | ".join(cells) + " |")
     return "\n".join(lines) + "\n"
 
