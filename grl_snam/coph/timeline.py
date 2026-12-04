@@ -141,6 +141,35 @@ class _Agent:
         return self._index
 
 
+#: The agents' drawn bodies, for contacts: demo 2a's RoboRacer (a 0.58 x 0.30 m car, taken as a
+#: capsule along its heading) and demo 2c's round robot (0.30 m in radius).
+CAR_BODY = ("capsule", 0.58, 0.30)
+ROBOT_BODY = ("disc", 0.30)
+
+
+def body(demo):
+    return ROBOT_BODY if demo == "coverage" else CAR_BODY
+
+
+def _segment_gap(a0, a1, b0, b1):
+    """The closest distance between segments a0-a1 and b0-b1."""
+
+    def point(p, s0, s1):
+        d = s1 - s0
+        t = float(np.clip(np.dot(p - s0, d) / max(float(d @ d), 1e-20), 0.0, 1.0))
+        return float(np.linalg.norm(p - (s0 + t * d)))
+
+    da, db = a1 - a0, b1 - b0
+    cross = lambda u, v: u[0] * v[1] - u[1] * v[0]  # noqa: E731
+    den = cross(da, db)
+    if abs(den) > 1e-12:
+        t = cross(b0 - a0, db) / den
+        u = cross(b0 - a0, da) / den
+        if 0.0 <= t <= 1.0 and 0.0 <= u <= 1.0:
+            return 0.0
+    return min(point(a0, b0, b1), point(a1, b0, b1), point(b0, a0, a1), point(b1, a0, a1))
+
+
 class Timeline:
     """One arm of one episode, built from :mod:`~grl_snam.coph.feed` messages."""
 
@@ -251,6 +280,61 @@ class Timeline:
 
     def start(self, i):
         return self.spec.get("start_seconds", [0.0, 0.0])[i]
+
+    def encounters(self, shape=None):
+        """When the two agents' drawn bodies overlapped: at every boundary once both are active,
+        each agent where its last boundary left it (an agent that has finished stays where it
+        stopped, as it is drawn).
+
+        Returns ``dict(contacts=[(start, end, closest)], closest=d)``: each contact's first and
+        last boundary and the centres' closest distance in it, and the closest distance over the
+        run (None before both are active). Nothing in CoPH stops two agents overlapping, so this
+        is the honest count: demo 2a's agents are points, and demo 2c's robots avoid each other
+        only through their safety layer."""
+        shape = shape or body(self.demo)
+        key = (len(self.agents[0].poses), len(self.agents[1].poses), shape)
+        if getattr(self, "_encounters", (None,))[0] == key:
+            return self._encounters[1]
+        found = self._encounter(shape)
+        self._encounters = (key, found)
+        return found
+
+    def _encounter(self, shape):
+        a, b = (ag.index() for ag in self.agents)
+        if not a["pose_t"] or not b["pose_t"]:
+            return dict(contacts=[], closest=None)
+        begin = max(a["pose_t"][0], b["pose_t"][0])
+        times = sorted({t for t in a["pose_t"] + b["pose_t"] if t >= begin - 1e-9})
+        both = [
+            (
+                t,
+                bisect.bisect_right(a["pose_t"], t + 1e-9) - 1,
+                bisect.bisect_right(b["pose_t"], t + 1e-9) - 1,
+            )
+            for t in times
+        ]
+        contacts, closest, run = [], None, None
+        for t, i, j in both:
+            p, q = np.array(self.agents[0].poses[i][1][:2]), np.array(
+                self.agents[1].poses[j][1][:2]
+            )
+            centres = float(np.linalg.norm(p - q))
+            if shape[0] == "disc":
+                touching = centres < 2 * shape[1]
+            else:
+                half = (shape[1] - shape[2]) / 2
+                ua = np.array([math.cos(a["heading"][i]), math.sin(a["heading"][i])]) * half
+                ub = np.array([math.cos(b["heading"][j]), math.sin(b["heading"][j])]) * half
+                touching = _segment_gap(p - ua, p + ua, q - ub, q + ub) < shape[2]
+            closest = centres if closest is None else min(closest, centres)
+            if touching:
+                run = [t, t, centres] if run is None else [run[0], t, min(run[2], centres)]
+            elif run is not None:
+                contacts.append(tuple(run))
+                run = None
+        if run is not None:
+            contacts.append(tuple(run))
+        return dict(contacts=contacts, closest=closest)
 
     def state(self, i, t, *, track=False):
         """Agent ``i`` at time ``t``: the last boundary at or before ``t`` (before its first, its

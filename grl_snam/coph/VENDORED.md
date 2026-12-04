@@ -149,6 +149,21 @@ Every change carries a `grl_snam.coph:` comment in the code.
    - Spawned workers import numpy and torch after the CLI sets the thread variables, as
      upstream's recipe intends. Forked workers inherited the parent's torch instead.
 
+10. **`navigation.guarded_control`: a demo may add another robot.** Three optional keys in the
+    learner's navigation context, set by `coverage_demo` around each `action()` call and removed
+    after it, so no stage entry, replay or packet ever holds them:
+    - `moving_obstacles`: discs `(x, y, r)` added to the CBF projection's shapes;
+    - `moving_guard`: discs the step guard also checks. Each must clear the swept step and the
+      braking path after it, which runs straight along the velocity for the stopping distance.
+      The geometry's discs must instead clear the stopping distance all round the step's end.
+      That stricter check held two robots braking at the guard's distance whenever each command
+      leaned slightly toward the other: demo 2c, seed 81006, `vtask_off`.
+    - `target_offset`: `(dx, dy)` added to the routed target before the nominal command.
+    None of them is ever routed around or stored in the geometry store. With none set (every other
+    demo, the goldens and the C++ port's parity cases), the function is unchanged:
+    `tests/test_coph_coverage.py::test_no_moving_disc_leaves_the_controller_as_it_was`. The C++ port
+    in libcvc has no such hook; demo 2c is not one of its parity cases.
+
 The entry point is `grl-snam coph crossing|hazard --out DIR [--seeds N] [--steps N] [--workers N]
 [--summary-only]` in `grl_snam/cli.py`. `--seeds N` runs the first N seeds counted from the
 demo's first seed: 76000 for crossing (default 2) and 79000 for hazard (default 1). The command
