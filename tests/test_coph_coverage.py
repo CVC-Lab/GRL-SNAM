@@ -238,14 +238,13 @@ def test_no_moving_disc_leaves_the_controller_as_it_was():
     assert "moving_obstacles" not in meta0 and "moving_obstacles" not in b.last_control
 
 
-def _head_on(steps=160):
-    """Two robots on lane row 0, each driving to the other's start with the runner's sensing and
-    avoidance, no planner: their tracks and the safety layer's reasons."""
+def _meet(initials, goals, steps):
+    """Two robots, each driving to its goal with the runner's sensing and avoidance, no planner:
+    their tracks and the safety layer's reasons."""
     from grl_snam.coph.records import Transition
     from grl_snam.coph.staggered_demo import sense
 
-    spec = dict(_spec(steps), spills=[], initials=[[1.0, 0.0, 0.0, 0.0], [5.0, 0.0, 0.0, 0.0]])
-    goals = [(5.0, 0.0), (1.0, 0.0)]
+    spec = dict(_spec(steps), spills=[], initials=[[*map(float, z), 0.0, 0.0] for z in initials])
     cfg, comm = C.configuration(steps), C.communication()
     spills = C.SpillField([])
     x = [np.array(z, float) for z in spec["initials"]]
@@ -273,13 +272,11 @@ def _head_on(steps=160):
         for i in range(2):
             sensed = C.other_robot(x[i], x[1 - i], cfg.sensor_radius, cfg)
             if sensed is not None:
-                agents[i].navigation.update(
-                    moving_obstacles=[sensed[0]], moving_guard=[sensed[1]], target_offset=sensed[2]
-                )
+                agents[i].navigation.update(C.avoidance(sensed))
             try:
                 u.append(agents[i].action(x[i])[0])
             finally:
-                for key in ("moving_obstacles", "moving_guard", "target_offset"):
+                for key in C.AVOIDANCE_KEYS:
                     agents[i].navigation.pop(key, None)
             if sensed is not None:
                 reasons.append(agents[i].last_control["reason"])
@@ -297,6 +294,11 @@ def _head_on(steps=160):
     return np.array(tracks), reasons, hits
 
 
+def _head_on(steps=160):
+    """Two robots on lane row 0, each driving to the other's start."""
+    return _meet([(1.0, 0.0), (5.0, 0.0)], [(5.0, 0.0), (1.0, 0.0)], steps)
+
+
 def test_two_robots_meeting_head_on_pass_on_the_right():
     tracks, reasons, hits = _head_on()
     gaps = np.linalg.norm(tracks[0] - tracks[1], axis=1)
@@ -309,6 +311,17 @@ def test_two_robots_meeting_head_on_pass_on_the_right():
     # westbound one north.
     meet = int(np.argmin(gaps))
     assert tracks[0][meet][1] < tracks[1][meet][1]
+
+
+def test_robots_held_at_the_guards_distance_slide_apart():
+    # Seed 81006 (vtask_off): the cleaner heading for (2, 0) and the avoider giving way to (2, 2),
+    # standing 0.72 m apart, each command a little toward the other. Both braked for 160 s until
+    # the projection held the true disc too and the guard checked the braking path.
+    tracks, reasons, hits = _meet([(1.566, 0.517), (2.288, 0.573)], [(2.0, 0.0), (2.0, 2.0)], 40)
+    gaps = np.linalg.norm(tracks[0] - tracks[1], axis=1)
+    assert gaps.min() > C.CONTACT and not any(hits)
+    assert np.linalg.norm(tracks[0][-1] - (2.0, 0.0)) < 0.3
+    assert np.linalg.norm(tracks[1][-1] - (2.0, 2.0)) < 0.3
 
 
 def test_the_avoider_gives_way_off_the_cleaners_line():

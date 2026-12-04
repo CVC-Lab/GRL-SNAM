@@ -153,7 +153,11 @@ Every change carries a `grl_snam.coph:` comment in the code.
     learner's navigation context, set by `coverage_demo` around each `action()` call and removed
     after it, so no stage entry, replay or packet ever holds them:
     - `moving_obstacles`: discs `(x, y, r)` added to the CBF projection's shapes;
-    - `moving_guard`: discs added to the step guard's shapes;
+    - `moving_guard`: discs the step guard also checks. Each must clear the swept step and the
+      braking path after it, which runs straight along the velocity for the stopping distance.
+      The geometry's discs must instead clear the stopping distance all round the step's end.
+      That stricter check held two robots braking at the guard's distance whenever each command
+      leaned slightly toward the other: demo 2c, seed 81006, `vtask_off`.
     - `target_offset`: `(dx, dy)` added to the routed target before the nominal command.
     None of them is ever routed around or stored in the geometry store. With none set (every other
     demo, the goldens and the C++ port's parity cases), the function is unchanged:

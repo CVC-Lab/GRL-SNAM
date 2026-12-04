@@ -279,7 +279,7 @@ def guarded_control(atlas,x,index,policy,damping,context,step):
     # store; none unless a demo sets them (VENDORED.md, change 10).
     moving=tuple(tuple(map(float,o)) for o in context.get('moving_obstacles',()))
     guarded=tuple(tuple(map(float,o)) for o in context.get('moving_guard',()))
-    shapes=tuple(atlas.geometry)+moving;guard_shapes=tuple(atlas.geometry)+guarded
+    shapes=tuple(atlas.geometry)+moving
     if moving or guarded:meta.update(moving_obstacles=[list(o) for o in moving],moving_guard=[list(o) for o in guarded])
     if cfg.controller_mode in ('protected','routed') or atlas.overflow:
         if atlas.overflow or meta.get('no_route'):candidate=None;count=0;residual=None
@@ -297,7 +297,7 @@ def guarded_control(atlas,x,index,policy,damping,context,step):
                     valid &= corridor_clear(a,b,nodes=nodes,edges=edges)
                     endpoint=b+vel/(np.linalg.norm(vel)+1e-20)*stopping
                     valid &= corridor_clear(b,endpoint,nodes=nodes,edges=edges)
-                for shape in guard_shapes:
+                for shape in atlas.geometry:
                     if is_slab(shape):
                         valid &= slab_sweep(a,b,shape)>=.12+cfg.safety_margin-1e-9
                         valid &= float(slab_distance(b,shape))>=.12+cfg.safety_margin+stopping-1e-9
@@ -306,6 +306,14 @@ def guarded_control(atlas,x,index,policy,damping,context,step):
                     o=np.array([ox,oy]);t=np.clip(np.dot(o-a,delta)/(delta@delta+1e-20),0,1)
                     valid &= np.linalg.norm(a+t*delta-o)>=r+.12+cfg.safety_margin-1e-9
                     valid &= np.linalg.norm(b-o)>=r+.12+cfg.safety_margin+stopping-1e-9
+                # grl_snam.coph (change 10): another robot's disc must clear the swept step and the
+                # braking path, which runs straight along the velocity, not a stopping radius all round:
+                # at the guard's distance a robot may still slide past it or back away.
+                for ox,oy,r in guarded:
+                    o=np.array([ox,oy]);t=np.clip(np.dot(o-a,delta)/(delta@delta+1e-20),0,1)
+                    valid &= np.linalg.norm(a+t*delta-o)>=r+.12+cfg.safety_margin-1e-9
+                    brake=vel/(np.linalg.norm(vel)+1e-20)*stopping;w=np.clip(np.dot(o-b,brake)/(brake@brake+1e-20),0,1)
+                    valid &= np.linalg.norm(b+w*brake-o)>=r+.12+cfg.safety_margin-1e-9
                 valid &= np.linalg.norm(vel)<=1.+1e-8
             return bool(valid)
         if candidate is not None and guard(candidate):applied=candidate;meta['reason']='projected' if float(torch.linalg.vector_norm(applied-nominal).detach())>1e-9 else 'nominal'

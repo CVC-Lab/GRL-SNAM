@@ -47,10 +47,12 @@ layer, the vendored controller's CBF projection and step guard (``navigation.gua
 ``VENDORED.md``, change 10), never in its routing or its map. While the other robot is ahead, the
 robot also moves its controller's target :data:`PASS` to its right. The projection keeps the robot
 :data:`SEPARATION` from the other's centre shifted :data:`KEEP_RIGHT` to the robot's left, so two
-robots meeting head on both pass on the right instead of stopping face to face; the guard keeps it
-:data:`GUARD` from the other's true centre, plus its stopping distance. Already closer than that, a
-robot may hold the gap or open it, never close it. Bodies that touch anyway (centres under
-:data:`CONTACT`) end the episode as a failure.
+robots meeting head on both pass on the right instead of stopping face to face. A second disc, on
+the other's true centre at :data:`GUARD`, joins the projection and is the step guard's hard limit:
+neither the robot's step nor its braking path after it comes closer. Already closer than either
+distance, a robot may hold the gap or open it, never close it, so at the guard's distance it can
+still slide past the other or back away. Bodies that touch anyway (centres under :data:`CONTACT`)
+end the episode as a failure.
 
 Avoidance alone can stall: two robots whose routes each run through the other's node hold each
 other off for good. So the cleaner has right of way. When either robot has been held up by the other
@@ -727,9 +729,10 @@ def other_robot(q, other, sensor_radius, cfg):
     - The projection's disc shapes the force: the robot is kept :data:`SEPARATION` from the other
       robot's centre shifted :data:`KEEP_RIGHT` to this robot's left (across the line between
       them), so a head-on approach turns right, and two robots meeting pass on their right.
-    - The guard's disc is the hard limit, on the other's true centre: :data:`GUARD`, plus the
-      robot's own stopping distance, which leaves one step of the other robot's motion (at most
-      0.12 m at 1 m/s) before the bodies would touch.
+    - The guard's disc is the hard limit, on the other's true centre at :data:`GUARD`. It joins
+      the projection too (:func:`avoidance`), so the force never closes the gap past it, and the
+      step guard keeps the robot's step and its straight braking path outside it. That leaves one
+      step of the other robot's motion (at most 0.12 m at 1 m/s) before the bodies would touch.
 
     Already closer than either distance, its disc is the present gap: the robot may hold or open
     the gap, not close it."""
@@ -756,6 +759,19 @@ def other_robot(q, other, sensor_radius, cfg):
         disc(q + d, GUARD, gap),
         (float(offset[0]), float(offset[1])),
     )
+
+
+AVOIDANCE_KEYS = ("moving_obstacles", "moving_guard", "target_offset")
+
+
+def avoidance(sensed):
+    """The navigation context keys (:data:`AVOIDANCE_KEYS`) for the other robot as
+    :func:`other_robot` senses it. Both discs join the projection: the shifted one steers the robot
+    to the right, and the true one keeps the force from closing the gap past :data:`GUARD`, which a
+    command nudged by the shifted disc alone could still do at the guard's distance (seed 81006,
+    ``vtask_off``: both robots braked 0.72 m apart for 160 s). The guard has the true disc alone."""
+    projection, guard, offset = sensed
+    return dict(moving_obstacles=[projection, guard], moving_guard=[guard], target_offset=offset)
 
 
 # ── the runner ─────────────────────────────────────────────────────────────────────────────────
@@ -1046,15 +1062,11 @@ def execute(
                         )
             planners[i].decide(a, x[i], now, cfg.dt)
             if sensed[i] is not None:
-                a.navigation.update(
-                    moving_obstacles=[sensed[i][0]],
-                    moving_guard=[sensed[i][1]],
-                    target_offset=sensed[i][2],
-                )
+                a.navigation.update(avoidance(sensed[i]))
             try:
                 u, raw = a.action(x[i])
             finally:
-                for key in ("moving_obstacles", "moving_guard", "target_offset"):
+                for key in AVOIDANCE_KEYS:
                     a.navigation.pop(key, None)
             slow = float(np.hypot(x[i][2], x[i][3])) < HELD[1]
             shaped = a.last_control.get("reason", "nominal") != "nominal"
