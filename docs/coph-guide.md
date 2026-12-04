@@ -253,6 +253,28 @@ done, or at 300 s (2,500 control steps).
   every reading nearest it is below 0.15.
 - Anything more depends on the arm.
 
+**The robots avoid each other.** CoPH's agents do not see each other. As points they would drive
+through each other, and until this change they did, in 28 of the 60 episodes, while the viewer's
+"0 collisions" counted only a robot leaving the lanes. Now:
+- Each robot senses the other within 1.25 m, in every arm, as it senses spills: a sensor, not a
+  message.
+- The sensed robot goes into the robot's own safety layer, the vendored controller's CBF
+  projection and step guard, never into its router or its map
+  ([`VENDORED.md`](../grl_snam/coph/VENDORED.md), change 10).
+  - The guard keeps the centres 0.72 m apart: neither the robot's step nor its braking path after
+    it may come closer. Bodies touch under 0.6 m, so that leaves one step of the other robot's
+    motion. The projection holds that disc too, so at 0.72 m a robot can still slide past the
+    other or back away; without it, one run (seed 81006) held both robots braking for 160 s.
+  - The projection keeps the robot 0.9 m from the other's centre shifted 0.15 m to its left. While
+    the other is ahead, the controller's target also moves up to 0.5 m to the robot's right. Two
+    robots meeting in a lane both move over to their right and pass.
+- Avoidance alone can stall: two robots whose routes each run through the other's node hold each
+  other off for good. So the cleaner has right of way. When either robot has been held up for 1 s
+  (the other in range, the safety layer acting, slower than 0.05 m/s), the avoider gives way. It
+  drives to the neighbouring node farthest from the cleaner's line of travel, and waits there until
+  the cleaner is out of range or 4 s have passed. That time counts as idle.
+- A contact (centres under 0.6 m) ends the episode as a failure, like a robot leaving the lanes.
+
 **Two approaches.** Aditya's answer 1 asked for both mapless navigation and navigation in a
 dynamic environment, which could mean either of two ways to put coverage into CoPH. Both run:
 - **Above CoPH** (the arms `off`, `coverage`, `coverage_field`). A planner picks each robot's next
@@ -302,60 +324,84 @@ alone. Each cell below is the mean over the seeds, with a 95 % t interval.
 
 | arm | done | task (s) | covered (s) | last spill cleaned (s) | spill known after (s) | spill cleaned after (s) | overlap | efficiency | idle, cleaner (s) | idle, avoider (s) | coverage kB | field kB |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| `off` | 10/10 | 136.1 ± 11.9 | 125.8 ± 11.5 | 123.3 ± 20.5 | 35.4 ± 11.0 | 39.5 ± 11.1 | 71% ± 12 | 0.59 ± 0.04 | 0.0 ± 0.0 | 0.1 ± 0.2 | 0 ± 0 | 0 ± 0 |
-| `coverage` | 10/10 | 131.8 ± 28.0 | 90.7 ± 8.8 | 129.9 ± 29.3 | 37.0 ± 13.0 | 41.1 ± 13.0 | 33% ± 14 | 0.77 ± 0.08 | 42.7 ± 25.1 | 46.2 ± 29.0 | 64 ± 13 | 0 ± 0 |
-| `coverage_field` | 10/10 | 112.4 ± 21.4 | 101.2 ± 6.7 | 96.8 ± 26.3 | 16.3 ± 8.2 | 28.1 ± 8.8 | 26% ± 11 | 0.80 ± 0.06 | 14.9 ± 20.7 | 13.8 ± 24.4 | 54 ± 10 | 3699 ± 716 |
-| `vtask_off` | 10/10 | 146.7 ± 13.8 | 146.7 ± 13.8 | 124.2 ± 23.1 | 40.2 ± 12.7 | 42.8 ± 10.5 | 77% ± 11 | 0.57 ± 0.04 | 0.0 ± 0.0 | 0.9 ± 2.1 | 0 ± 0 | 0 ± 0 |
-| `vtask_coverage` | 10/10 | 119.0 ± 15.3 | 101.0 ± 8.1 | 116.0 ± 17.8 | 35.2 ± 7.4 | 39.5 ± 7.7 | 28% ± 12 | 0.79 ± 0.07 | 15.6 ± 15.0 | 22.4 ± 14.5 | 56 ± 7 | 0 ± 0 |
-| `vtask_coverage_field` | 10/10 | 106.9 ± 10.6 | 99.2 ± 8.7 | 97.6 ± 13.8 | 14.2 ± 9.6 | 31.6 ± 7.7 | 25% ± 9 | 0.81 ± 0.05 | 3.9 ± 6.3 | 10.6 ± 8.4 | 50 ± 5 | 3627 ± 490 |
+| `off` | 10/10 | 137.1 ± 11.6 | 134.2 ± 13.5 | 115.8 ± 19.3 | 32.7 ± 11.1 | 36.8 ± 11.1 | 70% ± 11 | 0.59 ± 0.04 | 0.0 ± 0.0 | 0.0 ± 0.0 | 0 ± 0 | 0 ± 0 |
+| `coverage` | 10/10 | 136.7 ± 35.4 | 92.0 ± 8.6 | 133.0 ± 38.1 | 38.0 ± 15.0 | 42.1 ± 15.0 | 34% ± 16 | 0.76 ± 0.08 | 47.9 ± 33.4 | 49.6 ± 37.3 | 66 ± 17 | 0 ± 0 |
+| `coverage_field` | 10/10 | 108.1 ± 15.5 | 99.6 ± 6.2 | 92.8 ± 21.0 | 15.6 ± 7.7 | 26.5 ± 7.7 | 24% ± 10 | 0.81 ± 0.06 | 15.3 ± 18.1 | 10.3 ± 18.2 | 52 ± 7 | 3568 ± 489 |
+| `vtask_off` | 10/10 | 151.2 ± 12.9 | 151.2 ± 12.9 | 110.7 ± 14.4 | 32.5 ± 8.5 | 38.1 ± 8.4 | 78% ± 10 | 0.56 ± 0.03 | 0.0 ± 0.0 | 0.8 ± 1.5 | 0 ± 0 | 0 ± 0 |
+| `vtask_coverage` | 10/10 | 121.5 ± 13.7 | 105.1 ± 8.8 | 115.9 ± 16.5 | 35.5 ± 8.4 | 39.9 ± 8.6 | 26% ± 10 | 0.80 ± 0.06 | 14.6 ± 16.0 | 21.0 ± 16.2 | 57 ± 7 | 0 ± 0 |
+| `vtask_coverage_field` | 10/10 | 109.9 ± 7.3 | 105.0 ± 10.8 | 97.6 ± 11.6 | 12.9 ± 4.4 | 33.3 ± 8.2 | 21% ± 3 | 0.83 ± 0.02 | 0.8 ± 1.7 | 11.0 ± 8.5 | 51 ± 3 | 3703 ± 381 |
 
 | difference, same seed | task (s) | covered (s) | last spill cleaned (s) | spill known after (s) | spill cleaned after (s) | overlap | efficiency | idle, cleaner (s) | idle, avoider (s) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| `coverage` − `off` | -4.3 ± 24.2 | -35.2 ± 15.1 | +6.6 ± 25.8 | +1.6 ± 9.7 | +1.6 ± 9.7 | -38% ± 14 | +0.18 ± 0.08 | +42.7 ± 25.1 | +46.1 ± 28.9 |
-| `coverage_field` − `coverage` | -19.3 ± 22.9 | +10.5 ± 8.1 | -33.1 ± 26.5 | -20.7 ± 12.5 | -13.0 ± 10.8 | -7% ± 11 | +0.04 ± 0.06 | -27.8 ± 17.6 | -32.4 ± 27.0 |
-| `coverage_field` − `off` | -23.6 ± 22.2 | -24.6 ± 13.9 | -26.5 ± 30.8 | -19.1 ± 13.5 | -11.4 ± 14.0 | -45% ± 16 | +0.21 ± 0.08 | +14.9 ± 20.7 | +13.7 ± 24.4 |
-| `vtask_coverage` − `vtask_off` | -27.6 ± 21.1 | -45.6 ± 11.9 | -8.2 ± 26.5 | -5.0 ± 10.1 | -3.3 ± 9.9 | -49% ± 17 | +0.22 ± 0.08 | +15.6 ± 15.0 | +21.5 ± 14.3 |
-| `vtask_coverage_field` − `vtask_coverage` | -12.2 ± 16.9 | -1.8 ± 5.5 | -18.4 ± 18.8 | -21.1 ± 8.9 | -7.9 ± 7.4 | -3% ± 14 | +0.01 ± 0.09 | -11.7 ± 15.1 | -11.8 ± 16.1 |
-| `vtask_coverage_field` − `vtask_off` | -39.8 ± 11.8 | -47.5 ± 14.0 | -26.6 ± 16.1 | -26.0 ± 10.5 | -11.2 ± 9.2 | -52% ± 12 | +0.24 ± 0.06 | +3.9 ± 6.3 | +9.7 ± 7.3 |
-| `vtask_off` − `off` | +10.6 ± 20.2 | +20.8 ± 16.4 | +1.0 ± 23.8 | +4.8 ± 16.1 | +3.3 ± 14.7 | +6% ± 19 | -0.02 ± 0.07 | 0.0 ± 0.0 | +0.8 ± 2.1 |
-| `vtask_coverage` − `coverage` | -12.7 ± 33.3 | +10.3 ± 12.9 | -13.8 ± 35.5 | -1.8 ± 17.4 | -1.7 ± 17.7 | -5% ± 19 | +0.03 ± 0.12 | -27.2 ± 27.6 | -23.8 ± 31.6 |
-| `vtask_coverage_field` − `coverage_field` | -5.6 ± 14.3 | -2.0 ± 13.2 | +0.8 ± 17.9 | -2.1 ± 5.8 | +3.5 ± 8.0 | -1% ± 9 | +0.01 ± 0.06 | -11.0 ± 15.9 | -3.1 ± 20.6 |
+| `coverage` − `off` | -0.3 ± 31.2 | -42.2 ± 14.4 | +17.2 ± 26.9 | +5.3 ± 9.9 | +5.3 ± 9.9 | -36% ± 14 | +0.17 ± 0.08 | +47.9 ± 33.4 | +49.6 ± 37.3 |
+| `coverage_field` − `coverage` | -28.6 ± 25.0 | +7.7 ± 8.9 | -40.2 ± 28.4 | -22.4 ± 12.8 | -15.6 ± 11.2 | -10% ± 10 | +0.05 ± 0.05 | -32.6 ± 20.5 | -39.4 ± 27.7 |
+| `coverage_field` − `off` | -29.0 ± 17.5 | -34.5 ± 15.8 | -23.0 ± 24.3 | -17.1 ± 13.1 | -10.4 ± 11.7 | -46% ± 14 | +0.22 ± 0.07 | +15.3 ± 18.1 | +10.3 ± 18.2 |
+| `vtask_coverage` − `vtask_off` | -29.8 ± 22.3 | -46.2 ± 14.0 | +5.2 ± 22.0 | +3.0 ± 7.2 | +1.8 ± 7.6 | -53% ± 16 | +0.24 ± 0.08 | +14.6 ± 16.0 | +20.1 ± 16.6 |
+| `vtask_coverage_field` − `vtask_coverage` | -11.6 ± 19.0 | -0.1 ± 11.4 | -18.3 ± 21.0 | -22.7 ± 9.5 | -6.7 ± 8.8 | -5% ± 12 | +0.02 ± 0.07 | -13.8 ± 16.1 | -9.9 ± 18.4 |
+| `vtask_coverage_field` − `vtask_off` | -41.4 ± 15.6 | -46.3 ± 17.4 | -13.1 ± 15.8 | -19.7 ± 9.7 | -4.8 ± 7.8 | -57% ± 11 | +0.26 ± 0.04 | +0.8 ± 1.7 | +10.2 ± 8.1 |
+| `vtask_off` − `off` | +14.2 ± 20.1 | +17.1 ± 22.7 | -5.1 ± 18.6 | -0.2 ± 12.7 | +1.3 ± 13.8 | +8% ± 16 | -0.03 ± 0.06 | 0.0 ± 0.0 | +0.8 ± 1.5 |
+| `vtask_coverage` − `coverage` | -15.2 ± 43.3 | +13.1 ± 12.0 | -17.1 ± 46.5 | -2.5 ± 18.4 | -2.2 ± 18.7 | -8% ± 21 | +0.04 ± 0.12 | -33.3 ± 40.9 | -28.7 ± 46.1 |
+| `vtask_coverage_field` − `coverage_field` | +1.8 ± 15.5 | +5.3 ± 15.2 | +4.8 ± 18.7 | -2.8 ± 7.8 | +6.8 ± 9.4 | -3% ± 11 | +0.01 ± 0.07 | -14.5 ± 18.6 | +0.8 ± 22.0 |
+
+The robots' avoidance of each other, per arm:
+- **contacts**: episodes in which the robots touched (centres under 0.6 m), which ends the episode
+  as a failure.
+- **closest approach**: the robots' least centre distance in an episode; the mean over the seeds,
+  and the least over them.
+- **avoiding**: seconds in which a robot's safety layer changed its command while it sensed the
+  other robot, summed over both robots.
+- **gave way**: how often the avoider gave way to the cleaner in an episode.
+
+| arm | contacts | closest approach, mean (m) | closest approach, least (m) | avoiding (s, both) | gave way |
+|---|---:|---:|---:|---:|---:|
+| `off` | 0/10 | 0.99 ± 0.12 | 0.75 | 3.2 ± 3.0 | 0.0 ± 0.0 |
+| `coverage` | 0/10 | 1.02 ± 0.25 | 0.73 | 8.2 ± 7.6 | 0.4 ± 0.6 |
+| `coverage_field` | 0/10 | 1.07 ± 0.20 | 0.85 | 2.0 ± 1.4 | 0.0 ± 0.0 |
+| `vtask_off` | 0/10 | 0.94 ± 0.14 | 0.72 | 12.1 ± 10.4 | 0.2 ± 0.3 |
+| `vtask_coverage` | 0/10 | 0.83 ± 0.05 | 0.75 | 14.2 ± 7.5 | 0.3 ± 0.3 |
+| `vtask_coverage_field` | 0/10 | 0.93 ± 0.09 | 0.80 | 9.1 ± 8.3 | 0.2 ± 0.3 |
 
 What it shows:
-- **Every episode did the task.** All 60 finished within 300 s, with no collision, and every
-  step's energy residual is below 1e-15. In every arm the avoider spent at most 0.4 s on wet floor
-  on average: it senses a spill from 1.25 m away and routes round it, told or not.
+- **Every episode did the task, and the robots never touched.** All 60 finished within 300 s,
+  with no wall hit and no contact. The robots' centres came no closer than 0.72 m (they touch under
+  0.6 m), and the avoider gave way in 9 of the 60 episodes (11 times in all). Every step's energy
+  residual is below 1e-15. The avoider spent no time on wet floor in five arms, and 9 s in one
+  `vtask_coverage` episode: it senses a spill from 1.25 m away and routes round it, told or not.
 - **Shared coverage splits the floor, but slows spill finding** (above CoPH, `coverage` against
-  `off`). The floor is covered 35 ± 15 s sooner, overlap falls from 71 % to 33 %, and efficiency
-  rises from 0.59 to 0.77. The task time barely moves (−4 ± 24 s). Each robot now covers about half
-  the floor, so a spill that appears in the avoider's half after the cleaner has left is not seen
-  by the cleaner until it patrols. The robots idle about 45 s each, and the last spill is cleaned
-  7 s later than with no communication.
+  `off`). The floor is covered 42 ± 14 s sooner, overlap falls from 70 % to 34 %, and efficiency
+  rises from 0.59 to 0.76. The task time does not move (−0.3 ± 31 s). Each robot now covers about
+  half the floor, so a spill that appears in the avoider's half after the cleaner has left is not
+  seen by the cleaner until it patrols. The robots idle about 50 s each, and the last spill is
+  cleaned 17 s later on average than with no communication.
 - **CoPH's spill field fixes that** (`coverage_field` against `coverage`).
-  - The cleaner learns of a spill 21 ± 13 s sooner (16 s after it appears instead of 37), cleans
-    it 13 ± 11 s sooner, and idles 28 s less.
-  - The task takes 112 s, against 136 s with no communication (−24 ± 22 s).
-  - Against shared coverage alone, the task time gain (−19 ± 23 s) is not resolved by 10 seeds; at
-    this spread it would take about 15.
-  - The floor is covered 10 ± 8 s later, as the cleaner leaves its lane for spills sooner.
+  - The cleaner learns of a spill 22 ± 13 s sooner (16 s after it appears instead of 38), cleans
+    it 16 ± 11 s sooner, and idles 33 s less.
+  - The task takes 108 s, against 137 s both with no communication (−29 ± 18 s) and with shared
+    coverage alone (−29 ± 25 s).
+  - The floor is covered 8 ± 9 s later, as the cleaner leaves its lane for spills sooner, which
+    10 seeds do not resolve.
 - **Coverage in V_task shows the same pattern.**
-  - With nothing shared, the step-by-step descent covers the floor 21 ± 16 s more slowly than the
-    planner's lane runs. Its target is always the nearest uncovered block, so the pull on the robot
-    stays weak.
-  - With coverage and the field shared, it is the fastest arm: 107 s, 40 ± 12 s sooner than with
-    nothing shared.
+  - With nothing shared, the step-by-step descent covers the floor 17 ± 23 s more slowly than the
+    planner's lane runs, which 10 seeds do not resolve. Its target is always the nearest uncovered
+    block, so the pull on the robot stays weak.
+  - With coverage and the field shared, the task takes 110 s, 41 ± 16 s sooner than with nothing
+    shared. The field's gain over shared coverage alone (−12 ± 19 s) is not resolved.
 - **At equal sharing, the two approaches are not told apart by 10 seeds.** With coverage and the
-  field, the task time differs by 6 ± 14 s, and the overlap is 25 % (V_task) against 26 % (above
+  field, the task time differs by 2 ± 16 s, and the overlap is 21 % (V_task) against 24 % (above
   CoPH). The planner's claims did not cut overlap below what a shared map alone gives.
-- **Bytes.** The coverage messages come to 50–64 kB an episode for both robots. CoPH's field
-  packets come to about 3.6–3.7 MB, some 60 times more. No byte budget was set.
-- **The gate rejects here.** The validation gate rejected 48–83 updates an arm (2–4 %), where demo
-  2a's episodes kept every update. A spill that appears raises the held-out field loss.
+- **Avoiding each other.** With the other robot in range, the robots' safety layers changed their
+  commands for 2–14 s an episode on average (both robots together), most in the V_task arms. The
+  closest approach in an arm averaged 0.83–1.07 m.
+- **Bytes.** The coverage messages come to 51–66 kB an episode for both robots. CoPH's field
+  packets come to about 3.6–3.7 MB, some 70 times more. No byte budget was set.
+- **The gate rejects here.** The validation gate rejected 41–125 updates an arm (1–5 %), where
+  demo 2a's episodes kept every update. A spill that appears raises the held-out field loss.
 
 Ten paired seeds is five times the reference's crossing protocol (2 seeds). It resolves the main
 effects:
 - shared coverage on time to cover and overlap;
-- the field on spill detection and idle time;
+- the field on spill detection and idle time, and above CoPH on the task time against shared
+  coverage alone;
 - either approach with coverage and the field, against communication off.
 
 The smaller effects above are reported with intervals that include zero.
@@ -387,7 +433,7 @@ The window is demo 2a's, with three floors. Left to right they are `off`, `cover
     demo 2a's, this gate rejects some updates.
 - **Robots** (in place of Agents), one row per arm:
   - the floor covered by either robot and by both, and the spills cleaned of those out so far;
-  - then, as "cleaner / avoider": what each is doing (cover, clean, patrol), the floor it covered
+  - then, as "cleaner / avoider": what each is doing (cover, clean, patrol, give way), the floor it covered
     itself, its idle seconds, its learner's version and accepts / rejects, the bytes it sent (CoPH
     field packets, coverage messages), its work, and the ledger's largest residual.
 - **Learning** is demo 2a's. Its markers are the spills' appearances and each arm's time to cover.
@@ -420,8 +466,11 @@ The page opens on the walkthrough's eight steps:
 - **Stale evidence.** After the cleaner cleans a spill, the avoider's router can price the
   cleaner's older anchors there until they expire (300 s, the hazard demo's TTL). Its planner
   knows the floor is dry from the coverage message's report.
-- **The robots pass through each other**, as in demo 2a: CoPH-Stagewise models no contact between
-  agents.
+- **Avoidance is GRL-SNAM's, not learned.** CoPH-Stagewise models no contact between agents. The
+  robots keep apart through a sensed disc in each one's safety layer and a fixed right of way, not
+  through anything CoPH learns or shares. A robot senses the other's position and velocity
+  exactly, within 1.25 m.
+- **No contact dynamics.** A contact ends the episode; nothing models bodies pushing each other.
 - **What demo 2a does not establish, demo 2c does not either.** That covers any gain from replay
   or from the receiver's field fitting.
 

@@ -115,15 +115,16 @@ REFERENCE = {
 }
 #: Demo 2c is GRL-SNAM's own: what its paired seeds measured (coverage_demo, `grl-snam coph
 #: coverage`), in place of a reference result.
-#: 10 paired seeds x 6 arms, 2026-12-02 (docs/coph-guide.md, "What it measured").
+#: 10 paired seeds x 6 arms, 2026-12-04, with the robots avoiding each other (docs/coph-guide.md,
+#: "What it measured").
 MEASURED = {
-    "coverage": "Measured here (GRL-SNAM's own, 10 paired seeds, all 60 episodes done in 300 s): "
-    "above CoPH the task took 136 s with communication off, 132 s with shared coverage (covered "
-    "35 s sooner, but the spills found later) and 112 s with CoPH's spill field too (spills found "
-    "21 s sooner); with coverage in V_task, 147, 119 and 107 s.",
+    "coverage": "Measured here (GRL-SNAM's own, 10 paired seeds, all 60 episodes done in 300 s, "
+    "no contact): above CoPH the task took 137 s with communication off, 137 s with shared "
+    "coverage (covered 42 s sooner, but the spills found later) and 108 s with CoPH's spill field "
+    "too (spills found 22 s sooner); with coverage in V_task, 151, 122 and 110 s.",
 }
 #: Demo 2c's gate, over its 60 episodes: it rejects some updates, unlike demo 2a's.
-COVERAGE_GATE = "its 60 measured episodes rejected 2-4 % of updates an arm, demo 2a's none"
+COVERAGE_GATE = "its 60 measured episodes rejected 1-5 % of updates an arm, demo 2a's none"
 #: What the reference has not established (roadmap §1, "Not established"), and how each piece runs
 #: here. Adaptive-rate sharing is in the vendored code (cooperative.rate_probability) but neither
 #: demo calls it: staggered_demo exports on each sender's fixed 8-step (0.96 s) cadence.
