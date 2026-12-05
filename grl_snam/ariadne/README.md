@@ -437,7 +437,9 @@ north of each floor names its arm.
     senses only the walls, the doors and the risk. In crossing the two pass through each other
     on the south corridor (at 63.5 s with CoPH, at 104.8 s with communication off). The tour
     shows the first pass close up and says why. The status line says so whenever two driving
-    agents overlap.
+    agents overlap, and a finished run's status line counts the contacts (the cars' outlines
+    overlapping) and the closest approach, apart from wall hits. In hazard both cars end on the
+    same goal, overlapping.
   - The video is on GRL-SNAM's Pages site, on the CoPH poster (`pages/site/coph/`).
   - [`docs/coph-guide.md`](../../docs/coph-guide.md) is the demo's guide for the CoPH researchers:
     what each demo runs, what everything on the screen means, how the playback page and the page
@@ -524,10 +526,16 @@ floor, each pricing the spill field at its own weight.
 - The arms share nothing, a coverage message every 0.96 s, or that and CoPH's field packets. A
   planner above CoPH picks the goals, or (the `vtask_` arms) the goal is the nearest uncovered
   block, re-chosen every step.
+- The robots avoid each other. Each senses the other within 1.25 m and puts it in its own safety
+  layer (the vendored controller's CBF projection and step guard), and two robots meeting pass on
+  their right. The cleaner has right of way: a held-up avoider gives way to a neighbouring node. A
+  contact (centres under 0.6 m) ends the episode as a failure.
 - The floor shows who covered what (orange, blue, purple for both), the spills as the true risk
   field at the play head, and each robot's goal. Coverage messages are low cyan arcs.
 - The Robots table stands in for Agents: per arm, the floor covered and the spills cleaned, then
   cleaner / avoider. The Headline has no reference result; its cyan line gives the paired seeds.
+  The status line counts wall hits (a robot leaving the lanes) and contacts between the robots
+  separately, with their closest approach.
 - [`docs/coph-guide.md`](../../docs/coph-guide.md#demo-2c-two-robots-clean-a-floor-while-spills-appear)
   covers it in full, with the measured numbers. Its walkthrough video is on the CoPH poster's
   demo 2c section (`pages/site/coph/coverage.mp4`), recorded with `--tour --offscreen --width 1920

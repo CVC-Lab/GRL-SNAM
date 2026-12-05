@@ -79,7 +79,8 @@
     <p>Two agents start at opposite ends of a corridor maze whose two doors are shut, and
     neither knows where. When each sends what it senses, the team's detour falls by
     <b>27.1&nbsp;m</b> on both seeds (28.0&nbsp;m predicted in advance), with <b>16/16 goals</b>
-    and no collisions over <b>2 seeds × 4 arms</b>.</p>
+    and no wall hit over <b>2 seeds × 4 arms</b>. The agents are points to each other, so their
+    cars can overlap (below).</p>
     <figure><img src="crossing.jpg" alt="Both crossing arms at the end: on the left the agents' tracks run into both doors, on the right they take the south corridor" width="1280" height="486"></figure>
     <h3>Hazard: share the field, not the decision</h3>
     <p>A risk-tolerant scout (risk weight 0.25) crosses a graded hazard, and a risk-averse
@@ -157,6 +158,9 @@
       <li><b>What is shared</b>, every 0.96&nbsp;s, with no byte budget: nothing; a coverage
       message (where the robot has been, its claim, wet floor since found dry); or that and
       CoPH's own field packets.</li>
+      <li><b>The robots avoid each other.</b> Each senses the other within 1.25&nbsp;m and keeps
+      clear of it in its own safety layer; two robots meeting pass on their right, and the cleaner
+      has right of way. A contact ends the episode as a failure.</li>
     </ul>
   </article>
 
@@ -164,22 +168,22 @@
     <h2>What it measured</h2>
     <p>Task time in seconds over 10 paired seeds (the same spills, starts and sensor noise in
     every arm), mean with a 95&nbsp;% interval. All 60 episodes finished within 300&nbsp;s, with
-    no collisions.</p>
+    no wall hit and no contact: the robots' centres came no closer than 0.72&nbsp;m.</p>
     <table class="numbers">
       <thead><tr><th></th><th>off</th><th>coverage</th><th>+ field</th></tr></thead>
       <tbody>
-        <tr><th>above CoPH</th><td>136&nbsp;±&nbsp;12</td><td>132&nbsp;±&nbsp;28</td><td>112&nbsp;±&nbsp;21</td></tr>
-        <tr><th>in V_task</th><td>147&nbsp;±&nbsp;14</td><td>119&nbsp;±&nbsp;15</td><td>107&nbsp;±&nbsp;11</td></tr>
+        <tr><th>above CoPH</th><td>137&nbsp;±&nbsp;12</td><td>137&nbsp;±&nbsp;35</td><td>108&nbsp;±&nbsp;16</td></tr>
+        <tr><th>in V_task</th><td>151&nbsp;±&nbsp;13</td><td>122&nbsp;±&nbsp;14</td><td>110&nbsp;±&nbsp;7</td></tr>
       </tbody>
     </table>
     <ul>
-      <li><b>Shared coverage</b> splits the floor: covered 35&nbsp;±&nbsp;15&nbsp;s sooner, the
-      share both robots covered down from 71&nbsp;% to 33&nbsp;%. But each robot now covers half
+      <li><b>Shared coverage</b> splits the floor: covered 42&nbsp;±&nbsp;14&nbsp;s sooner, the
+      share both robots covered down from 70&nbsp;% to 34&nbsp;%. But each robot now covers half
       the floor, so the cleaner finds spills in the other half late.</li>
       <li><b>CoPH's spill field</b> fixes that: the cleaner learns of a spill
-      21&nbsp;±&nbsp;13&nbsp;s sooner, and the task takes 112&nbsp;s against 136&nbsp;s with no
-      communication.</li>
-      <li><b>The field costs bytes</b>: about 3.7&nbsp;MB an episode, against 50–64&nbsp;kB of
+      22&nbsp;±&nbsp;13&nbsp;s sooner, and the task takes 108&nbsp;s against 137&nbsp;s, with no
+      communication or with shared coverage alone.</li>
+      <li><b>The field costs bytes</b>: about 3.6&nbsp;MB an episode, against 51–66&nbsp;kB of
       coverage messages.</li>
     </ul>
   </article>
@@ -190,15 +194,16 @@
       <li><b>A held-out result.</b> One floor, three spills a seed, 10 seeds: a mechanism
       demo.</li>
       <li><b>Which approach is better.</b> At equal sharing the planner and the task-potential
-      arms differ by 6&nbsp;±&nbsp;14&nbsp;s, which 10 seeds do not resolve; nor do they resolve
-      the field's gain over shared coverage alone (19&nbsp;±&nbsp;23&nbsp;s).</li>
+      arms differ by 2&nbsp;±&nbsp;16&nbsp;s, which 10 seeds do not resolve; nor do they resolve
+      the field's gain over shared coverage alone in V_task (12&nbsp;±&nbsp;19&nbsp;s).</li>
       <li><b>The reference's backing.</b> The planner, the claims and the robots' spill
       bookkeeping are GRL-SNAM's. As in demo 2a, no gain from replay or the receiver's field
       fitting is established.</li>
-      <li><b>A gate that never rejects.</b> Here it rejects 2–4&nbsp;% of updates, since a spill
+      <li><b>A gate that never rejects.</b> Here it rejects 1–5&nbsp;% of updates, since a spill
       that appears raises the held-out field loss.</li>
-      <li><b>Contact.</b> The robots pass through each other, and cleaning is driving within
-      0.5&nbsp;m of a spill's centre.</li>
+      <li><b>Learned avoidance.</b> CoPH models no contact between agents. The robots keep apart
+      through a sensed disc in each one's safety layer and a fixed right of way, which are
+      GRL-SNAM's. Cleaning is driving within 0.5&nbsp;m of a spill's centre.</li>
     </ul>
   </article>
 </section>

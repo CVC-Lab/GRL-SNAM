@@ -197,6 +197,183 @@ def test_the_cleaner_goes_to_a_spill_and_the_avoider_leaves_wet_floor_to_it():
 # ── episodes ───────────────────────────────────────────────────────────────────────────────────
 
 
+# ── the other robot ────────────────────────────────────────────────────────────────────────────
+
+
+def test_the_other_robot_is_two_discs_once_sensed():
+    cfg = C.configuration(STEPS)
+    own = 0.12 + cfg.safety_margin
+    assert (
+        C.other_robot((0.0, 0.0), (cfg.sensor_radius + 0.01, 0.0), cfg.sensor_radius, cfg) is None
+    )
+    (px, py, pr), (gx, gy, gr), offset = C.other_robot(
+        (0.0, 0.0), (1.2, 0.0), cfg.sensor_radius, cfg
+    )
+    assert (px, py) == pytest.approx((1.2, C.KEEP_RIGHT))  # left of the robot, looking east
+    assert offset == pytest.approx((0.0, -C.PASS))  # standing, the other dead ahead: step right
+    moving = C.other_robot((0.0, 0.0, 0.0, 0.5), (1.2, 0.0), cfg.sensor_radius, cfg)[2]
+    assert moving == pytest.approx((0.0, 0.0))  # heading north, the other abeam: no offset
+    behind = C.other_robot((0.0, 0.0, -0.5, 0.0), (1.2, 0.0), cfg.sensor_radius, cfg)[2]
+    assert behind == pytest.approx((0.0, 0.0))
+    assert pr + own == pytest.approx(C.SEPARATION)
+    assert (gx, gy) == pytest.approx((1.2, 0.0)) and gr + own == pytest.approx(C.GUARD)
+    assert C.GUARD - 0.12 >= C.CONTACT - 1e-12  # one step of the other's motion to spare
+    # Already closer: each disc's distance is the present gap, which the robot may hold.
+    (px, py, pr), (gx, gy, gr), _ = C.other_robot((0.0, 0.0), (0.0, 0.7), cfg.sensor_radius, cfg)
+    assert (px, py) == pytest.approx((-C.KEEP_RIGHT, 0.7))
+    assert pr + own == pytest.approx(min(C.SEPARATION, math.hypot(C.KEEP_RIGHT, 0.7)), abs=1e-5)
+    assert gr + own == pytest.approx(min(C.GUARD, 0.7), abs=1e-5)
+
+
+def test_no_moving_disc_leaves_the_controller_as_it_was():
+    planner, a, x = _robot(0)
+    planner.decide(a, x, 0.0, 0.12)
+    u0, raw0 = a.action(x)
+    meta0 = dict(a.last_control)
+    other, b, _ = _robot(0)
+    other.decide(b, x, 0.0, 0.12)
+    b.navigation["moving_obstacles"], b.navigation["moving_guard"] = [], []
+    u1, raw1 = b.action(x)
+    assert np.array_equal(u0, u1) and np.array_equal(raw0, raw1)
+    assert "moving_obstacles" not in meta0 and "moving_obstacles" not in b.last_control
+
+
+def _meet(initials, goals, steps):
+    """Two robots, each driving to its goal with the runner's sensing and avoidance, no planner:
+    their tracks and the safety layer's reasons."""
+    from grl_snam.coph.records import Transition
+    from grl_snam.coph.staggered_demo import sense
+
+    spec = dict(_spec(steps), spills=[], initials=[[*map(float, z), 0.0, 0.0] for z in initials])
+    cfg, comm = C.configuration(steps), C.communication()
+    spills = C.SpillField([])
+    x = [np.array(z, float) for z in spec["initials"]]
+    worlds, agents = [], []
+    for i in range(2):
+        w = C.FloorWorld(
+            dict(
+                spec,
+                initial=spec["initials"][i],
+                goal=list(goals[i]),
+                risk_weight=spec["risk_weights"][i],
+            ),
+            cfg,
+            spills,
+        )
+        w.seed = i
+        worlds.append(w)
+        a = C.learner(spec, i, cfg, x[i], comm)
+        a.goal = goals[i]
+        a.observe(sense(w, x[i], 0, 0.0))
+        agents.append(a)
+    tracks, reasons, hits = [[x[0][:2].copy()], [x[1][:2].copy()]], [], []
+    for tick in range(1, steps + 1):
+        u = []
+        for i in range(2):
+            sensed = C.other_robot(x[i], x[1 - i], cfg.sensor_radius, cfg)
+            if sensed is not None:
+                agents[i].navigation.update(C.avoidance(sensed))
+            try:
+                u.append(agents[i].action(x[i])[0])
+            finally:
+                for key in C.AVOIDANCE_KEYS:
+                    agents[i].navigation.pop(key, None)
+            if sensed is not None:
+                reasons.append(agents[i].last_control["reason"])
+        for i in range(2):
+            worlds[i].time = tick * cfg.dt
+            after, hit, _, _ = worlds[i].step(x[i], u[i])
+            tr = Transition(
+                tick - 1, tick * cfg.dt, tuple(x[i]), tuple(u[i]), tuple(after), agents[i].version
+            )
+            x[i] = after
+            hits.append(hit)
+            agents[i].observe(sense(worlds[i], x[i], tick, tick * cfg.dt), tr)
+            agents[i].advance(x[i])
+            tracks[i].append(x[i][:2].copy())
+    return np.array(tracks), reasons, hits
+
+
+def _head_on(steps=160):
+    """Two robots on lane row 0, each driving to the other's start."""
+    return _meet([(1.0, 0.0), (5.0, 0.0)], [(5.0, 0.0), (1.0, 0.0)], steps)
+
+
+def test_two_robots_meeting_head_on_pass_on_the_right():
+    tracks, reasons, hits = _head_on()
+    gaps = np.linalg.norm(tracks[0] - tracks[1], axis=1)
+    assert gaps.min() > C.CONTACT  # they never touch
+    assert not any(hits)
+    assert any(r != "nominal" for r in reasons)  # the safety layer shaped the approach
+    # They got past each other: each is beyond the other's start side of the meeting point.
+    assert tracks[0][-1][0] > tracks[1][-1][0] + 1.0
+    # Each kept to its own right while passing: the eastbound one went south (y < 0), the
+    # westbound one north.
+    meet = int(np.argmin(gaps))
+    assert tracks[0][meet][1] < tracks[1][meet][1]
+
+
+def test_robots_held_at_the_guards_distance_slide_apart():
+    # Seed 81006 (vtask_off): the cleaner heading for (2, 0) and the avoider giving way to (2, 2),
+    # standing 0.72 m apart, each command a little toward the other. Both braked for 160 s until
+    # the projection held the true disc too and the guard checked the braking path.
+    tracks, reasons, hits = _meet([(1.566, 0.517), (2.288, 0.573)], [(2.0, 0.0), (2.0, 2.0)], 40)
+    gaps = np.linalg.norm(tracks[0] - tracks[1], axis=1)
+    assert gaps.min() > C.CONTACT and not any(hits)
+    assert np.linalg.norm(tracks[0][-1] - (2.0, 0.0)) < 0.3
+    assert np.linalg.norm(tracks[1][-1] - (2.0, 2.0)) < 0.3
+
+
+def test_the_avoider_gives_way_off_the_cleaners_line():
+    # Pilot seed 81001 (coverage): the cleaner, heading north up column 4, met the avoider coming
+    # down it; both held each other off at 0.73 m until the horizon.
+    planner, a, _ = _robot(1)
+    q = np.array([3.71, 3.12])
+    planner.see((4.33, 2.74, 0.12, 0.29))  # moving north
+    planner.see((4.33, 2.74, 0.0, 0.0))  # now stopped: its last heading is kept
+    planner.give_way(a, q, 154.0)
+    assert planner.mode == "give way"
+    assert tuple(planner.nodes[planner.goal]) == (3.0, 3.0)  # west, off column 4
+    assert tuple(a.goal) == (3.0, 3.0)
+    planner.decide(a, np.array([3.0, 3.0, 0.0, 0.0]), 156.0, 0.12)  # there: it waits
+    assert planner.giving_way["until"] == pytest.approx(156.0 + C.GIVE_WAY_HOLD)
+    planner.see(None)  # the cleaner is out of range: it takes up its own goal again
+    planner.decide(a, np.array([3.0, 3.0, 0.0, 0.0]), 157.0, 0.12)
+    assert planner.giving_way is None and planner.mode != "give way"
+    # Head on in a lane, the avoider steps aside, never back along the lane ahead of the cleaner.
+    planner, a, _ = _robot(1)
+    planner.see((3.0, 0.0, 0.5, 0.0))
+    planner.give_way(a, np.array([4.0, 0.0]), 10.0)
+    assert tuple(planner.nodes[planner.goal]) == (4.0, 1.0)
+
+
+def test_encounters_counts_the_bodies_overlapping():
+    def timeline(demo, path0, path1):
+        spec = dict(initials=[[*path0[0], 0, 0], [*path1[0], 0, 0]], goals=[path0[-1], path1[-1]])
+        tl = Timeline(demo, spec, "arm")
+        for i, path in enumerate((path0, path1)):
+            prev = np.array(path[0], float)
+            for k, q in enumerate(path):
+                v = (np.array(q, float) - prev) / 0.12
+                tl.agents[i].poses.append((0.12 * k, [q[0], q[1], *v], 0, 0, False))
+                prev = np.array(q, float)
+            tl.agents[i]._dirty = True
+        return tl
+
+    east = [(0.1 * k, 0.0) for k in range(41)]
+    west = [(4.0 - 0.1 * k, 0.0) for k in range(41)]
+    beside = [(4.0 - 0.1 * k, 0.65) for k in range(41)]
+    e = timeline("coverage", east, west).encounters()
+    assert len(e["contacts"]) == 1 and e["closest"] == pytest.approx(0.0, abs=1e-9)
+    assert timeline("coverage", east, beside).encounters()["contacts"] == []  # 0.65 m > 0.60 m
+    # Cars are long, not wide: side by side at 0.35 m they clear, nose to nose at 0.5 m they touch.
+    alongside = [(4.0 - 0.1 * k, 0.35) for k in range(41)]
+    assert timeline("crossing", east, alongside).encounters()["contacts"] == []
+    nose = [(4.5, 0.0)] * 41
+    tl = timeline("crossing", east, nose)
+    assert len(tl.encounters()["contacts"]) == 1
+
+
 @pytest.fixture(scope="module")
 def episodes(tmp_path_factory):
     """The three default arms at 60 steps with SPILLS: each live through the feed (its messages
@@ -228,6 +405,7 @@ def test_the_episodes_run_cleanly(episodes):
     for arm, e in episodes["arms"].items():
         m = e["record"]["metrics"]
         assert m["collisions"] == 0 and m["max_energy_residual"] < 1e-12, arm
+        assert m["contacts"] == 0 and m["closest"] > C.CONTACT, arm
         assert 0.05 < m["covered"] < 1.0 and not m["success"]  # 7.2 s: not done
         bytes_ = {k: sum(b[k] for b in m["bytes"]) for k in ("payload", "coverage")}
         assert (bytes_["coverage"] > 0) == (arm != "off"), arm
