@@ -293,8 +293,8 @@ dynamic environment, which could mean either of two ways to put coverage into Co
   believes wet to the cleaner. A robot with nothing left that it knows of patrols the block
   visited longest ago; that time counts as idle.
 
-**The arms** differ only in what the robots send each other every 0.96 s. There is no byte budget
-(Aditya's answer 2).
+**The arms** differ only in what the robots send each other every 0.96 s. The main runs set no byte
+budget (Aditya's answer 2). [Byte budgets](#byte-budgets) below runs four of them.
 
 | Arm (above CoPH) | Arm (in V_task) | What is shared |
 |---|---|---|
@@ -393,7 +393,8 @@ What it shows:
   commands for 2–14 s an episode on average (both robots together), most in the V_task arms. The
   closest approach in an arm averaged 0.83–1.07 m.
 - **Bytes.** The coverage messages come to 51–66 kB an episode for both robots. CoPH's field
-  packets come to about 3.6–3.7 MB, some 70 times more. No byte budget was set.
+  packets come to about 3.6–3.7 MB, some 70 times more. No byte budget was set; see
+  [Byte budgets](#byte-budgets) for what one costs.
 - **The gate rejects here.** The validation gate rejected 41–125 updates an arm (1–5 %), where
   demo 2a's episodes kept every update. A spill that appears raises the held-out field loss.
 
@@ -408,6 +409,102 @@ The smaller effects above are reported with intervals that include zero.
 
 `grl-snam coph coverage --out DIR` reruns them (about 15 minutes an episode on one core); its
 `REPORT.md` holds every column and comparison.
+
+### Byte budgets
+
+Aditya suggested trying variations. `--byte-budget B` gives each robot B bytes for the episode,
+counted as CoPH counts them: everything it sends, field payload, status, acks and coverage messages.
+- A message that would take its sender past the budget is not sent.
+  - A field exchange goes only if the query and the payload fit the sender's budget and the reply
+    fits the receiver's. CoPH's own staggered demo charges the status before it checks the payload,
+    which spends a robot's last bytes on exchanges that never finish.
+  - An ack that does not fit is not counted.
+  - A coverage message that is not sent hands its visits and dried nodes on to the next one.
+- Each robot's field packet goes before its coverage message, so the field spends the budget first.
+
+The budgets are 1 MB, 240 kB (the staggered demo's default), 60 kB and 15 kB a robot. With the field
+a robot sends 1.5–2.8 MB unbudgeted, so every budget binds. Coverage alone sends 21–58 kB a robot,
+so its arms ran at 15 kB only. Each budget ran on the 10 seeds above, 100 episodes in all.
+- **task (s)**: over the episodes that finished.
+- **vs unbudgeted** and **vs off**: the paired difference against the same seed's episode in the
+  main runs, the same arm unbudgeted and the arm with nothing shared.
+- **sent**: per robot.
+- **field stopped** and **coverage stopped**: when a robot's first field exchange or coverage message
+  was not sent, averaged over the robots that reached it (their count in brackets).
+
+| arm | budget | done | task (s) | vs unbudgeted (s) | vs off (s) | covered (s) | spill known after (s) | sent (kB) | field stopped (s) | coverage stopped (s) |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `coverage` | none | 10/10 | 137 ± 35 | | -0 ± 31 | 92 ± 9 | 38 ± 15 | 32.9 ± 8.5 | - | - |
+| `coverage` | 15 kB | 7/10 | 133 ± 51 | +12 ± 33 | -3 ± 45 | 92 ± 8 | 30 ± 17 | 14.9 | - | 62 (20) |
+| `coverage_field` | none | 10/10 | 108 ± 16 | | -29 ± 18 | 100 ± 6 | 16 ± 8 | 1810 ± 248 | - | - |
+| `coverage_field` | 1 MB | 9/10 | 112 ± 28 | +11 ± 24 | -24 ± 33 | 98 ± 13 | 16 ± 11 | 993 ± 10 | 62 (20) | 73 (15) |
+| `coverage_field` | 240 kB | 10/10 | 139 ± 26 | +30 ± 29 | +1 ± 26 | 111 ± 20 | 37 ± 12 | 239.9 | 16 (20) | 29 (20) |
+| `coverage_field` | 60 kB | 10/10 | 127 ± 13 | +19 ± 21 | -10 ± 19 | 120 ± 18 | 31 ± 14 | 59.9 | 5 (20) | 19 (20) |
+| `coverage_field` | 15 kB | 10/10 | 127 ± 13 | +19 ± 21 | -10 ± 19 | 120 ± 18 | 31 ± 14 | 14.9 | 2 (20) | 13 (20) |
+| `vtask_coverage` | none | 10/10 | 121 ± 14 | | -30 ± 22 | 105 ± 9 | 36 ± 8 | 28.4 ± 3.3 | - | - |
+| `vtask_coverage` | 15 kB | 10/10 | 140 ± 26 | +18 ± 18 | -11 ± 35 | 114 ± 12 | 40 ± 10 | 14.9 | - | 64 (20) |
+| `vtask_coverage_field` | none | 10/10 | 110 ± 7 | | -41 ± 16 | 105 ± 11 | 13 ± 4 | 1877 ± 192 | - | - |
+| `vtask_coverage_field` | 1 MB | 10/10 | 118 ± 11 | +8 ± 10 | -33 ± 16 | 115 ± 14 | 16 ± 6 | 997 ± 6 | 62 (20) | 85 (17) |
+| `vtask_coverage_field` | 240 kB | 10/10 | 126 ± 12 | +16 ± 15 | -25 ± 20 | 125 ± 13 | 35 ± 8 | 239.9 | 16 (20) | 38 (20) |
+| `vtask_coverage_field` | 60 kB | 10/10 | 130 ± 13 | +20 ± 12 | -22 ± 14 | 126 ± 10 | 31 ± 11 | 59.9 | 5 (20) | 20 (20) |
+| `vtask_coverage_field` | 15 kB | 10/10 | 128 ± 13 | +18 ± 16 | -23 ± 9 | 127 ± 14 | 28 ± 6 | 14.9 | 2 (20) | 13 (20) |
+
+The field's gain over shared coverage alone, task time on the same seed (at 1 MB to 60 kB the
+coverage arm is unbudgeted, since it never reaches those budgets):
+
+| budget | `coverage_field` − `coverage` (s) | `vtask_coverage_field` − `vtask_coverage` (s) |
+|---|---:|---:|
+| none | -29 ± 25 | -12 ± 19 |
+| 1 MB | -13 ± 38 (9 seeds) | -3 ± 23 |
+| 240 kB | +2 ± 40 | +4 ± 17 |
+| 60 kB | -10 ± 36 | +8 ± 21 |
+| 15 kB | -9 ± 55 (7 seeds) | -12 ± 34 |
+
+What it shows:
+- **No robot went over its budget, and the robots never touched.** None of the 100 episodes had a
+  contact or a wall hit. The robots' centres came no closer than 0.72 m, and every step's energy
+  residual is below 1e-15.
+- **The field spends the budget in seconds, and shared coverage stops with it.** A robot's field
+  exchanges stop at 2 s (15 kB), 5 s (60 kB), 16 s (240 kB) and 62 s (1 MB). Its coverage messages
+  stop soon after, at 13, 19–20, 29–38 and 73–85 s. With coverage alone, 15 kB lasts until 62–64 s,
+  so at 15 kB sending the field as well cuts shared coverage short by about 50 s. The floor is then
+  covered 20–22 s later than unbudgeted (same seed) at 60 kB and below in both approaches, and at
+  240 kB in V_task. At 1 MB, and at 240 kB above CoPH, 10 seeds do not resolve a difference.
+- **Below 1 MB the field's gain is gone.** The spills appear between 8.5 and 59 s.
+  - At 1 MB the field lasts through nearly all of them, and the cleaner still learns of a spill
+    16 s after it appears.
+  - At 240 kB and below it learns of one after 28–37 s, 15–22 s later than unbudgeted on the same
+    seed, and about as late as with shared coverage alone (36–38 s).
+  - The field's gain over coverage alone on the task time, −29 ± 25 s (above CoPH) and −12 ± 19 s
+    (V_task) unbudgeted, is not resolved at any budget.
+- **What a budget costs.** In V_task, with coverage and the field, 240 kB and below costs 16–20 s
+  against the unbudgeted run, resolved at each of the three. The arm is still 22–33 s sooner than
+  with nothing shared at every budget. Above CoPH the cost is 11–30 s, resolved only at 240 kB, and
+  no budget is told apart from nothing shared.
+- **Four episodes ran out of time**: `coverage` at 15 kB on seeds 81001, 81006 and 81007, and
+  `coverage_field` at 1 MB on 81001. Unbudgeted, the same seeds took 97–242 s.
+  - The floor was covered in each, but one spill was still wet at 300 s.
+  - Each of those spills appeared on floor a robot had already swept (the avoider on 81001 and
+    81007, the cleaner on 81006), and neither robot came within sensor range of it again, so no
+    field packet could have told of it either.
+  - Once the avoider's coverage messages stop, the cleaner keeps the avoider's last claim and visits
+    as they were. It never covers or patrols the blocks of that stale claim.
+  - On 81007 the stale claim holds the row beside the spill. Unbudgeted, the cleaner covers that row
+    from 66 s and senses the spill from it at 74.5 s.
+  - On the other three the cleaner cleaned the spill late unbudgeted too, at 167–242 s. Knowing
+    less, and with the claim's blocks left out, its patrol (one block at a time, the oldest visit
+    first) had not reached it by 300 s.
+  - The V_task arms have no claims, and all 50 of their budgeted episodes finished.
+  - A claim that lapsed after a few seconds without a message would leave the unbudgeted runs as
+    they are, since a robot hears one at least every 0.96 s. This change does not add one.
+- **At 15 and 60 kB the planner's episodes barely differ.** Above CoPH, 6 of the 10 seeds run
+  identically at the two budgets, and the other 4 finish within a second of each other. The extra
+  packets and messages arrive while each robot is on its own lane run, and the planner changes its
+  plan only when a spill or a claim cuts in. V_task re-chooses its goal at every step, and 9 of its
+  10 seeds differ.
+
+`grl-snam coph coverage --out DIR --byte-budget B --arms coverage_field,vtask_coverage_field`
+reruns one budget.
 
 ### On the screen
 
@@ -595,6 +692,8 @@ Demo 2c works the same way, with three arms:
 
 ```bash
 grl-snam coph coverage --out runs/coverage                   # 10 paired seeds x 6 arms -> REPORT.md
+grl-snam coph coverage --out runs/b60000 --byte-budget 60000 \
+    --arms coverage_field,vtask_coverage_field                # 60 kB a robot (Byte budgets)
 python -m grl_snam.ariadne coph coverage                     # live: off, coverage, coverage_field
 python -m grl_snam.ariadne coph coverage --from runs/coverage --tour
 python -m grl_snam.ariadne coph coverage --from runs/coverage \
