@@ -840,7 +840,13 @@ def coph_hazard(out, seeds, steps, workers, summary_only) -> None:
     help="comma-separated arms (default every arm: off, coverage, coverage_field and their "
     "vtask_ twins)",
 )
-def coph_coverage(out, seeds, steps, workers, summary_only, arms) -> None:
+@click.option(
+    "--byte-budget",
+    type=int,
+    default=None,
+    help="bytes each robot may send in an episode, counted as CoPH counts them (default: none)",
+)
+def coph_coverage(out, seeds, steps, workers, summary_only, arms, byte_budget) -> None:
     """Demo 2c (GRL-SNAM's): two robots cover a floor while spills appear; 6 arms per seed.
 
     Unlike crossing and hazard, an existing --out is resumed: episodes already there are kept.
@@ -857,6 +863,8 @@ def coph_coverage(out, seeds, steps, workers, summary_only, arms) -> None:
         argv += ["--seeds", *(str(first + k) for k in range(seeds))]
         if arms:
             argv += ["--arms", *(a.strip() for a in arms.split(","))]
+        if byte_budget is not None:
+            argv += ["--byte-budget", str(byte_budget)]
     r = coverage_demo.main(argv)
     for arm in r["arms"]:
         row = r["table"][arm]

@@ -145,6 +145,41 @@ def test_a_coverage_message_carries_what_changed():
     assert m.bytes() == len(json.dumps(m.__dict__, sort_keys=True, separators=(",", ":")))
 
 
+def test_a_coverage_message_not_sent_goes_in_the_next_one():
+    a, la, xa = _robot(0)
+    a.decide(la, xa, 0.0, 0.12)
+    a.sense(_observation(1.0, [(3.0, 0.0)], [1.0]), 1.0)
+    a.sense(_observation(2.0, [(3.0, 0.0)], [0.02]), 2.0)
+    m = a.message(2.0, xa, "1")
+    a.unsend()  # over the byte budget
+    a.visit(xa[:2], np.array([0.5, 0.0]), 2.12)
+    again = a.message(2.12, xa, "1")
+    assert {c for c, _ in m.visits} < {c for c, _ in again.visits} and again.dried == m.dried
+    assert a.message(2.24, xa, "1").visits == () and a.message(2.36, xa, "1").dried == ()
+
+
+def test_a_byte_budget_caps_what_each_robot_sends():
+    """20 kB a robot: its first field packet (about 14 kB) fits and its second does not. Coverage
+    messages (about 230 B each) still go after that, until the budget runs out."""
+    budget = 20_000
+    r = C.execute(_spec(), "coverage_field", C.communication(budget))
+    m = r["metrics"]
+    assert r["communication"]["byte_budget"] == budget and m["byte_budget"] == budget
+    assert all(sum(b.values()) <= budget for b in m["bytes"])
+    assert all(b["payload"] > 0 and b["coverage"] > 0 for b in m["bytes"])
+    assert all(t is not None for t in m["field_stopped"]) and m["coverage_stopped"] == [None, None]
+    assert all(s["field"] > 0 and s["coverage"] == 0 for s in m["budget_skips"])
+    for i in range(2):
+        after = [
+            e
+            for e in r["coverage_events"]
+            if e["sender"] == i and e["time"] > m["field_stopped"][i]
+        ]
+        assert after, i  # coverage messages went on after the field's stopped
+    unbudgeted = C.execute(_spec(12), "coverage_field")["metrics"]
+    assert unbudgeted["byte_budget"] is None and unbudgeted["field_stopped"] == [None, None]
+
+
 def test_the_layer_takes_a_lane_and_leaves_the_others_claim():
     p, learner, x = _robot(0)
     p.decide(learner, x, 0.0, 0.12)
