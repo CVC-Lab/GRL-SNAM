@@ -37,7 +37,19 @@ ago) once their known work is done. :func:`metrics` counts that patrolling as id
 **Sharing** (arms, :data:`ARMS`): nothing; a coverage message every 0.96 s (the cells the sender
 visited since its last message, its claim, and the wet floor it found dry since); or the coverage
 message plus CoPH's own field packets, as the hazard demo's ``field`` arm sends them (the channel
-and the receiver's gate unchanged). No byte budget (Aditya's answer 2).
+and the receiver's gate unchanged). No byte budget by default (Aditya's answer 2).
+
+**Byte budgets** (``--byte-budget``, Aditya's "you can try variations"). A budget caps what each
+robot sends in an episode, everything counted, as CoPH's ``CommunicationConfig.byte_budget`` does
+in ``staggered_demo``. A message that would take its sender past the budget is not sent (a
+``budget_skip`` event), and later, smaller ones still go.
+- A field packet goes only if its status query and payload fit its sender's budget and the
+  receiver's reply fits the receiver's. ``staggered_demo`` charges the query and reply before it
+  checks the payload, which here would spend a robot's last bytes on exchanges it cannot finish.
+- An acknowledgement that does not fit is not counted (the packet is still taken).
+- The visits and dried nodes of a coverage message that was not sent go in the robot's next one.
+- Nothing decides what to send by what is left: whichever message comes first spends the budget,
+  and each robot's field packet comes before its coverage message.
 
 **The robots avoid each other.** CoPH's point masses do not see each other, and the robots are
 drawn :data:`ROBOT_RADIUS` in radius, so without help they drive through each other. Each robot
@@ -256,11 +268,25 @@ def configuration(steps):
     return demos(steps)
 
 
-def communication():
-    """The demos' channel with no byte budget (Aditya's answer 2) and the hazard demo's TTL."""
+#: The byte budget that stands for none: no episode comes near it.
+UNBUDGETED = 10**12
+#: The budgets measured (bytes a robot may send in an episode): CoPH's own default (240 kB) and
+#: steps of 4 about it. With nothing budgeted, the field's packets pass 15, 60 and 240 kB about 2,
+#: 5 and 16 s into an episode, and 1 MB at about 67 s; coverage messages alone come to 21-58 kB.
+BUDGETS = (1_000_000, 240_000, 60_000, 15_000)
+#: What a ``budget_skip`` event says was not sent: a field packet (its status query and reply and
+#: its payload), or a coverage message.
+SKIPPED = ("field", "coverage")
+
+
+def communication(byte_budget=None):
+    """The demos' channel with the hazard demo's TTL: no byte budget (Aditya's answer 2), or
+    ``byte_budget`` bytes a robot may send in an episode."""
     from .cooperative import CommunicationConfig
 
-    return CommunicationConfig(byte_budget=10**12, ttl=TTL)
+    return CommunicationConfig(
+        byte_budget=UNBUDGETED if byte_budget is None else int(byte_budget), ttl=TTL
+    )
 
 
 def learner(spec, agent, cfg, x, comm):
@@ -431,7 +457,9 @@ class Planner:
             self._dry(int(node), float(when), "told")
 
     def message(self, t, q, recipient):
-        """The coverage message to send now: what changed since the last one."""
+        """The coverage message to send now: what changed since the last one. :meth:`unsend`
+        takes it back."""
+        self.unsent = (self.sent_visits, dict(self.sent_dried))
         fresh = np.flatnonzero(self.visits > self.sent_visits)
         self.sent_visits = self.visits.copy()
         dry = sorted(n for n, when in self.dried.items() if self.sent_dried.get(n) != when)
@@ -455,6 +483,11 @@ class Planner:
             tuple((int(c), _ms(self.visits[c])) for c in fresh),
             tuple((int(n), _ms(self.dried[n])) for n in dry),
         )
+
+    def unsend(self):
+        """The last :meth:`message` was not sent (the byte budget): its visits and dried nodes go
+        in the next one."""
+        self.sent_visits, self.sent_dried = self.unsent
 
     def spill_targets(self):
         """The known spills: per 4-connected group of wet nodes, its wettest node the cleaner has
@@ -821,6 +854,15 @@ def execute(
     records, samples, updates, observations = [[], []], [[], []], [[], []], [[], []]
     sent = [dict(payload=0, status=0, ack=0, coverage=0) for _ in range(2)]
     packets, events, coverage_events, queues = [], [], [], [[], []]
+
+    def spent(i):
+        return sum(sent[i].values())
+
+    def skip(now, sender, receiver, message):
+        events.append(
+            dict(kind="budget_skip", time=now, sender=sender, receiver=receiver, message=message)
+        )
+
     parts = [dict(time=0.0, risk=0.0, effort=0.0, failure=0.0) for _ in range(2)]
     wet_time = [0.0, 0.0]
     appeared = set()
@@ -976,14 +1018,25 @@ def execute(
                     exports.append((i, j, planners[i].message(now, x[i], str(j))))
         for i, j, m in exports:
             if isinstance(m, CoverageMessage):
+                if spent(i) + m.bytes() > comm.byte_budget:
+                    planners[i].unsend()
+                    skip(now, i, j, "coverage")
+                    continue
                 sent[i]["coverage"] += m.bytes()
                 queues[j].append((stamp + comm.delay_ticks * dt_us, m))
                 continue
             points = [z[:2] for z in m.anchors]
             query = len(json.dumps(points).encode())
             status = advertise(agents[j], x[j], str(i), points)
+            reply = status.bytes() if status else 32
+            if (
+                spent(i) + query + m.bytes() > comm.byte_budget
+                or spent(j) + reply > comm.byte_budget
+            ):
+                skip(now, i, j, "field")
+                continue
             sent[i]["status"] += query
-            sent[j]["status"] += status.bytes() if status else 32
+            sent[j]["status"] += reply
             sent[i]["payload"] += m.bytes()
             packets.append(asdict(m))
             queues[j].append((stamp + comm.delay_ticks * dt_us, m))
@@ -1037,7 +1090,9 @@ def execute(
                         version_before=a.version,
                     )
                 )
-                sent[i]["ack"] += len(json.dumps(event, sort_keys=True).encode())
+                ack = len(json.dumps(event, sort_keys=True).encode())
+                if spent(i) + ack <= comm.byte_budget:
+                    sent[i]["ack"] += ack
             if tick % cfg.update_every == 0 or delivered:
                 pre = snapshot(a)
                 d = a.update(x[i])
@@ -1231,6 +1286,15 @@ def _metrics(record):
         )
         for trajectory in record["trajectories"]
     ]
+    budget = record["communication"]["byte_budget"]
+    skips = [e for e in record["events"] if e["kind"] == "budget_skip"]
+
+    def stopped(i, kinds):
+        """When robot ``i`` first could not send a message of ``kinds`` (None: it always could)."""
+        return min(
+            (e["time"] for e in skips if e["sender"] == i and e["message"] in kinds), default=None
+        )
+
     out = dict(
         arm=record["arm"],
         seed=spec["seed"],
@@ -1262,6 +1326,13 @@ def _metrics(record):
             a["bytes"]["payload"] + a["bytes"]["status"] + a["bytes"]["ack"]
             for a in record["agents"]
         ),
+        byte_budget=None if budget >= UNBUDGETED else budget,
+        budget_skips=[
+            {k: sum(e["sender"] == i and e["message"] == k for e in skips) for k in SKIPPED}
+            for i in range(2)
+        ],
+        field_stopped=[stopped(i, ("field",)) for i in range(2)],
+        coverage_stopped=[stopped(i, ("coverage",)) for i in range(2)],
         collisions=sum(bool(a["collision"]) for a in record["agents"]),
         contacts=int(any(a.get("contact", False) for a in record["agents"])),
         closest=float(gaps.min()) if len(gaps) else math.nan,
@@ -1279,12 +1350,13 @@ def _metrics(record):
 
 
 def run(job):
-    """One episode (``(seed, arm, root, steps)``), written to ``root/episodes``; its metrics."""
+    """One episode (``(seed, arm, root, steps, byte_budget)``, the budget None for none), written
+    to ``root/episodes``; its metrics."""
     import torch
 
-    seed, arm, root, steps = job
+    seed, arm, root, steps, byte_budget = job
     torch.set_num_threads(1)
-    r = execute(specification(seed, steps), arm)
+    r = execute(specification(seed, steps), arm, communication(byte_budget))
     path = Path(root) / "episodes" / f"{seed}_{arm}.json.gz"
     part = path.with_name(path.name + ".part")  # whole files only: a resumed run trusts these
     _dump_gz(part, r)
@@ -1313,6 +1385,12 @@ def main(argv=None):
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--seeds", type=int, nargs="+", default=list(SEEDS))
     ap.add_argument("--arms", nargs="+", default=list(ARMS), choices=list(ARMS))
+    ap.add_argument(
+        "--byte-budget",
+        type=int,
+        default=None,
+        help="bytes each robot may send in an episode (default: no budget); BUDGETS are measured",
+    )
     ap.add_argument("--render-only", action="store_true")
     args = ap.parse_args(argv)
     if not args.render_only:
@@ -1327,14 +1405,14 @@ def main(argv=None):
                     k: dict(approach=v[0], shares=list(v[1])) for k, v in ARMS.items()
                 },
                 config=asdict(configuration(args.steps)),
-                communication=asdict(communication()),
+                communication=asdict(communication(args.byte_budget)),
                 source_hashes=source_hashes(),
                 animation_seed=args.seeds[0],
             ),
         )
         archive_sources(args.out)
         jobs = [
-            (s, a, str(args.out), args.steps)
+            (s, a, str(args.out), args.steps, args.byte_budget)
             for s in args.seeds
             for a in args.arms
             if not (args.out / "episodes" / f"{s}_{a}.json.gz").exists()
