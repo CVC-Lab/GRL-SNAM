@@ -24,7 +24,8 @@ both readings, so both run:
   robot's next goal from its known covered map, and CoPH navigates to it as it navigates to a
   mission goal. The planner commits to a run along a lane (from the nearer end of the longest run
   of uncovered blocks through the nearest one, to its far end). It shares the run as a claim, which
-  the other robot leaves alone.
+  the other robot leaves alone until no coverage message has come for :data:`CLAIM_LAPSE` (a
+  robot past its byte budget falls silent; its last claim then lapses).
 - ``vtask`` (coverage in CoPH's task potential): no planner and no claims. At every control step
   the robot's goal is the nearest point of its known uncovered floor, with known spills for the
   cleaner, by its own route cost. So CoPH's task potential, 0.5 k |q - target|^2 with the routed
@@ -133,6 +134,7 @@ KEEP_RIGHT = 0.15  # that centre is shifted this far to the robot's left: both p
 PASS = 0.5  # a robot with the other ahead moves its controller's target this far to its right (m)
 HELD = (8, 0.05)  # held up: this many steps in a row slower than this (m/s), the other shaping it
 GIVE_WAY_HOLD = 4.0  # the avoider waits this long at the node it gave way to, at most (s)
+CLAIM_LAPSE = 3.0  # the layer drops the other's claim after this long with no coverage message (s)
 GUARD = CONTACT + 0.12  # the step guard: this far from the other's true centre, plus stopping
 STEPS = 2500  # 300 s
 SEEDS = tuple(range(81000, 81010))
@@ -370,6 +372,8 @@ class Planner:
         self.heard = np.full(n, -np.inf)
         self.sent_visits = np.full(n, -np.inf)
         self.claim_other = ()
+        self.claim_heard = -math.inf  # when the last coverage message came
+        self.lapsed = []  # (time, claim) each time the other's claim lapsed
         self.wet = {}
         self.cleaned = {}
         self.dried = {}
@@ -453,6 +457,7 @@ class Planner:
         for cell, when in m.visits:
             self.heard[int(cell)] = max(self.heard[int(cell)], float(when))
         self.claim_other = tuple(int(n) for n in m.claim)
+        self.claim_heard = float(t)
         for node, when in m.dried:
             self._dry(int(node), float(when), "told")
 
@@ -633,6 +638,11 @@ class Planner:
     def decide(self, learner, x, t, dt):
         """Set the robot's goal for the next step."""
         q = np.asarray(x[:2], float)
+        if self.claim_other and t - self.claim_heard > CLAIM_LAPSE:
+            # The other has gone silent (its byte budget): its claim is no longer kept. What it
+            # last said it visited stays known.
+            self.lapsed.append((t, list(self.claim_other)))
+            self.claim_other = ()
         if self.mode in ("patrol", "idle", "give way"):
             self.idle += dt
         if self.giving_way is not None:
@@ -1163,6 +1173,7 @@ def execute(
                 bytes=sent[i],
                 idle_seconds=planners[i].idle,
                 gave_way=[list(g) for g in planners[i].gave_way],
+                claims_lapsed=[[t, claim] for t, claim in planners[i].lapsed],
                 wet_seconds=wet_time[i],
                 max_energy_residual=max(
                     (abs(t["energy"]["residual"]) for t in records[i]), default=0.0
@@ -1333,6 +1344,9 @@ def _metrics(record):
         ],
         field_stopped=[stopped(i, ("field",)) for i in range(2)],
         coverage_stopped=[stopped(i, ("coverage",)) for i in range(2)],
+        claim_lapsed=[
+            min((t for t, _ in a.get("claims_lapsed", ())), default=None) for a in record["agents"]
+        ],
         collisions=sum(bool(a["collision"]) for a in record["agents"]),
         contacts=int(any(a.get("contact", False) for a in record["agents"])),
         closest=float(gaps.min()) if len(gaps) else math.nan,
