@@ -168,6 +168,7 @@ def test_a_byte_budget_caps_what_each_robot_sends():
     assert all(sum(b.values()) <= budget for b in m["bytes"])
     assert all(b["payload"] > 0 and b["coverage"] > 0 for b in m["bytes"])
     assert all(t is not None for t in m["field_stopped"]) and m["coverage_stopped"] == [None, None]
+    assert m["claim_lapsed"] == [None, None]  # coverage messages still go
     assert all(s["field"] > 0 and s["coverage"] == 0 for s in m["budget_skips"])
     for i in range(2):
         after = [
@@ -178,6 +179,7 @@ def test_a_byte_budget_caps_what_each_robot_sends():
         assert after, i  # coverage messages went on after the field's stopped
     unbudgeted = C.execute(_spec(12), "coverage_field")["metrics"]
     assert unbudgeted["byte_budget"] is None and unbudgeted["field_stopped"] == [None, None]
+    assert unbudgeted["claim_lapsed"] == [None, None]
 
 
 def test_the_layer_takes_a_lane_and_leaves_the_others_claim():
@@ -186,9 +188,26 @@ def test_the_layer_takes_a_lane_and_leaves_the_others_claim():
     assert (p.mode, p.goal, p.run) == ("cover", 1, list(range(1, 8)))
     assert learner.goal == (1.0, 0.0)
     q, learner, x = _robot(0)
-    q.claim_other = tuple(range(1, 8))
+    q.ingest(SimpleNamespace(visits=(), claim=tuple(range(1, 8)), dried=()), 0.0)
     q.decide(learner, x, 0.0, 0.12)
     assert q.goal == 8 and q.run == list(range(8, 16))  # row 1 instead
+
+
+def test_a_silent_robots_claim_lapses():
+    """Past its byte budget a robot sends nothing; the other drops its last claim after
+    CLAIM_LAPSE, and keeps what it last heard visited."""
+    said = SimpleNamespace(visits=((5, 0.0),), claim=tuple(range(1, 8)), dried=())
+    p, learner, x = _robot(0)
+    p.ingest(said, 0.0)
+    p.decide(learner, x, C.CLAIM_LAPSE, 0.12)
+    assert p.goal == 8 and p.lapsed == []  # row 1: row 0 is still claimed
+    q, learner, x = _robot(0)
+    q.ingest(said, 0.0)
+    t = C.CLAIM_LAPSE + 0.12
+    q.decide(learner, x, t, 0.12)
+    assert q.claim_other == () and q.lapsed == [(t, list(range(1, 8)))]
+    assert q.goal == 1 and q.run == list(range(1, 8))  # row 0 is its to cover again
+    assert q.heard[5] == 0.0
 
 
 def test_vtask_goes_to_the_nearest_uncovered_block_every_step():
@@ -445,6 +464,7 @@ def test_the_episodes_run_cleanly(episodes):
         bytes_ = {k: sum(b[k] for b in m["bytes"]) for k in ("payload", "coverage")}
         assert (bytes_["coverage"] > 0) == (arm != "off"), arm
         assert (bytes_["payload"] > 0) == (arm == "coverage_field"), arm
+        assert m["claim_lapsed"] == [None, None], arm  # unbudgeted, messages never stop
 
 
 def test_the_cleaner_cleans_the_spill_on_its_lane(episodes):
