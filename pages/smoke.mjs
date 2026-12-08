@@ -42,6 +42,12 @@
 //     sent), and still run 5 s later; no traceback, no CSP violation.
 //
 // --shots writes each page as DIR/<name>.png. Exit status 0 when every case passes.
+//
+// Nothing waits on Chrome longer than GRL_SNAM_SMOKE_TIMEOUT_MS (600000 ms): a page that does not
+// get where a check needs it, a call DevTools does not answer (a wedged main thread, a dropped
+// socket), a tab Chrome does not open, each fails the checks still to come on that page, saying
+// what it waited for, and the smoke goes on to the next page. A screenshot that does not come is
+// said, not failed: it is not a check.
 
 import {spawn} from 'node:child_process';
 import fs from 'node:fs';
@@ -69,6 +75,15 @@ if (!SITE || !CHROME || !BASE.startsWith('/') || !BASE.endsWith('/') || !sub(LEA
   process.exit(2);
 }
 const TIMEOUT_MS = Number(process.env.GRL_SNAM_SMOKE_TIMEOUT_MS || 600000);
+
+// `promise`, or a rejection saying what it waited for once `ms` have gone by.
+function within(ms, what, promise) {
+  let t;
+  const late = new Promise((_, rej) => {
+    t = setTimeout(() => rej(new Error(`${what}: no answer in ${Math.round(ms / 1000)} s`)), ms);
+  });
+  return Promise.race([promise, late]).finally(() => clearTimeout(t));
+}
 
 // A scrub page on a city may also reach the registry: runs deployed on a data world (Austin) are
 // drawn on the city the deploy fetched, a cvcpkg package, which the page's data store fetches from
@@ -161,57 +176,137 @@ const devtools = await new Promise((resolve, reject) => {
 
 // A tab driven through its own DevTools socket: it opens blank, gets a listener that records the
 // page's CSP violations (injected by DevTools, so the policy does not apply to it), then goes to
-// the URL.
+// the URL. Every call has a time limit (TIMEOUT_MS unless given one). A tab that cannot be opened,
+// or whose socket closes, still comes back: its calls all fail at once, saying why, so its checks
+// fail rather than the smoke stopping.
+let chromeGone = null;  // why Chrome stopped opening tabs: each tab after fails with it
 async function openPage(url) {
-  const r = await fetch(`http://${devtools.host}/json/new?about:blank`, {method: 'PUT'});
-  const target = await r.json();
-  const ws = new WebSocket(target.webSocketDebuggerUrl);
-  await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej; });
-  let id = 0;
+  const where = url.slice(ORIGIN.length);
+  let ws = null, target = null, id = 0;
+  // Why the socket is no use (every call fails with it), and the Runtime.evaluate that went
+  // unanswered (every evaluate fails with it).
+  let gone = chromeGone && `Chrome opens no more tabs (${chromeGone})`;
+  let wedged = null;
   const pending = new Map();
-  ws.onmessage = e => {
-    const m = JSON.parse(e.data);
-    if (m.id && pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id); }
+  const send = (method, params = {}, ms = TIMEOUT_MS) => {
+    if (gone) return Promise.reject(new Error(gone));
+    const n = ++id;
+    return within(ms, `${method} on ${where}`, new Promise((res, rej) => {
+      pending.set(n, {res, rej});
+      ws.send(JSON.stringify({id: n, method, params}));
+    })).finally(() => pending.delete(n));
   };
-  const send = (method, params = {}) => new Promise(res => {
-    pending.set(++id, res);
-    ws.send(JSON.stringify({id, method, params}));
-  });
-  const evaluate = async expr => {
-    const m = await send('Runtime.evaluate', {expression: expr, returnByValue: true,
-                                                awaitPromise: true});
+  // Runtime.evaluate runs on the page's main thread: once one goes unanswered, the next would
+  // wait as long again, so it fails at once instead. Other calls (a screenshot) are still tried.
+  const evaluate = async (expr, ms = TIMEOUT_MS) => {
+    if (wedged) throw new Error(wedged);
+    let m;
+    try {
+      m = await send('Runtime.evaluate', {expression: expr, returnByValue: true,
+                                          awaitPromise: true}, ms);
+    } catch (e) {
+      wedged = e.message;
+      throw e;
+    }
     return m.result && m.result.result ? m.result.result.value : undefined;
   };
-  await send('Page.enable');
-  await send('Page.addScriptToEvaluateOnNewDocument', {
-    source: 'window.__csp = []; document.addEventListener("securitypolicyviolation", ' +
-            'e => window.__csp.push(e.effectiveDirective + " " + (e.blockedURI || "inline")));'});
-  await send('Page.navigate', {url});
+  if (!gone) {
+    try {
+      target = await within(TIMEOUT_MS, `Chrome's /json/new for ${where}`,
+          fetch(`http://${devtools.host}/json/new?about:blank`, {method: 'PUT'}).then(r => r.json()));
+    } catch (e) {
+      gone = chromeGone = e.message;
+    }
+  }
+  if (!gone) {
+    try {
+      ws = new WebSocket(target.webSocketDebuggerUrl);
+      await within(TIMEOUT_MS, `the DevTools socket for ${where}`,
+          new Promise((res, rej) => {
+            ws.onopen = res;
+            ws.onerror = () => rej(new Error(`the DevTools socket for ${where} did not open`));
+          }));
+      ws.onmessage = e => {
+        const m = JSON.parse(e.data);
+        if (m.id && pending.has(m.id)) pending.get(m.id).res(m);
+      };
+      ws.onclose = () => {
+        gone = gone || `the DevTools socket for ${where} closed`;
+        for (const p of pending.values()) p.rej(new Error(gone));
+      };
+      await send('Page.enable');
+      await send('Page.addScriptToEvaluateOnNewDocument', {
+        source: 'window.__csp = []; document.addEventListener("securitypolicyviolation", ' +
+                'e => window.__csp.push(e.effectiveDirective + " " + (e.blockedURI || "inline")));'});
+      await send('Page.navigate', {url});
+    } catch (e) {
+      gone = gone || e.message;
+    }
+  }
   const close = async () => {
-    ws.close();
-    await fetch(`http://${devtools.host}/json/close/${target.id}`).catch(() => {});
+    gone = gone || `${where} is closed`;
+    if (ws) ws.close();
+    if (target) {
+      await within(TIMEOUT_MS, `Chrome's /json/close for ${where}`,
+          fetch(`http://${devtools.host}/json/close/${target.id}`)).catch(() => {});
+    }
   };
+  // The page as a PNG, if Chrome gives one; it says so when one does not come, or comes slowly.
   const screenshot = async file => {
-    const m = await send('Page.captureScreenshot', {format: 'png'});
-    if (m.result && m.result.data) fs.writeFileSync(file, Buffer.from(m.result.data, 'base64'));
+    const t0 = Date.now();
+    try {
+      const m = await send('Page.captureScreenshot', {format: 'png'});
+      if (m.result && m.result.data) fs.writeFileSync(file, Buffer.from(m.result.data, 'base64'));
+      else console.log(`      no ${path.basename(file)}: ${JSON.stringify(m.error || m)}`);
+      if (Date.now() - t0 > 10000) {
+        console.log(`      ${path.basename(file)} took ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+      }
+    } catch (e) {
+      console.log(`      no ${path.basename(file)}: ${e.message}`);
+    }
   };
   return {evaluate, screenshot, close};
 }
 
-// The page's state (arigl-web.js's window.ariadneWeb) until `done` holds or the page fails.
+// The page's state (arigl-web.js's window.ariadneWeb) until `done` holds or the page fails. Each
+// evaluate may take only what is left of TIMEOUT_MS: a page that stops answering is a timeout, with
+// the last state it gave and what went unanswered as its status, not a hang.
 async function watch(page, done) {
   const until = Date.now() + TIMEOUT_MS;
+  let v = null;
   for (;;) {
-    const s = await page.evaluate(
-        'JSON.stringify(window.ariadneWeb ? {state: ariadneWeb.state, log: ariadneWeb.log,' +
-        ' csp: window.__csp || [], warnings: ariadneWeb.warnings || [],' +
-        ' status: document.getElementById("status").textContent} : null)');
-    const v = s ? JSON.parse(s) : null;
+    let s;
+    try {
+      s = await page.evaluate(
+          'JSON.stringify(window.ariadneWeb ? {state: ariadneWeb.state, log: ariadneWeb.log,' +
+          ' csp: window.__csp || [], warnings: ariadneWeb.warnings || [],' +
+          ' status: document.getElementById("status").textContent} : null)',
+          Math.max(until - Date.now(), 1000));
+    } catch (e) {
+      return {log: [], csp: [], warnings: [], ...v, state: 'timeout', status: e.message};
+    }
+    v = s ? JSON.parse(s) : null;
     if (v && (done(v) || v.state === 'failed' || v.state === 'ended')) return v;
     if (Date.now() > until) return v || {state: 'timeout', log: [], csp: [], warnings: []};
     await new Promise(r => setTimeout(r, 500));
   }
 }
+
+// The page's frames a second over 3 s, from its own animation frames (each runs one frame).
+async function framesASecond(page, name) {
+  try {
+    const fps = await page.evaluate(
+        'new Promise(res => { let n = 0; const t0 = performance.now(); const f = t => { ++n; ' +
+        'if (t - t0 < 3000) requestAnimationFrame(f); else res(n / ((t - t0) / 1000)); }; ' +
+        'requestAnimationFrame(f); })');
+    console.log(`      ${name} runs at ${Number(fps).toFixed(1)} frames a second here`);
+  } catch (e) {
+    console.log(`      ${name}: no frames a second: ${e.message}`);
+  }
+}
+
+// A "still running" check's detail: the state, and why when it is not running.
+const stateOf = v => v.state === 'running' ? v.state : `${v.state}: ${v.status || ''}`;
 
 if (SHOTS) fs.mkdirSync(SHOTS, {recursive: true});
 let failed = false;
@@ -219,8 +314,10 @@ try {
   if (LANDING) {
     const landing = await openPage(ORIGIN + BASE);
     await new Promise(r => setTimeout(r, 1500));
-    const csp = JSON.parse(await landing.evaluate('JSON.stringify(window.__csp || [])'));
-    record('the landing page loads under a strict CSP', csp.length === 0, csp.join(', '));
+    const csp = await landing.evaluate('JSON.stringify(window.__csp || [])')
+                       .then(JSON.parse).catch(e => e);
+    record('the landing page loads under a strict CSP', Array.isArray(csp) && csp.length === 0,
+           Array.isArray(csp) ? csp.join(', ') : String(csp.message || csp));
     if (SHOTS) await landing.screenshot(path.join(SHOTS, 'landing.png'));
     await landing.close();
   }
@@ -245,10 +342,11 @@ try {
     record('learn is still running 5 s later, with no CSP violation',
            later.state === 'running' && later.csp.length === 0 &&
              !later.log.some(l => /^Traceback/.test(l)),
-           `state ${later.state}; csp ${later.csp.join(', ')}; warnings ${later.warnings.length}`);
+           `state ${stateOf(later)}; csp ${later.csp.join(', ')}; warnings ${later.warnings.length}`);
     const report = await page.evaluate(
         `(() => { try { return FS.readFile(${JSON.stringify(BASE + LEARN + 'report.json')}, ` +
-        `{encoding: 'utf8'}); } catch (e) { return 'ERROR ' + e; } })()`);
+        `{encoding: 'utf8'}); } catch (e) { return 'ERROR ' + e; } })()`)
+        .catch(e => 'ERROR ' + e.message);
     let summary = null;
     try { summary = JSON.parse(report).summary; } catch (e) {}
     record('learn-report, made in the page, holds claims',
@@ -291,12 +389,7 @@ try {
            shown !== undefined && Number(shown[3]) > 1 && sets !== '',
            shown ? `${shown[1]}: checkpoint ${shown[2]} of ${shown[3]}, step ${shown[4]}; ${sets}`
                  : 'no "scrub: ...: checkpoint k of n" line');
-    // Its frames a second over 3 s, from the page's own animation frames (each runs one frame).
-    const fps = await page.evaluate(
-        'new Promise(res => { let n = 0; const t0 = performance.now(); const f = t => { ++n; ' +
-        'if (t - t0 < 3000) requestAnimationFrame(f); else res(n / ((t - t0) / 1000)); }; ' +
-        'requestAnimationFrame(f); })');
-    console.log(`      ${name} runs at ${Number(fps).toFixed(1)} frames a second here`);
+    await framesASecond(page, name);
     await new Promise(r => setTimeout(r, 2000));
     const later = await watch(page, () => true);
     // The page builds the runs' world again with its own libcvc: it must be the one they drove on
@@ -317,7 +410,7 @@ try {
     record(`${name} is still running 5 s later, with no CSP violation`,
            later.state === 'running' && later.csp.length === 0 &&
              !later.log.some(l => /^Traceback/.test(l)),
-           `state ${later.state}; csp ${later.csp.join(', ')}; warnings ${later.warnings.length}`);
+           `state ${stateOf(later)}; csp ${later.csp.join(', ')}; warnings ${later.warnings.length}`);
     if (later.warnings.length) console.log('      warnings: ' + later.warnings.slice(0, 5).join(' | '));
     // scrub.png, as before; a city's page by its path (scrub-austin/ -> scrub-austin.png).
     const shot = where === SCRUB ? 'scrub.png' : `${where.slice(0, -1).replace(/\//g, '-')}.png`;
@@ -350,17 +443,13 @@ try {
     record(`${name} plays back its run file`,
            which.startsWith(`coph: ${demo}, `) && which.endsWith('(run file)') && size !== '',
            `${which || 'no "coph: <demo>, ..." line'}; ${size || 'no "coph: the view is" line'}`);
-    const fps = await page.evaluate(
-        'new Promise(res => { let n = 0; const t0 = performance.now(); const f = t => { ++n; ' +
-        'if (t - t0 < 3000) requestAnimationFrame(f); else res(n / ((t - t0) / 1000)); }; ' +
-        'requestAnimationFrame(f); })');
-    console.log(`      ${name} runs at ${Number(fps).toFixed(1)} frames a second here`);
+    await framesASecond(page, name);
     await new Promise(r => setTimeout(r, 2000));
     const later = await watch(page, () => true);
     record(`${name} is still running 5 s later, with no CSP violation`,
            later.state === 'running' && later.csp.length === 0 &&
              !later.log.some(l => /^Traceback/.test(l)),
-           `state ${later.state}; csp ${later.csp.join(', ')}; warnings ${later.warnings.length}`);
+           `state ${stateOf(later)}; csp ${later.csp.join(', ')}; warnings ${later.warnings.length}`);
     if (later.warnings.length) console.log('      warnings: ' + later.warnings.slice(0, 5).join(' | '));
     if (SHOTS) await page.screenshot(path.join(SHOTS, `coph-${demo}.png`));
     await page.close();
@@ -389,17 +478,13 @@ try {
     const last = [...v.log].reverse().find(l => status(l)) || '';
     record(`${name} computes the crossing in the page, packets and all`, moved(v),
            last || 'no "grl-snam: coph-native: t = ..." line');
-    const fps = await page.evaluate(
-        'new Promise(res => { let n = 0; const t0 = performance.now(); const f = t => { ++n; ' +
-        'if (t - t0 < 3000) requestAnimationFrame(f); else res(n / ((t - t0) / 1000)); }; ' +
-        'requestAnimationFrame(f); })');
-    console.log(`      ${name} runs at ${Number(fps).toFixed(1)} frames a second here`);
+    await framesASecond(page, name);
     await new Promise(r => setTimeout(r, 2000));
     const later = await watch(page, () => true);
     record(`${name} is still running 5 s later, with no CSP violation`,
            later.state === 'running' && later.csp.length === 0 &&
              !later.log.some(l => /^Traceback/.test(l)),
-           `state ${later.state}; csp ${later.csp.join(', ')}; warnings ${later.warnings.length}`);
+           `state ${stateOf(later)}; csp ${later.csp.join(', ')}; warnings ${later.warnings.length}`);
     if (later.warnings.length) console.log('      warnings: ' + later.warnings.slice(0, 5).join(' | '));
     if (SHOTS) await page.screenshot(path.join(SHOTS, 'coph-native.png'));
     await page.close();

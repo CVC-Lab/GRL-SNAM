@@ -200,6 +200,9 @@ jobs:
             --vehicle-model "$PREFIX/share/cvc-scenes/shared/Humvee.glb"
 
       - name: Load them in headless Chrome
+        # 11 to 33 minutes when it passes. smoke.mjs gives up on a page that stops answering after
+        # GRL_SNAM_SMOKE_TIMEOUT_MS (10 minutes); this is for a hang that gets past that.
+        timeout-minutes: 60
         run: |
           command -v cvcpkg >/dev/null || {
             curl -fsSL https://cvcpkg.org/install.sh | sh
