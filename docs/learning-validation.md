@@ -14,6 +14,12 @@ task curve now rises on every seed, by less than the test pairs can resolve.
 Held-out reach rises by 4 or 12 points, every seed. On Austin that is the centre's gain; on
 held-out city scenes the undamped-centre net beats every constant, its centre included.
 
+**Training on generated worlds** ([training-on-generated-worlds.md](training-on-generated-worlds.md)):
+`grl-snam train --worlds SPLIT.json` trains on libcvc's generated worlds named by id and picks on
+other worlds; `arms-eval --cases worlds` and `learn-report` score and report held out by world and
+by family, with Austin as a data world. That page has the commands; it is plumbing, and the
+measures on it are still to run.
+
 ## 0. The answer
 
 **A null, and on held-out scenes a negative.**

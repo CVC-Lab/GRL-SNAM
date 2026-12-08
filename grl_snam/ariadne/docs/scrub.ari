@@ -123,6 +123,10 @@ windows:
         bind: scrub.made
         visible_when: (!= (state-get "scrub.made") "")
       - text: ""
+        bind: scrub.world_id
+        visible_when: (!= (state-get "scrub.world_id") "")
+        tooltip: "the world's id (its spec) and digest (the world built): libcvc's world identity"
+      - text: ""
         bind: scrub.world_note
         visible_when: (!= (state-get "scrub.world_note") "")
       - text: ""

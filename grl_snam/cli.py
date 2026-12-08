@@ -272,8 +272,87 @@ def _floats3(text, flag):
     return got
 
 
+def _world_inputs(items) -> dict:
+    """``NAME=PATH`` items -> ``{name: path}``."""
+    out = {}
+    for t in items:
+        k, sep, v = t.partition("=")
+        if not sep or not k or not v:
+            raise click.BadParameter(f"NAME=PATH, not {t!r}", param_hint="--world-input")
+        out[k] = v
+    return out
+
+
+def _pair_m(text):
+    try:
+        lo, hi = (float(x) for x in text.split(","))
+    except ValueError:
+        raise click.BadParameter("two distances, LO,HI metres", param_hint="--pair-m") from None
+    if not 0 < lo <= hi:
+        raise click.BadParameter("0 < LO <= HI", param_hint="--pair-m")
+    return lo, hi
+
+
+def _default_world_cache() -> str:
+    base = os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache")
+    return os.path.join(base, "grl-snam", "worlds")
+
+
 @main.command()
-@click.argument("sdf_npz", type=click.Path(exists=True, dir_okay=False))
+@click.argument("sdf_npz", required=False, type=click.Path(exists=True, dir_okay=False))
+@click.option(
+    "--worlds",
+    "worlds_split",
+    default=None,
+    type=click.Path(exists=True, dir_okay=False),
+    help="train on a split's worlds (cvc.world_split/1) in place of SDF_NPZ: libcvc's generated "
+    "worlds named by id (docs/learning-validation.md, Training on generated worlds)",
+)
+@click.option("--role", default="train", show_default=True, help="--worlds: the role trained on")
+@click.option(
+    "--validation-role",
+    default=None,
+    help="--worlds: the role whose worlds score each checkpoint and pick <out>.best_heldout.pt",
+)
+@click.option(
+    "--family",
+    "families",
+    multiple=True,
+    type=click.Path(exists=True, dir_okay=False),
+    help="--worlds: a family file (cvc.world_family/1; default: those beside the split)",
+)
+@click.option(
+    "--registry",
+    multiple=True,
+    type=click.Path(exists=True, dir_okay=False),
+    help="--worlds: specs of worlds listed by id, one a line (default: worlds.jsonl beside it)",
+)
+@click.option(
+    "--world-input",
+    multiple=True,
+    metavar="NAME=PATH",
+    help="--worlds: a spec's input here, e.g. building_library=buildings.glb",
+)
+@click.option(
+    "--world-cache",
+    default=None,
+    help="--worlds: keep each world's SDF here by its id ('none': not on disk) "
+    "[default: $XDG_CACHE_HOME/grl-snam/worlds]",
+)
+@click.option("--world-keep", default=32, show_default=True, help="--worlds: worlds in memory")
+@click.option(
+    "--world-cell-m", default=2.0, show_default=True, help="--worlds: the grid's spacing, m"
+)
+@click.option(
+    "--val-worlds",
+    default=8,
+    show_default=True,
+    help="--worlds: validation worlds scored (drawn with --val-seed; 0 = all)",
+)
+@click.option(
+    "--pair-m", default="300,600", show_default=True, help="--worlds: start to goal, LO,HI metres"
+)
+@click.option("--reach-m", default=15.0, show_default=True, help="--worlds: arrival within, m")
 @click.option("-o", "--out", default="coef_sdf.pt", show_default=True)
 @click.option("--steps", default=1500, show_default=True)
 @click.option("--batch", default=128, show_default=True)
@@ -362,7 +441,19 @@ def _floats3(text, flag):
     "after N ticks (default 1000; 0 = fresh pairs every step)",
 )
 def train(
-    sdf_npz: str,
+    sdf_npz: str | None,
+    worlds_split,
+    role,
+    validation_role,
+    families,
+    registry,
+    world_input,
+    world_cache,
+    world_keep,
+    world_cell_m,
+    val_worlds,
+    pair_m,
+    reach_m,
     out: str,
     steps: int,
     batch: int,
@@ -392,16 +483,36 @@ def train(
     `--metres-per-unit 0 --objective end-distance --bptt-window 0 --no-col-grad` is the trainer
     before the fix (the published coef_sdf.pt: seed 0, 200 steps, --device cpu --threads 1);
     `--metres-per-unit 0 --objective end-distance --pick reach --val-ticks 200` is the trainer of
-    docs/learning-validation.md §8."""
+    docs/learning-validation.md §8.
+
+    `--worlds SPLIT.json --role train --validation-role validation` trains on the split's generated
+    worlds in place of SDF_NPZ: each step draws one by the run's seed, each world's SDF is made
+    once in the sim frame and kept by its id, and held-out pairs come from the validation role's
+    worlds only (needs a pycvc with libcvc's world identity)."""
     from .tools import train as _train
 
+    if (sdf_npz is None) == (worlds_split is None):
+        raise click.UsageError("give SDF_NPZ or --worlds SPLIT.json, one of them")
+    worlds = None
+    if worlds_split is not None:
+        if val_frac > 0:
+            raise click.UsageError(
+                "--worlds holds out by world (--validation-role), not --val-frac"
+            )
+        cache = world_cache if world_cache is not None else _default_world_cache()
+        worlds = _train.WorldsCfg(
+            worlds_split, role=role, validation_role=validation_role, families=tuple(families),
+            registry=tuple(registry), inputs=_world_inputs(world_input),
+            cache=None if cache == "none" else cache, keep=world_keep, cell_m=world_cell_m,
+            pair_m=_pair_m(pair_m), reach_m=reach_m, val_worlds=val_worlds or None,
+        )  # fmt: skip
     _train.train_sdf(
         sdf_npz, out, steps=steps, batch=batch, lr=lr, threads=threads, seed=seed, device=device,
         history=history, checkpoint_every=checkpoint_every, val_frac=val_frac, val_seed=val_seed,
         val_blocks=val_blocks, val_pairs=val_pairs, val_ticks=val_ticks, bptt_window=bptt_window,
         col_grad=col_grad, grad_terms_every=grad_terms_every, metres_per_unit=metres_per_unit,
         objective=objective, col_margin_m=col_margin_m, col_temp_m=col_temp_m, pick=pick,
-        leg_ticks=leg_ticks, reg_centre=_floats3(reg_centre, "--reg-centre"),
+        leg_ticks=leg_ticks, reg_centre=_floats3(reg_centre, "--reg-centre"), worlds=worlds,
     )  # fmt: skip
 
 

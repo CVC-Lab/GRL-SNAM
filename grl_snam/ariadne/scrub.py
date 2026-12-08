@@ -67,14 +67,19 @@ machine in a browser, or a pycvc_gl without the multi-car template, shows the wi
 3-D world). A run log is read when its checkpoint is first shown.
 
 **Is it the world they drove on?** A deploy keeps the world's record (``scenario.world``: a
-generated world's settings and stats, a dataset's version and archive sha256, and the navigator's
-grid's fingerprint, :func:`grl_snam.ariadne._world.grid_fingerprint`) and the grid's blocked cells
-(``world_grid``, a few KB). The view compares the world it built with them field by field
-(:func:`world_check`; a field an older report lacks is not compared). Another world is "not quite
-the one deployed on", and says what differs. A grid that differs in at most :data:`GRID_ALIKE` of
-its cells is the same world, rasterized by another build of libcvc (the page's wasm libcvc 4.0.0
-differs from the native deploy in 0.15% of the generated city's cells); the Scrub window says how
-many, and how near the two runs shown come to them.
+generated world's id and digest (libcvc's world identity: the id names the world's spec, the
+digest is a SHA-256 over the built world's layers), its settings and stats, a dataset's version
+and archive sha256, and the navigator's grid's fingerprint,
+:func:`grl_snam.ariadne._world.grid_fingerprint`) and the grid's blocked cells (``world_grid``, a
+few KB). The Scrub window shows the world's short id and digest. The view checks the world it
+built against the record (:func:`world_check`): by digest when both sides have one (the same
+digest is the same world; the navigator's grid is then only this build's rasterization of it),
+and field by field when they differ, or a record from before the digest has none (a field an
+older report lacks is not compared). Another world is "not quite the one deployed on", and says
+what differs. A grid that differs in at most :data:`GRID_ALIKE` of its cells is the same world,
+rasterized by another build of libcvc (the page's wasm libcvc 4.0.0 differs from the native
+deploy in 0.15% of the generated city's cells); the Scrub window says how many, and how near the
+two runs shown come to them.
 
 The exit code is 0, and 2 when the history names no saved policy or the plant is torch (the
 scrubber deploys on libcvc's sim_world), or when a report or a file it names is not there.
@@ -442,20 +447,43 @@ def _same(a, b) -> bool:
 
 def world_check(recorded, here, changed=None) -> tuple[list[str], list[str], list[str]]:
     """What differs between the world a report's runs drove on (``recorded``: its scenario's
-    ``world``) and the one rebuilt here (``here``: :attr:`_world.world`'s ``info``), field by field:
-    the differences that make it another world, the fields compared, and the differences that
-    leave it the same world (a grid of which at most :data:`GRID_ALIKE` of the cells differ). It compares the kind of world; a generated world's settings and the
-    stats its generator published; a dataset's package version (``canonical``, else its ``uri``)
-    and archive (``sha256``); and the navigator's grid (``grid``: its shape, bounds and cells).
-    A field one side lacks (a report from before it was kept) is not compared, and neither is
-    ``path`` (the state node the city sits at, the document's own). ``changed``, when known, is
-    how many of the grid's cells are blocked on one side only (:func:`_world.grid_changes`)."""
+    ``world``) and the one rebuilt here (``here``: :attr:`_world.world`'s ``info``): the
+    differences that make it another world, the fields compared, and the differences that leave
+    it the same world (a grid of which at most :data:`GRID_ALIKE` of the cells differ).
+
+    A generated world with a digest on both sides is checked by it: the same digest is the same
+    world, layer by layer, and its navigator's grid differing is this build's rasterization
+    (an ``alike`` note, never another world). A digest that differs says so, with its id when
+    that differs too, and the fields below then say what differs. Field by field, it compares the
+    kind of world; a generated world's settings and the stats its generator published; a
+    dataset's package version (``canonical``, else its ``uri``) and archive (``sha256``); and the
+    navigator's grid (``grid``: its shape, bounds and cells). A field one side lacks (a report
+    from before it was kept) is not compared, and neither is ``path`` (the state node the city
+    sits at, the document's own). ``changed``, when known, is how many of the grid's cells are
+    blocked on one side only (:func:`_world.grid_changes`)."""
     a, b = _record(recorded), _record(here)
     diffs, compared, alike = [], [], []
     if a.get("source") != b.get("source"):
         return [f"it drove on the {a.get('source') or '?'} world, this is the "
                 f"{b.get('source') or '?'} one"], ["source"], []  # fmt: skip
     compared.append("source")
+    if _known(a.get("digest")) and _known(b.get("digest")):
+        compared.append("digest")
+        if a["digest"] == b["digest"]:
+            ha, hb = ((r.get("grid") or {}).get("sha256") for r in (a, b))
+            if _known(ha) and _known(hb) and ha != hb:
+                gb = b.get("grid") or {}
+                cells = int(np.prod(gb.get("shape") or [0]))
+                many = f" in {changed:,} of {cells:,} cells" if changed is not None else ""
+                alike.append(f"its navigator's grid differs{many} (the same world, rasterized "
+                             "by another build)")  # fmt: skip
+            return diffs, compared, alike
+        ida, idb = a.get("id"), b.get("id")
+        if _known(ida) and _known(idb) and ida != idb:
+            diffs.append(f"another world: {short_id(idb)} here, {short_id(ida)} deployed")
+        else:
+            diffs.append(f"the world's digest is {short_id(b['digest'])} here, "
+                         f"{short_id(a['digest'])} deployed (another libcvc's generator?)")  # fmt: skip
 
     def fields(name, what, x, y):
         both = [k for k in sorted(set(x or {}) & set(y or {})) if _known(x[k]) and _known(y[k])]
@@ -497,6 +525,27 @@ def world_check(recorded, here, changed=None) -> tuple[list[str], list[str], lis
                 diffs.append(f"the navigator's grid differs ({float(gb.get('blocked', 0)):.2%} of "
                              f"its cells blocked here, {float(ga.get('blocked', 0)):.2%} deployed)")  # fmt: skip
     return diffs, compared, alike
+
+
+def short_id(text) -> str:
+    """An id's or a digest's display form: its first 12 characters."""
+    return str(text or "")[:12]
+
+
+def world_id_text(recorded, here) -> str:
+    """The Scrub window's line for the world shown: its short id and digest (``here``), and
+    whether the digest is the deployed one (``recorded``); "" for a world without an id (a
+    dataset, flat ground, a libcvc before the world identity)."""
+    a, b = _record(recorded), _record(here)
+    if not _known(b.get("id")):
+        return ""
+    text = f"world {short_id(b['id'])}"
+    if _known(b.get("digest")):
+        text += f", digest {short_id(b['digest'])}"
+        if _known(a.get("digest")):
+            text += (": the one deployed on" if a["digest"] == b["digest"]
+                     else f": deployed on {short_id(a['digest'])}")  # fmt: skip
+    return text
 
 
 def nearest(points, cells, at_most: int = 20000) -> float:
@@ -1093,6 +1142,7 @@ def view_main(args) -> int:
     if note:
         print(f"scrub: {note}", file=sys.stderr)
     host.set("scrub.world_note", note)
+    host.set("scrub.world_id", "")
     if not drawn:  # the city the document names stays unloaded (the network is shut): no world
         return _run_view(host, args, runs, None, first=first)
     run = dict(sc.get("run") or {})
@@ -1114,6 +1164,7 @@ def view_main(args) -> int:
         changes = _world.grid_changes(packed, world.occ, world.bounds) if packed else None
         diffs, compared, alike = world_check(sc.get("world"), world.info,
                                              None if changes is None else len(changes))  # fmt: skip
+        host.set("scrub.world_id", world_id_text(sc.get("world"), world.info))
         view.world_changes = changes
         if diffs:
             why = ("this world is not quite the one deployed on:\n" + "\n".join(diffs)

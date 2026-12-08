@@ -575,10 +575,13 @@ def scene_geometry(host):
 
 
 def generated_info(host) -> dict:
-    """A generated world's record: its settings (:func:`world_keys`) and the stats its node
-    published (:data:`STATS`)."""
+    """A generated world's record: its id and digest (``world.id``, ``world.digest``: libcvc's
+    world identity, empty on a libcvc before it), its settings (:func:`world_keys`) and the stats
+    its node published (:data:`STATS`)."""
     stats = {k: host.get(f"world.stats.{k}") or "" for k in STATS}
-    return {"source": "generated", "settings": world_keys(host), "stats": stats}
+    return {"source": "generated", "id": host.get("world.id") or "",
+            "digest": host.get("world.digest") or "", "settings": world_keys(host),
+            "stats": stats}  # fmt: skip
 
 
 def ready(host) -> bool:

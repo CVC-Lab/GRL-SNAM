@@ -725,11 +725,16 @@ directory's, and blobs that are not there are listed and skipped.
   of the same name at the same training step, so the learning check's retrains compare side by
   side.
   The world is rebuilt from the report: a generated world from its generator settings, a
-  dataset from its package. Then the view compares it with what the deploy kept, field by field
-  (`world_check`): a generated world's settings and stats, a dataset's version and archive
+  dataset from its package. A generated world's record also keeps its id and digest (libcvc's
+  world identity: the id names the world's spec, the digest the world built, layer by layer), and
+  the Scrub window shows both, short (`world 5af27285e3dc, digest 8beb5e297bda: the one deployed
+  on`). With a digest on both sides the check is the digest: the same digest is the same world,
+  and a navigator's grid that differs is only this build's rasterization of it. A digest that
+  differs, or a report from before it was kept, is compared with what the deploy kept field by
+  field (`world_check`): a generated world's settings and stats, a dataset's version and archive
   sha256, and the navigator's grid (a fingerprint, and its blocked cells, `world_grid`, about 8 KB
   a report). A field an older report lacks is not compared. Another world is "not quite the one
-  deployed on", with what differs. A grid differing in at most 1% of its cells is the same world
+  deployed on", with what differs (its id first, when the spec differs). A grid differing in at most 1% of its cells is the same world
   rasterized by another build of libcvc: the page's wasm libcvc 4.0.7, like 4.0.0's, differs
   from the native deploy in 365 of the generated city's 251,001 cells (0.15%), and the Scrub
   window says so, and how near the two runs shown come to those cells (world-units/retrain/seed0
