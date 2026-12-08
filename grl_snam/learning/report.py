@@ -28,6 +28,10 @@ The claims, by family:
   on each primary metric of a task case, the trained arm beats each other arm on paired seeds,
   i.e. the 95% CI of ``trained - other`` lies on the better side of 0 (pooled over the tables as
   the loss case is, when there are several).
+  A case scored on worlds named by id (``grl-snam arms-eval --cases worlds``, units
+  ``<short world id>:<k>``) has its intervals resample worlds, then pairs within them (and the
+  runs, with several tables), and each claim's evidence breaks the difference down per world and
+  per family (each family's interval nested the same way): :func:`world_breakdown`.
 - **planted**, for a planted-latent exercise that logs ``...planted.<region>.rel_err``: at each
   run's pick the recovered latent's relative error is within ``--planted-bound``, and at the first
   evaluation (the untrained net) it is not.
@@ -42,15 +46,16 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import random
 import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .arms import arm_values, case_result, runs_paired_diff, runs_summary
+from .arms import arm_values, case_result, case_worlds, runs_paired_diff, runs_summary, unit_world
 from .curves import DEFAULT, MarkParams, marks
 from .history import History, TermPair, classify, load
-from .stats import N_BOOT, as_rng, negate, paired_diff, summarize
+from .stats import N_BOOT, as_rng, mean, negate, nested_bootstrap_ci, paired_diff, summarize
 
 REPORT_SCHEMA = "grl_snam.learn_report/v1"
 #: A single run's loss claim needs this many evaluations (the noise floor needs 3 second
@@ -241,6 +246,8 @@ def trained_minus(
     a = arm_values(table, res["case"], metric, trained)
     b = arm_values(table, res["case"], metric, other)
     if a is not None and b is not None:
+        if res.get("worlds"):
+            return paired_diff(b, a, n_boot, rng, group=unit_world), "per-pair values, by world"
         return paired_diff(b, a, n_boot, rng), "per-seed values"
     names = [x["name"] for x in table.get("arms", [])]
     ref = table.get("reference") or (names[0] if names else None)
@@ -326,19 +333,23 @@ def arms_claims(
                 word = "higher" if d == "up" else "lower"
                 ev = {"case": case, "metric": metric, "direction": d, **sides}
                 ev.update(diff=diff, **{"from": how})
+                if res.get("worlds"):
+                    ev["worlds"] = world_breakdown(tables, case, metric, trained, other, n_boot)
                 passed = lo > 0.0 if d == "up" else hi < 0.0
+                paired = "paired pairs, by world" if res.get("worlds") else "paired seeds"
                 if family == "loss":
                     unit = res.get("unit", "unit")
                     ev["unit"] = unit
+                    by = ", by world" if res.get("worlds") else ""
                     statement = (
                         f"held-out {metric} ({case}) is {word} for {trained} than for {other} "
-                        f"(paired by held-out {unit}, 95% CI)"
+                        f"(paired by held-out {unit}{by}, 95% CI)"
                     )
                     cid = f"loss:{case}:{metric}:{trained}-vs-{other}"
                 else:
                     statement = (
                         f"{case} {metric} is {word} for {trained} than for {other} "
-                        "(paired seeds, 95% CI)"
+                        f"({paired}, 95% CI)"
                     )
                     cid = f"task:{case}:{metric}:{trained}-vs-{other}"
                 claims.append(Claim(cid, family, statement, passed, ev))
@@ -354,6 +365,8 @@ def _pooled(tables, case, metric, trained, other, n_boot, rng):
     """``(diff, how, sides)`` over several tables: the two-level bootstrap of the per-unit
     differences, each arm's own pooled level, and the runs that took part."""
     a_runs, b_runs, labels = [], [], []
+    nested = any(case_worlds(t, case) for t in tables)
+    group = unit_world if nested else None
     for k, t in enumerate(tables):
         if case_result(t, case) is None:
             continue
@@ -364,20 +377,60 @@ def _pooled(tables, case, metric, trained, other, n_boot, rng):
         a_runs.append(a)
         b_runs.append(b)
         labels.append(_label(t, k))
-    diff = runs_paired_diff(b_runs, a_runs, n_boot, rng)
+    diff = runs_paired_diff(b_runs, a_runs, n_boot, rng, group=group)
     if diff is None:
         return None, "no unit pairs in any table", {}
     diff["labels"] = labels
     sides = {
-        trained: _pooled_level(a_runs, n_boot, rng),
-        other: _pooled_level(b_runs, n_boot, rng),
+        trained: _pooled_level(a_runs, n_boot, rng, group),
+        other: _pooled_level(b_runs, n_boot, rng, group),
     }
-    return diff, f"per-unit values of {len(labels)} runs (runs x units bootstrap)", sides
+    how = "runs x worlds x pairs" if nested else "runs x units"
+    return diff, f"per-unit values of {len(labels)} runs ({how} bootstrap)", sides
 
 
-def _pooled_level(per_run, n_boot, rng) -> dict | None:
-    got = runs_summary(per_run, n_boot, rng)
+def _pooled_level(per_run, n_boot, rng, group=None) -> dict | None:
+    got = runs_summary(per_run, n_boot, rng, group=group)
     return None if got is None else {k: got[k] for k in ("mean", "ci95", "n", "runs")}
+
+
+def world_breakdown(tables, case, metric, trained, other, n_boot=N_BOOT) -> dict:
+    """``trained - other`` on a world case, per world and per family, over every table's pairs:
+    ``{"per_world": {short id: {mean, n, family, kind}}, "per_family": {family id: {mean, ci95,
+    n, worlds}}}``. A family's interval resamples its worlds, then their pairs (its own
+    generator, so the claims' intervals do not depend on it); a world outside any family (a data
+    world) is its own row in ``per_world`` and in no family."""
+    diffs: dict[str, list[float]] = {}
+    info: dict[str, dict] = {}
+    for t in _tables(tables):
+        info.update(case_worlds(t, case))
+        a = arm_values(t, case, metric, trained)
+        b = arm_values(t, case, metric, other)
+        if a is None or b is None:
+            continue
+        for u, y in a.items():
+            x = b.get(u)
+            if x is None or y is None or not math.isfinite(x) or not math.isfinite(y):
+                continue
+            diffs.setdefault(unit_world(u), []).append(float(y) - float(x))
+    per_world = {}
+    fams: dict[str, list[tuple[str, float]]] = {}
+    for w, d in sorted(diffs.items(), key=lambda kv: (bool(info.get(kv[0], {}).get("family")),
+                                                      str(info.get(kv[0], {}).get("family")))):  # fmt: skip
+        rec = info.get(w, {})
+        fam = str(rec.get("family") or "")
+        per_world[w] = {"mean": mean(d), "n": len(d), "family": fam,
+                        "kind": rec.get("kind", "generated")}  # fmt: skip
+        if fam:
+            fams.setdefault(fam, []).extend((w, x) for x in d)
+    per_family = {}
+    for fam, rows in fams.items():
+        xs = [x for _, x in rows]
+        lo, hi = nested_bootstrap_ci(xs, [w for w, _ in rows], n_boot,
+                                     random.Random(f"{case}/{metric}/{other}/{fam}"))  # fmt: skip
+        per_family[fam] = {"mean": mean(xs), "ci95": [lo, hi], "n": len(xs),
+                           "worlds": len({w for w, _ in rows})}  # fmt: skip
+    return {"per_world": per_world, "per_family": per_family}
 
 
 def _summary(e: Mapping | None) -> dict | None:
@@ -536,7 +589,7 @@ def report(
     }
 
 
-def format_claims(rep: Mapping) -> str:
+def format_claims(rep: Mapping, by_world: bool = False) -> str:
     lines = []
     for c in rep["claims"]:
         ev = c["evidence"]
@@ -552,6 +605,7 @@ def format_claims(rep: Mapping) -> str:
         elif isinstance(g, Mapping):
             detail = f"  {g['mean']:+.4g} (1 run; margin {ev.get('margin', math.nan):.4g})"
         lines.append(f"{c['status'].upper():4}  {c['id']}: {c['statement']}{detail}")
+        lines += _world_lines(ev.get("worlds"), by_world)
     s = rep["summary"]
     lines.append(f"\n{s['pass']} pass, {s['fail']} fail")
     for u in rep.get("untested", []):
@@ -561,6 +615,24 @@ def format_claims(rep: Mapping) -> str:
             what = f"{u['case']}/{u['metric']}" + (f" vs {u['against']}" if "against" in u else "")
         lines.append(f"untested: {what}: {u['reason']}")
     return "\n".join(lines)
+
+
+def _world_lines(b: Mapping | None, by_world: bool = False) -> list[str]:
+    """A world claim's breakdown as text: each family's difference and interval, and each world
+    in no family (a data world); with ``by_world``, every world's difference."""
+    if not b:
+        return []
+    out = []
+    for fam, e in b.get("per_family", {}).items():
+        lo, hi = e["ci95"]
+        out.append(f"      family {fam[:12]}: {e['mean']:+.4g} [{lo:+.4g}, {hi:+.4g}] "
+                   f"n={e['n']} in {e['worlds']} worlds")  # fmt: skip
+    for w, e in b.get("per_world", {}).items():
+        if e.get("family") and not by_world:
+            continue
+        fam = f", family {e['family'][:12]}" if e.get("family") else f", {e.get('kind')} world"
+        out.append(f"      world {w}: {e['mean']:+.4g} n={e['n']}{fam}")
+    return out
 
 
 def _kv(items: Sequence[str], what: str) -> dict[str, str]:
@@ -611,6 +683,12 @@ def main(argv=None) -> int:
     ap.add_argument("--boot", type=int, default=N_BOOT, help="bootstrap resamples (5000)")
     ap.add_argument("--seed", type=int, default=1, help="the bootstrap's seed (1)")
     ap.add_argument("--strict", action="store_true", help="exit 1 when any claim fails")
+    ap.add_argument(
+        "--by-world",
+        action="store_true",
+        help="a claim on worlds lists every world's difference (the JSON always has them; the "
+        "text has each family's, and each world in no family's)",
+    )
     args = ap.parse_args(argv)
 
     runs = load(args.hist)
@@ -637,7 +715,7 @@ def main(argv=None) -> int:
     except ValueError as e:
         print(f"learn-report: {e}", file=sys.stderr)
         return 2
-    print(format_claims(rep))
+    print(format_claims(rep, args.by_world))
     if args.out:
         Path(args.out).write_text(json.dumps(rep, indent=2) + "\n")
         print(f"wrote {args.out}")

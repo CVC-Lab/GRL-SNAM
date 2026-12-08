@@ -113,7 +113,8 @@ class CoefTrainMonitor:
     ``probe(model) -> {head: [n]}`` reads the heads on the fixed probe batch; ``fitness(model) ->
     float`` (higher is better) scores held-out data, ``None`` without one; it may instead return
     a dict of held-out terms with the score under ``"fitness"``, and the checkpoint record then
-    carries the rest as ``heldout``. ``save(model, path)`` writes a ``.cvcnav`` (or whatever
+    carries the rest as ``heldout`` (a ``"per_world"`` dict, each held-out world's own numbers,
+    goes beside it as ``per_world``, so it is no held-out term). ``save(model, path)`` writes a ``.cvcnav`` (or whatever
     ``checkpoint_ext`` names). ``best_path`` needs a fitness.
     """
 
@@ -188,8 +189,9 @@ class CoefTrainMonitor:
         self._clipped += int(clip > 0.0 and g > clip)
         self._lr = float(lr)
 
-    def end_step(self, step: int, model) -> None:
-        """After outer step ``step`` (0-based): its record, and a checkpoint when one is due."""
+    def end_step(self, step: int, model, extra: dict | None = None) -> None:
+        """After outer step ``step`` (0-based): its record (with ``extra``'s fields, e.g. the
+        world it trained on), and a checkpoint when one is due."""
         n = max(len(self._gn), 1)
         grad_norm = {
             "mean": sum(self._gn) / n if self._gn else 0.0,
@@ -206,6 +208,7 @@ class CoefTrainMonitor:
                 "terms": {k: v / n for k, v in self._terms.items()},
                 "lr": self._lr,
                 "grad_norm": grad_norm,
+                **(extra or {}),
             }
         )
         self._reset_step()
@@ -232,9 +235,10 @@ class CoefTrainMonitor:
         with torch.random.fork_rng(devices=[]), torch.no_grad():
             heads = {h: v.detach().to("cpu", torch.float64) for h, v in self._probe(model).items()}
             got = None if self.fitness is None else self.fitness(model)
-        heldout = None
+        heldout = per_world = None
         if isinstance(got, dict):
-            heldout = {k: v for k, v in got.items() if k != "fitness"}
+            per_world = got.get("per_world")
+            heldout = {k: v for k, v in got.items() if k not in ("fitness", "per_world")}
             got = got["fitness"]
         fit = None if got is None else float(got)
         rec_heads: dict[str, dict] = {}
@@ -269,6 +273,8 @@ class CoefTrainMonitor:
         }
         if heldout is not None:
             rec["heldout"] = heldout
+        if per_world is not None:
+            rec["per_world"] = per_world
         self.checkpoints.append(rec)
         self._last_ckpt = step
         self._write(rec)

@@ -70,6 +70,24 @@ The learning instruments (:mod:`grl_snam.learning_history`) are opt-in, as in co
 
 With none of them on, training draws and weights are what they were. ``val_frac`` changes the
 training pool, so it changes the weights; the instruments alone do not.
+
+**Worlds** (``worlds``, a :class:`WorldsCfg`; ``grl-snam train --worlds SPLIT.json``): in place of
+one npz, the generated worlds of a split's role, named by id (:mod:`grl_snam.worlds`,
+docs/training-on-generated-worlds.md):
+
+- each step draws one world of the role by the run's seed (a numpy generator of its own: the torch
+  draws are the npz path's), and every world the steps draw is made before the first;
+- each world's SDF is made once from its navigator's grid, in the sim frame (``metres_per_unit``,
+  the world's metres unchanged), and kept by its id; a row's leg continues on its own world;
+- a pair's goal is ``pair_m`` metres from its start (Austin's legs, 300-600 m), arrival within
+  ``reach_m``;
+- held-out pairs come from the ``validation_role``'s worlds only (``val_worlds`` of them, drawn
+  with ``val_seed``; ``val_pairs`` over them), never from a training world; ``best_heldout``
+  picks on them. ``val_frac`` is refused: these runs are held out by world, not by block;
+- the history header's ``worlds`` and every checkpoint's ``meta["worlds"]`` record the split id,
+  the family id, each role and its world ids (the training role's: those its steps draw), each
+  world's family and digest; a step record names its world, a checkpoint record the validation
+  worlds' own numbers (``per_world``).
 """
 
 from __future__ import annotations
@@ -77,18 +95,59 @@ from __future__ import annotations
 import json
 import os
 import time
+from collections import OrderedDict
+from dataclasses import dataclass, field
 
 import numpy as np
 import torch
 
 import grl_snam.sdf_nav as sdf_nav
 
+from .. import worlds as worlds_mod
 from ..learning_history import CoefTrainMonitor, CoefTrainMonitorCfg, coef_heads
 from . import sdf_eval
 
 
+@dataclass
+class WorldsCfg:
+    """``train_sdf``'s worlds (the module docstring's "Worlds"): a split's ``role`` to train on,
+    its ``validation_role`` to pick on (``None``: no held-out pick), and how the worlds are made
+    and their pairs drawn."""
+
+    split: str
+    role: str = "train"
+    validation_role: str | None = None
+    families: tuple = ()
+    registry: tuple = ()
+    inputs: dict = field(default_factory=dict)
+    cache: str | None = None
+    keep: int = 32
+    cell_m: float = worlds_mod.CELL_M
+    pair_m: tuple = worlds_mod.PAIR_M
+    reach_m: float = worlds_mod.REACH_M
+    val_worlds: int | None = 8
+
+
+class _Task:
+    """One scene the trainer drives on: its field (the sim frame), its start pool (sim units),
+    how far a goal is drawn (``dd(n, device)``, sim units), the reach tolerance (sim units) and
+    its legs (``leg_ticks``: each batch row's leg, kept across the steps on this scene)."""
+
+    def __init__(self, field, poolt, dd, tol, name=None):
+        self.field, self.poolt, self.dd, self.tol, self.name = field, poolt, dd, tol, name
+        self.legs = None
+
+    def draw(self, n):
+        dev = self.poolt.device
+        si = torch.randint(0, len(self.poolt), (n,), device=dev)
+        o0 = self.poolt[si]
+        ang = torch.rand(n, device=dev) * 6.2832
+        dd = self.dd(n, dev)
+        return o0, o0 + torch.stack([torch.cos(ang), torch.sin(ang)], -1) * dd.unsqueeze(-1)
+
+
 def train_sdf(
-    sdf_npz: str,
+    sdf_npz: str | None,
     out: str = "coef_sdf.pt",
     *,
     steps: int = 1500,
@@ -122,10 +181,12 @@ def train_sdf(
     pick: str = "clean-reach",
     leg_ticks: int | None = None,
     reg_centre: tuple[float, float, float] | None = None,
+    worlds: WorldsCfg | None = None,
 ) -> str:
-    """Train the SDF coefficient net on ``sdf_npz`` and save a checkpoint ``.pt``
-    (state dict + physics ``meta``) plus a ``_result.json``. Returns the checkpoint path.
-    ``device`` ``None`` picks CUDA when present; the instruments are in the module docstring."""
+    """Train the SDF coefficient net on ``sdf_npz``, or on a split's worlds (``worlds``, with
+    ``sdf_npz`` None), and save a checkpoint ``.pt`` (state dict + physics ``meta``) plus a
+    ``_result.json``. Returns the checkpoint path. ``device`` ``None`` picks CUDA when present;
+    the instruments and the worlds are in the module docstring."""
     if device is None:
         device = "cuda" if torch.cuda.is_available() else "cpu"
     dev = torch.device(device)
@@ -137,67 +198,93 @@ def train_sdf(
         raise ValueError(f"unknown objective {objective!r} ({', '.join(sdf_eval.OBJECTIVES)})")
     if pick not in PICKS:
         raise ValueError(f"unknown pick {pick!r} ({', '.join(PICKS)})")
-    d = np.load(sdf_npz)
-    phi, nxg, nyg = d["phi"], d["normal_x"], d["normal_y"]
-    bounds = [float(v) for v in d["bounds"]]
-    center = [float(v) for v in d["center"]]
-    npz_scale = float(d["scale"])
-    region = float(d["region"])
-    # The task (pools, pairs, legs, reach_tol) is drawn in the npz's frame; the sim runs in
-    # `scale`'s. k converts: k == 1.0 (metres_per_unit 0) multiplies nothing.
-    scale = sdf_eval.sim_scale(npz_scale, metres_per_unit)
-    k = scale / npz_scale
-    rr_task = robot_radius_world * npz_scale
-    rr = robot_radius_world * scale
-    task_field = sdf_nav.SDFField(phi, nxg, nyg, bounds, center, npz_scale, device=dev)
-    task_scene = sdf_eval.SdfScene(task_field, phi, bounds, center, npz_scale, region)
-    scene = sdf_eval.in_frame(task_scene, scale)
-    field = scene.field
-    mnx, mny, mxx, mxy = bounds
-    print(
-        "device=%s field=%s phi[%.2f,%.2f] rr=%.3f S=%.5f (%.1f m/unit; npz %.1f m/unit)"
-        % (dev, phi.shape, scene.phi.min(), scene.phi.max(), rr, scale, 1 / scale, 1 / npz_scale)
-    )
-
-    # drivable free-point pool (normalized, centered) within the working region
-    ny_, nx_ = phi.shape
-    gxs = np.linspace(mnx, mxx, nx_)
-    gys = np.linspace(mny, mxy, ny_)
-    grid_x, grid_y = np.meshgrid(gxs, gys)
-    free = phi > (rr_task + 0.02)
-    reg = (np.abs(grid_x - center[0]) < region) & (np.abs(grid_y - center[1]) < region)
-    sel = free & reg
-    pool = np.stack(
-        [(grid_x[sel] - center[0]) * npz_scale, (grid_y[sel] - center[1]) * npz_scale], 1
-    )
-    pool = pool.astype(np.float32)
-    held_blocks, held_pool = None, None
-    if val_frac > 0.0:
-        held_blocks = sdf_eval.block_split(val_blocks, val_frac, val_seed)
-        pool, held_pool = sdf_eval.split_pool(pool, region * npz_scale, val_blocks, held_blocks)
-        print(
-            "held out %d of %d blocks: %d points"
-            % (len(held_blocks), val_blocks**2, len(held_pool))
-        )
-    poolt = torch.from_numpy(pool).to(dev)
-    if k != 1.0:
-        poolt = poolt * k
-    print("pool=%d drivable points" % len(pool))
-
-    model = sdf_nav.CoefMLP().to(dev)
-    opt = torch.optim.Adam(model.parameters(), lr=lr)
-    kw = dict(rr=rr, d_hat=d_hat, dt=dt, vmax=vmax)
-    obj = dict(kind=objective, window=bptt_window, col_grad=col_grad)
+    if (sdf_npz is None) == (worlds is None):
+        raise ValueError("train on an sdf_npz or on worlds, one of them")
     if leg_ticks is None:
         leg_ticks = 1000 if objective == "task" else 0
     if leg_ticks > 0 and objective != "task":
         raise ValueError("leg_ticks is the task objective's")
     if reg_centre is not None and objective != "task":
         raise ValueError("reg_centre is the task objective's")
+    held_blocks, held_pool = None, None
+    if worlds is None:
+        d = np.load(sdf_npz)
+        phi, nxg, nyg = d["phi"], d["normal_x"], d["normal_y"]
+        bounds = [float(v) for v in d["bounds"]]
+        center = [float(v) for v in d["center"]]
+        npz_scale = float(d["scale"])
+        region = float(d["region"])
+        # The task (pools, pairs, legs, reach_tol) is drawn in the npz's frame; the sim runs in
+        # `scale`'s. k converts: k == 1.0 (metres_per_unit 0) multiplies nothing.
+        scale = sdf_eval.sim_scale(npz_scale, metres_per_unit)
+        k = scale / npz_scale
+        rr_task = robot_radius_world * npz_scale
+        rr = robot_radius_world * scale
+        task_field = sdf_nav.SDFField(phi, nxg, nyg, bounds, center, npz_scale, device=dev)
+        task_scene = sdf_eval.SdfScene(task_field, phi, bounds, center, npz_scale, region)
+        scene = sdf_eval.in_frame(task_scene, scale)
+        field = scene.field
+        mnx, mny, mxx, mxy = bounds
+        lo_phi, hi_phi = scene.phi.min(), scene.phi.max()
+        print(
+            "device=%s field=%s phi[%.2f,%.2f] rr=%.3f S=%.5f (%.1f m/unit; npz %.1f m/unit)"
+            % (dev, phi.shape, lo_phi, hi_phi, rr, scale, 1 / scale, 1 / npz_scale)
+        )
+
+        # drivable free-point pool (normalized, centered) within the working region
+        ny_, nx_ = phi.shape
+        gxs = np.linspace(mnx, mxx, nx_)
+        gys = np.linspace(mny, mxy, ny_)
+        grid_x, grid_y = np.meshgrid(gxs, gys)
+        free = phi > (rr_task + 0.02)
+        reg = (np.abs(grid_x - center[0]) < region) & (np.abs(grid_y - center[1]) < region)
+        sel = free & reg
+        pool = np.stack(
+            [(grid_x[sel] - center[0]) * npz_scale, (grid_y[sel] - center[1]) * npz_scale], 1
+        )
+        pool = pool.astype(np.float32)
+        if val_frac > 0.0:
+            held_blocks = sdf_eval.block_split(val_blocks, val_frac, val_seed)
+            pool, held_pool = sdf_eval.split_pool(pool, region * npz_scale, val_blocks, held_blocks)
+            print(
+                "held out %d of %d blocks: %d points"
+                % (len(held_blocks), val_blocks**2, len(held_pool))
+            )
+        poolt = torch.from_numpy(pool).to(dev)
+        if k != 1.0:
+            poolt = poolt * k
+        print("pool=%d drivable points" % len(pool))
+
+        def dd_npz(n, dev):
+            dd = 1.0 + torch.rand(n, device=dev)  # 1..2 local goal (npz units)
+            return dd * k if k != 1.0 else dd
+
+        tasks = _OneTask(_Task(field, poolt, dd_npz, reach_tol * k))
+        reach_tol_m = round(reach_tol / npz_scale, 6)
+        frame = dict(bounds=bounds, sdf_npz=os.path.abspath(sdf_npz), sdf_scale=npz_scale)
+    else:
+        if metres_per_unit <= 0:
+            raise ValueError("worlds are made in the sim frame: metres_per_unit > 0")
+        if val_frac > 0.0:
+            raise ValueError("worlds are held out by world (a validation role), not by block")
+        scale = 1.0 / float(metres_per_unit)
+        rr = robot_radius_world * scale
+        tasks = _WorldTasks(
+            worlds, steps=steps, seed=seed, val_seed=val_seed, scale=scale, rr=rr, device=dev
+        )
+        first = tasks.scene(0)
+        center, region = first.scene.center, first.scene.region
+        reach_tol_m = float(worlds.reach_m)
+        frame = dict(bounds=first.scene.bounds, sdf_npz=None, sdf_scale=scale)
+
+    model = sdf_nav.CoefMLP().to(dev)
+    opt = torch.optim.Adam(model.parameters(), lr=lr)
+    kw = dict(rr=rr, d_hat=d_hat, dt=dt, vmax=vmax)
+    obj = dict(kind=objective, window=bptt_window, col_grad=col_grad)
     if objective == "task":
         obj.update(
             carrot_m=36.0, col_margin_m=col_margin_m, col_temp_m=col_temp_m,
-            reach_tol_m=round(reach_tol / npz_scale, 6),
+            reach_tol_m=reach_tol_m,
         )  # fmt: skip
         if reg_centre is not None:  # absent: the bias regime (1, 3, 4), as before
             obj["reg_centre"] = [float(x) for x in reg_centre]
@@ -212,44 +299,42 @@ def train_sdf(
         "nsub": nsub_infer,
         "vmax": vmax,
         "steps": steps,
-        "bounds": bounds,
+        "bounds": frame["bounds"],
         "kind": "sdf",
-        "sdf_npz": os.path.abspath(sdf_npz),
-        "sdf_scale": npz_scale,
+        "sdf_npz": frame["sdf_npz"],
+        "sdf_scale": frame["sdf_scale"],
         "metres_per_unit": 1.0 / scale,
         "objective": obj,
         "pick": pick,
         "leg_ticks": leg_ticks,
     }
+    o = dict(history=history, checkpoint_every=checkpoint_every, seed=seed, lr=lr,
+             val_pairs=val_pairs, val_ticks=val_ticks, nsub=nsub_infer, objective=obj, pick=pick)  # fmt: skip
     monitor = None
-    if history or checkpoint_every > 0 or val_frac > 0.0:
+    if worlds is not None:
+        meta["worlds"] = tasks.record()
+        if history or checkpoint_every > 0 or worlds.validation_role:
+            monitor, probe = _world_monitor(out, meta, tasks, kw, val_seed=val_seed, **o)
+            monitor.begin(model, probe)
+    elif history or checkpoint_every > 0 or val_frac > 0.0:
         monitor, probe = _monitor(
-            out, meta, scene, task_scene, pool, held_pool, held_blocks, kw,
-            history=history, checkpoint_every=checkpoint_every, seed=seed, lr=lr,
-            val_frac=val_frac, val_seed=val_seed, val_blocks=val_blocks, val_pairs=val_pairs,
-            val_ticks=val_ticks, reach_tol=reach_tol, nsub=nsub_infer, objective=obj, pick=pick,
-            rr_task=rr_task,
+            out, meta, scene, task_scene, pool, held_pool, held_blocks, kw, val_frac=val_frac,
+            val_seed=val_seed, val_blocks=val_blocks, reach_tol=reach_tol, rr_task=rr_task, **o,
         )  # fmt: skip
         monitor.begin(model, probe)
 
-    def draw(n):
-        si = torch.randint(0, len(poolt), (n,), device=dev)
-        o0 = poolt[si]
-        ang = torch.rand(n, device=dev) * 6.2832
-        dd = 1.0 + torch.rand(n, device=dev)  # 1..2 local goal (npz units)
-        if k != 1.0:
-            dd = dd * k
-        return o0, o0 + torch.stack([torch.cos(ang), torch.sin(ang)], -1) * dd.unsqueeze(-1)
-
-    legs = None
-    if leg_ticks > 0:  # each row drives one leg across steps (see the module docstring)
-        o_l, g_l = draw(batch)
-        legs = dict(o=o_l, g=g_l, v=torch.zeros_like(o_l), age=torch.zeros(batch, device=dev))
     t0 = time.time()
     for it in range(steps):
+        task = tasks.task(it)
+        field = task.field
+        if leg_ticks > 0 and task.legs is None:  # each row drives one leg across steps
+            o_l, g_l = task.draw(batch)
+            v_l, age = torch.zeros_like(o_l), torch.zeros(batch, device=dev)
+            task.legs = dict(o=o_l, g=g_l, v=v_l, age=age)
+        legs = task.legs
         state = None
         if legs is None:
-            o0, goal = draw(batch)
+            o0, goal = task.draw(batch)
             lk = {}
         else:
             o0, goal, state = legs["o"], legs["g"], {}
@@ -267,12 +352,10 @@ def train_sdf(
         opt.step()
         if legs is not None:
             legs.update(o=state["o"], v=state["v"], age=legs["age"] + horizon)
-            done = ((legs["g"] - legs["o"]).norm(dim=-1) < reach_tol * k) | (
-                legs["age"] >= leg_ticks
-            )
+            done = ((legs["g"] - legs["o"]).norm(dim=-1) < task.tol) | (legs["age"] >= leg_ticks)
             nd = int(done.sum())
             if nd:
-                o_n, g_n = draw(nd)
+                o_n, g_n = task.draw(nd)
                 legs["o"][done], legs["g"][done] = o_n, g_n
                 legs["v"][done] = 0.0
                 legs["age"][done] = 0.0
@@ -280,10 +363,10 @@ def train_sdf(
             terms = {"loss": loss.item(), "goal": loss_goal.item(), "col": loss_col.item()}
             terms["reg"] = loss_reg.item()
             monitor.window(terms, grad_norm, opt.param_groups[0]["lr"], 5.0, term_grads)
-            monitor.end_step(it, model)
+            monitor.end_step(it, model, None if task.name is None else {"world": task.name})
         if it % log_every == 0:
             print(
-                "it=%d/%d L_goal=%.3f L_col=%.3f al=%.2f be=%.2f ga=%.2f (%.0fs)"
+                "it=%d/%d L_goal=%.3f L_col=%.3f al=%.2f be=%.2f ga=%.2f (%.0fs)%s"
                 % (
                     it,
                     steps,
@@ -293,6 +376,7 @@ def train_sdf(
                     float(be.mean()),
                     float(ga.mean()),
                     time.time() - t0,
+                    "" if task.name is None else f" world {task.name}",
                 ),
                 flush=True,
             )
@@ -313,6 +397,104 @@ def train_sdf(
             {"steps": steps, "ms_per_step": 1000 * dt_total / max(1, steps), "device": str(dev)}, fh
         )
     return out
+
+
+class _OneTask:
+    """The npz's one scene, every step."""
+
+    def __init__(self, task: _Task):
+        self._task = task
+
+    def task(self, it: int) -> _Task:
+        return self._task
+
+
+class _WorldTasks:
+    """The worlds of a split's training role (``cfg.role``), one drawn per step by the run's seed
+    (a numpy generator of its own, so the torch draws are the npz path's), each world's scene made
+    once and kept by its id (:class:`grl_snam.worlds.WorldScenes`), and the validation role's
+    worlds and their fixed pairs. Its :meth:`record` is what the history header and every
+    checkpoint keep."""
+
+    def __init__(self, cfg: WorldsCfg, *, steps, seed, val_seed, scale, rr, device, log=print):
+        self.cfg = cfg
+        self.scale, self.rr = scale, rr
+        self.split = worlds_mod.Split(cfg.split, families=cfg.families, registry=cfg.registry)
+        self.train = self.split.role(cfg.role)
+        if not self.train.worlds:
+            raise ValueError(f"role {cfg.role!r} has no worlds")
+        bad = [w for w in self.train.worlds if w.kind != "generated"]
+        if bad:
+            raise ValueError(f"world {bad[0].short} is a data world: it is never trained on")
+        self.validation = None
+        if cfg.validation_role:
+            if cfg.validation_role == cfg.role:
+                raise ValueError("the validation role is the training role")
+            self.validation = self.split.role(cfg.validation_role)
+            shared = set(self.train.ids) & set(self.validation.ids)
+            if shared:
+                raise ValueError(f"world {worlds_mod.short(min(shared))} is in both roles")
+        self.scenes = worlds_mod.WorldScenes(
+            self.split, cell_m=cfg.cell_m, metres_per_unit=1.0 / scale, rr=rr, inputs=cfg.inputs,
+            cache=cfg.cache, keep=cfg.keep, device=device, log=log,
+        )  # fmt: skip
+        gen = np.random.default_rng([int(seed), 0x574F524C44])  # "WORLD"
+        self.order = gen.integers(0, len(self.train.worlds), size=max(1, steps))
+        drawn = list(dict.fromkeys(int(i) for i in self.order))
+        self.drawn = [self.train.worlds[i] for i in drawn]
+        if len(self.drawn) > cfg.keep and not cfg.cache:
+            log(f"{len(self.drawn)} worlds to train on, {cfg.keep} kept in memory and no cache: "
+                "a world drawn again is made again (--world-cache)")  # fmt: skip
+        self.digests: dict[str, str] = {}
+        for w in self.drawn:  # every world made (and its digest known) before the first step
+            self.digests[w.id] = self.scenes(w).digest
+        self.val_worlds = []
+        if self.validation is not None:
+            self.val_worlds = worlds_mod.sample_worlds(
+                self.validation.worlds, cfg.val_worlds, val_seed
+            )
+            for w in self.val_worlds:
+                self.digests[w.id] = self.scenes(w).digest
+        self._tasks: OrderedDict[str, _Task] = OrderedDict()
+        lo, hi = (float(m) * scale for m in cfg.pair_m)
+
+        def dd(n, dev):
+            return lo + torch.rand(n, device=dev) * (hi - lo)
+
+        self._dd = dd
+        log(f"training on {len(self.drawn)} of the {len(self.train.worlds)} worlds of role "
+            f"{cfg.role!r} (split {worlds_mod.short(self.split.id)}); validation: "
+            f"{len(self.val_worlds)} worlds")  # fmt: skip
+
+    def scene(self, it: int):
+        return self.scenes(self.train.worlds[int(self.order[it % len(self.order)])])
+
+    def task(self, it: int) -> _Task:
+        w = self.train.worlds[int(self.order[it])]
+        t = self._tasks.get(w.id)
+        if t is None:
+            ws = self.scenes(w)
+            poolt = torch.from_numpy(ws.pool).to(ws.scene.field.dev)
+            t = _Task(ws.scene.field, poolt, self._dd, self.cfg.reach_m * self.scale, w.short)
+            self._tasks[w.id] = t
+            while len(self._tasks) > self.cfg.keep:  # its legs go with it
+                self._tasks.popitem(last=False)
+        else:
+            self._tasks.move_to_end(w.id)
+        return t
+
+    def record(self) -> dict:
+        """The family id, the split id and each role's id and world ids (the training role's: the
+        worlds its steps draw), each world's digest, and how the worlds were made and paired."""
+        rec = {"split": self.split.id, "family": self.split.family_id,
+               "train": self.train.record([w.id for w in self.drawn]),
+               "validation": None if self.validation is None
+               else self.validation.record([w.id for w in self.val_worlds]),
+               "families": {w.id: w.family for w in self.drawn + self.val_worlds},
+               "digests": dict(self.digests), "cell_m": self.cfg.cell_m,
+               "pair_m": list(self.cfg.pair_m), "reach_m": self.cfg.reach_m,
+               "edge_m": worlds_mod.EDGE_M}  # fmt: skip
+        return rec
 
 
 def _term_grad_norms(model, terms: dict) -> dict[str, float]:
@@ -399,3 +581,74 @@ def _monitor(out, meta, scene, task_scene, pool, held_pool, held_blocks, kw, **o
     if o["objective"]["kind"] == "task":  # the heads where the net is used: at the seek carrot
         pg = sdf_eval.carrot_of(po, pg, o["objective"]["carrot_m"] * scene.scale)
     return monitor, lambda m: coef_heads(m, sdf_nav.coef_feats(scene.field, po, pg))
+
+
+def _world_monitor(out, meta, tasks: _WorldTasks, kw, **o):
+    """The instruments for :func:`train_sdf` on worlds: the monitor, and the probe that reads the
+    heads on its fixed batch (pairs on the first world the steps draw). With a validation role,
+    each checkpoint scores fixed pairs on its worlds (``val_pairs`` over them, drawn per world
+    from ``val_seed`` and the world's id): the objective's terms and the seek drive over every
+    pair, the pick's fitness on them, and each world's own (``per_world``)."""
+    stem = _stem(out)
+    every = o["checkpoint_every"]
+    cfg = tasks.cfg
+
+    def save(model, path):
+        state = {k: v.detach().cpu() for k, v in model.state_dict().items()}
+        torch.save({"model_state_dict": state, "meta": meta}, path)
+
+    fitness = None
+    hdr = {"trainer": "grl-snam train", "seed": o["seed"], "lr": o["lr"], "steps": meta["steps"]}
+    hdr["objective"] = o["objective"]
+    hdr.update(
+        metres_per_unit=meta["metres_per_unit"], sdf_scale=meta["sdf_scale"],
+        leg_ticks=meta["leg_ticks"], worlds=meta["worlds"],
+    )  # fmt: skip
+    pair = dict(rr=kw["rr"], pair_m=cfg.pair_m)
+    val = []
+    if tasks.val_worlds:
+        counts = worlds_mod.split_pairs(o["val_pairs"], len(tasks.val_worlds))
+        for w, n in zip(tasks.val_worlds, counts, strict=True):
+            ws = tasks.scenes(w)
+            val.append((ws, *worlds_mod.world_pairs(ws, n, o["val_seed"], **pair)))
+        drive = dict(kw, nsub=o["nsub"], ticks=o["val_ticks"], reach_tol=cfg.reach_m * tasks.scale)
+        field_key, fitness_name = PICKS[o["pick"]]
+
+        def fitness(model):
+            sums, n_all, drives, per = {}, 0, [], {}
+            for ws, hs, hg in val:
+                terms = sdf_eval.objective_terms(
+                    model, ws.scene, hs, hg, horizon=meta["horizon"], **kw, **o["objective"]
+                )
+                n = len(hs)
+                for k, v in terms.items():
+                    sums[k] = sums.get(k, 0.0) + v * n
+                n_all += n
+                d = sdf_eval.seek_drive(model, ws.scene, hs, hg, **drive)
+                drives.append(d)
+                s = sdf_eval.drive_summary(d, kw["dt"])
+                per[ws.world.short] = {"fitness": s[field_key], "reach": s["reach"], "pairs": n}
+            got = {f"obj_{k}": v / n_all for k, v in sums.items()}
+            pooled = {k: np.concatenate([d[k] for d in drives]) for k in drives[0]}
+            got.update(sdf_eval.drive_summary(pooled, kw["dt"]))
+            got["fitness"] = got[field_key]
+            got["per_world"] = per
+            return got
+
+        hdr.update(
+            val_seed=o["val_seed"], heldout_pairs=sum(counts), heldout_ticks=o["val_ticks"],
+            reach_m=cfg.reach_m, fitness=fitness_name, pick=o["pick"],
+        )  # fmt: skip
+    mcfg = CoefTrainMonitorCfg(
+        history=o["history"] or None,
+        checkpoint_every=every,
+        checkpoint_prefix=stem if every > 0 else None,
+        checkpoint_ext=".pt",
+        best_path=f"{stem}.best_heldout.pt" if val else None,
+    )
+    monitor = CoefTrainMonitor(mcfg, save=save, fitness=fitness, meta=hdr)
+    ws0 = tasks.scene(0)
+    po, pg = worlds_mod.world_pairs(ws0, mcfg.probe_agents, mcfg.probe_seed, **pair)
+    if o["objective"]["kind"] == "task":  # the heads where the net is used: at the seek carrot
+        pg = sdf_eval.carrot_of(po, pg, o["objective"]["carrot_m"] * tasks.scale)
+    return monitor, lambda m: coef_heads(m, sdf_nav.coef_feats(ws0.scene.field, po, pg))

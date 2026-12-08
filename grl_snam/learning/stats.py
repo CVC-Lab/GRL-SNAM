@@ -16,6 +16,11 @@ then one per arm's paired difference), as that harness does; the order is part o
 A paired difference is ``arm - reference`` per unit (a seed, a scene, a seed and scene), so it
 resamples units, never the two arms' values separately: two arms that differ by a constant on
 every seed have an interval of width zero however noisy the seeds are.
+
+Units nested in groups (pairs scored on worlds: ``grl-snam arms-eval --worlds``) are resampled
+by group, then within each drawn group (:func:`nested_bootstrap_ci`): the pairs of one world are
+not independent draws of the task, and an interval over pairs alone is as narrow as if every
+world were the same. With one group it is the plain bootstrap above, draw for draw.
 """
 
 from __future__ import annotations
@@ -58,6 +63,49 @@ def bootstrap_ci(
     return lo, hi
 
 
+def nested_bootstrap_ci(
+    xs: Sequence[float],
+    groups: Sequence,
+    n_boot: int = N_BOOT,
+    rng: random.Random | int | None = None,
+    alpha: float = ALPHA,
+) -> tuple[float, float]:
+    """The percentile bootstrap interval of the mean of ``xs``, each value in the group
+    ``groups[i]`` (a world): each resample draws as many groups as there are, with replacement,
+    then in each drawn group as many of its values as it has, with replacement, and takes the
+    mean over every value drawn. With one group no group is drawn, and it is
+    :func:`bootstrap_ci` (same values, same generator: the same interval). Several groups draw
+    from a numpy generator seeded from ``rng``."""
+    import numpy as np
+
+    xs = [float(x) for x in xs]
+    groups = list(groups)
+    if len(xs) != len(groups):
+        raise ValueError("one group per value")
+    names = list(dict.fromkeys(groups))
+    if len(names) <= 1 or len(xs) < 2:
+        return bootstrap_ci(xs, n_boot, rng, alpha)
+    rng = as_rng(rng)
+    at = {g: i for i, g in enumerate(names)}
+    order = sorted(range(len(xs)), key=lambda i: at[groups[i]])
+    vals = np.asarray([xs[i] for i in order], np.float64)
+    sizes = np.bincount([at[g] for g in groups], minlength=len(names))
+    starts = np.concatenate([[0], np.cumsum(sizes)[:-1]])
+    gen = np.random.default_rng(rng.getrandbits(63))
+    G = len(names)
+    means = np.empty(n_boot)
+    for b in range(n_boot):
+        ws = gen.integers(0, G, G)
+        sz = sizes[ws]
+        reps = np.repeat(sz, sz)
+        idx = np.repeat(starts[ws], sz) + (gen.random(int(sz.sum())) * reps).astype(np.int64)
+        means[b] = vals[idx].mean()
+    means.sort()
+    lo = float(means[int((alpha / 2) * n_boot)])
+    hi = float(means[min(n_boot - 1, int((1 - alpha / 2) * n_boot))])
+    return lo, hi
+
+
 def _present(v) -> bool:
     return v is not None and not (isinstance(v, float) and math.isnan(v))
 
@@ -81,23 +129,40 @@ def differences(reference, arm) -> list[float]:
 
 
 def summarize(
-    xs: Iterable[float], n_boot: int = N_BOOT, rng: random.Random | int | None = None
+    xs: Iterable[float],
+    n_boot: int = N_BOOT,
+    rng: random.Random | int | None = None,
+    groups: Sequence | None = None,
 ) -> dict:
-    """``{"mean", "ci95": [lo, hi], "n"}`` of the present values."""
-    vs = [float(v) for v in xs if _present(v)]
-    lo, hi = bootstrap_ci(vs, n_boot, rng)
+    """``{"mean", "ci95": [lo, hi], "n"}`` of the present values; with ``groups`` (one per
+    value) the interval is :func:`nested_bootstrap_ci`'s."""
+    xs = list(xs)
+    keep = [i for i, v in enumerate(xs) if _present(v)]
+    vs = [float(xs[i]) for i in keep]
+    if groups is None:
+        lo, hi = bootstrap_ci(vs, n_boot, rng)
+    else:
+        lo, hi = nested_bootstrap_ci(vs, [groups[i] for i in keep], n_boot, rng)
     return {"mean": mean(vs), "ci95": [lo, hi], "n": len(vs)}
 
 
 def paired_diff(
-    reference, arm, n_boot: int = N_BOOT, rng: random.Random | int | None = None
+    reference, arm, n_boot: int = N_BOOT, rng: random.Random | int | None = None, group=None
 ) -> dict | None:
     """``{"mean", "ci95", "n"}`` of ``arm - reference`` over the paired units; ``None`` when no
-    unit pairs."""
-    d = differences(reference, arm)
-    if not d:
+    unit pairs. ``group`` (a function of a unit, for mappings by unit) nests the units in groups
+    (:func:`nested_bootstrap_ci`)."""
+    if group is None:
+        d = differences(reference, arm)
+        if not d:
+            return None
+        lo, hi = bootstrap_ci(d, n_boot, rng)
+        return {"mean": mean(d), "ci95": [lo, hi], "n": len(d)}
+    units = [u for u in reference if u in arm and _present(reference[u]) and _present(arm[u])]
+    if not units:
         return None
-    lo, hi = bootstrap_ci(d, n_boot, rng)
+    d = [float(arm[u]) - float(reference[u]) for u in units]
+    lo, hi = nested_bootstrap_ci(d, [group(u) for u in units], n_boot, rng)
     return {"mean": mean(d), "ci95": [lo, hi], "n": len(d)}
 
 

@@ -39,6 +39,27 @@ its held-out units, so the loss family is tested against the same arms as the ta
         --arm trained=run/coef_sdf.best_heldout.pt --arm untrained=run/coef_sdf.step000000.pt \\
         --arm constant=const:hist=run/history.jsonl --out objective.json
 
+Two cases on worlds named by id (``--cases worlds,objective-worlds``; libcvc's generated worlds,
+docs/learning-validation.md "Training on generated worlds"), on the worlds of a split's role
+(``--worlds SPLIT.json --role test``; a sealed role, or ``--sealed DIGEST``, is opened from
+``--sealed-store`` for ``--campaign``, once) and on data worlds (``--data-world BUNDLE``: a city
+bundle with its ``nav_sdf.npz``, Austin South, named by its bundle hash):
+
+- ``worlds``: the seek drive (:func:`grl_snam.tools.sdf_eval.seek_drive`, ``--drive-ticks``) per
+  pair: reach, clean_reach (reached with no penetration tick), pen (any penetration tick),
+  gap_m, min_clear_m, time_to_goal_s (the arrivers').
+- ``objective-worlds``: ``grl-snam train``'s objective per pair (loss, goal, col, reg).
+
+Each world gets ``--pairs-per-world`` pairs (a sealed manifest's own, when its entry carries
+``payload.pairs``), drawn from ``--pair-seed`` and the world's id, ``--pair-m`` metres apart, in
+the checkpoints' sim frame. A unit is ``<short world id>:<k>``, and the case records every
+world's id, family, kind and digest (``worlds``); its intervals resample worlds, then pairs.
+
+    python -m grl_snam.tools.arms_eval --cases worlds,objective-worlds \
+        --worlds split.json --role test --data-world austin_south \
+        --arm trained=run/coef_sdf.best_heldout.pt --arm untrained=run/coef_sdf.step000000.pt \
+        --arm constant=const:hist=run/history.jsonl --out worlds.arms.json
+
 A run with several training seeds is one table per seed (``--label``); ``grl-snam learn-report``
 takes them all (``--arms`` repeated) and pools the runs.
 
@@ -70,19 +91,46 @@ DIRECTION = {
     },
     "objective-sdf": {t: "down" for t in objective.SDF_TERMS},
     "objective-coef": {t: "down" for t in objective.COEF_TERMS},
+    "worlds": {
+        "clean_reach": "up",
+        "reach": "up",
+        "pen": "down",
+        "gap_m": "down",
+        "min_clear_m": "up",
+        "time_to_goal_s": "down",
+    },
+    "objective-worlds": {t: "down" for t in objective.SDF_TERMS},
 }
 PRIMARY = {
     "coef": ["reach", "pen"],
     "scorecard": ["arrival_rate", "mean_penetration_pct"],
     "objective-sdf": list(objective.SDF_TERMS),
     "objective-coef": list(objective.COEF_TERMS),
+    "worlds": ["clean_reach", "reach"],
+    "objective-worlds": list(objective.SDF_TERMS),
 }
 CASES = tuple(DIRECTION)
+#: The cases scored on worlds named by id.
+WORLD_CASES = ("worlds", "objective-worlds")
 #: The cases run when ``--cases`` is not given: the task metrics.
 DEFAULT_CASES = ("coef", "scorecard")
 #: Per case: the claim family (``learn-report``'s), and what one unit is.
-FAMILY = {"coef": "task", "scorecard": "task", "objective-sdf": "loss", "objective-coef": "loss"}
-UNIT = {"coef": "seed", "scorecard": "seed", "objective-sdf": "pair", "objective-coef": "start"}
+FAMILY = {
+    "coef": "task",
+    "scorecard": "task",
+    "objective-sdf": "loss",
+    "objective-coef": "loss",
+    "worlds": "task",
+    "objective-worlds": "loss",
+}
+UNIT = {
+    "coef": "seed",
+    "scorecard": "seed",
+    "objective-sdf": "pair",
+    "objective-coef": "start",
+    "worlds": "pair",
+    "objective-worlds": "pair",
+}
 
 
 def score_coef(models: dict, seeds, *, grid=96, mu=0.18, agents=192, ticks=90) -> dict:
@@ -246,6 +294,130 @@ def score_objective_coef(
     return out
 
 
+def world_role(kw: dict, log=print):
+    """The worlds the world cases score (:class:`grl_snam.worlds.RoleWorlds`, or None): the split's
+    role, or a sealed manifest opened from its store; then each ``data_worlds`` bundle."""
+    from grl_snam import worlds as W
+
+    split = None
+    if kw.get("worlds"):
+        split = W.Split(kw["worlds"], families=kw.get("families") or (),
+                        registry=kw.get("registry") or ())  # fmt: skip
+    digest = kw.get("sealed") or (split.sealed_digest(kw.get("role", "test")) if split else "")
+    if digest:
+        if not (kw.get("sealed_store") and kw.get("campaign")):
+            raise ValueError(f"the sealed set {W.short(digest)} opens from its store: "
+                             "--sealed-store DIR --campaign NAME")  # fmt: skip
+        role = W.open_sealed(split, digest, kw["sealed_store"], kw["campaign"],
+                             again=bool(kw.get("again")), role=kw.get("role", "test"))  # fmt: skip
+        log(f"opened the sealed set {W.short(digest)} for {kw['campaign']!r}: "
+            f"{len(role.worlds)} worlds")  # fmt: skip
+    elif split is not None:
+        role = split.role(kw.get("role", "test"))
+    else:
+        role = W.RoleWorlds("", "", "data", [])
+    role.worlds = W.sample_worlds(role.worlds, kw.get("max_worlds"), kw.get("pair_seed", 777))
+    role.worlds += [W.data_world(b) for b in kw.get("data_worlds") or ()]
+    if not role.worlds:
+        raise ValueError(
+            "the world cases need worlds: --worlds SPLIT.json, --sealed or --data-world"
+        )
+    return split, role
+
+
+def score_worlds(models: dict, cases, *, meta: dict | None = None, notes=None, log=print, **kw):
+    """``({case: {metric: {arm: {unit: value}}}}, {short id: world record})`` for the world cases
+    (``worlds``, ``objective-worlds``): every arm on every pair of every world (see the module
+    docstring). ``meta`` (a checkpoint's) gives the sim frame, the physics and the objective;
+    without one, ``grl-snam train``'s defaults in the 20 m frame and the task objective."""
+    from grl_snam import worlds as W
+    from grl_snam.tools import sdf_eval
+
+    split, role = world_role(kw, log)
+    scale = float(meta["scale"]) if meta else 1.0 / sdf_eval.SIM_METRES_PER_UNIT
+    reach_m = float(kw.get("reach_m", W.REACH_M))
+    scenes = W.WorldScenes(
+        split, cell_m=kw.get("cell_m", W.CELL_M), metres_per_unit=1.0 / scale,
+        rr=objective.SDF_DEFAULTS["robot_radius_world"] * scale, inputs=kw.get("inputs"),
+        cache=kw.get("cache"), keep=kw.get("keep", 32), log=log,
+    )  # fmt: skip
+    first = scenes(role.worlds[0])
+    m = objective.sdf_meta(first.scene, meta)
+    if not meta:
+        m.update(kind="task", carrot_m=36.0, col_margin_m=0.4, col_temp_m=0.4, reach_tol_m=reach_m)
+    scenes.rr = m["rr"]
+    nsub = int((meta or {}).get("nsub", 3))
+    carrot = float(m.get("carrot_m", 36.0)) * scale
+    drive = dict(rr=m["rr"], d_hat=m["d_hat"], dt=m["dt"], vmax=m["vmax"], nsub=nsub,
+                 ticks=int(kw.get("drive_ticks", 1000)), reach_tol=reach_m * scale, carrot=carrot)  # fmt: skip
+    pair_m = kw.get("pair_m", W.PAIR_M)
+    n = int(kw.get("pairs_per_world", 64))
+    seed = int(kw.get("pair_seed", 777))
+    out = {c: {} for c in cases}
+    if "worlds" in out:
+        out["worlds"] = {k: {a: {} for a in models} for k in DIRECTION["worlds"]}
+    if "objective-worlds" in out:
+        out["objective-worlds"] = {t: {a: {} for a in models} for t in objective.SDF_TERMS}
+    records: dict = {}
+    for w in role.worlds:
+        ws = scenes(w)
+        got = W.payload_pairs(ws, role.payloads.get(w.id))
+        starts, goals = got if got is not None else W.world_pairs(
+            ws, n, seed, rr=m["rr"], pair_m=pair_m
+        )  # fmt: skip
+        units = [f"{w.short}{W.UNIT_SEP}{k}" for k in range(len(starts))]
+        rec = dict(w.record(), digest=ws.digest, pairs=len(units))
+        rec["from"] = "manifest" if got is not None else "drawn"
+        records[w.short] = rec
+        for a, model in models.items():
+            if "worlds" in out:
+                with objective.scoring(model):
+                    d = sdf_eval.seek_drive(model, ws.scene, starts, goals, **drive)
+                per = {
+                    "reach": d["reached"].astype(float),
+                    "clean_reach": sdf_eval.clean_reach(d).astype(float),
+                    "pen": (d["pen_ticks"] > 0).astype(float),
+                    "gap_m": d["gap_m"],
+                    "min_clear_m": d["min_clear_m"],
+                    "time_to_goal_s": [
+                        float(t * m["dt"]) if r else None
+                        for t, r in zip(d["ticks_to_goal"], d["reached"], strict=True)
+                    ],
+                }
+                for k, v in per.items():
+                    out["worlds"][k][a].update(
+                        {
+                            u: (None if x is None else float(x))
+                            for u, x in zip(units, v, strict=True)
+                        }
+                    )
+            if "objective-worlds" in out:
+                terms = objective.sdf_terms(model, ws.scene, starts, goals, **m)
+                for t in objective.SDF_TERMS:
+                    out["objective-worlds"][t][a].update(
+                        {u: float(x) for u, x in zip(units, terms[t], strict=True)}
+                    )
+        log(f"world {w.short} ({w.kind}): {len(units)} pairs scored")
+    if notes is not None:
+        what = f"split {W.short(role.split)} role {role.role!r}" if role.split else "data worlds"
+        if role.sealed:
+            what += f", sealed set {W.short(role.sealed)}"
+        fams = sorted({r["family"][:12] for r in records.values() if r["family"]})
+        common = [
+            f"{len(records)} worlds ({what}); families {', '.join(fams) or '-'}",
+            f"{n} pairs a world, seed {seed}, {pair_m[0]:g}-{pair_m[1]:g} m apart",
+            f"sim frame {1.0 / scale:g} m per unit; grid {scenes.cell_m:g} m",
+        ]
+        if "worlds" in out:
+            notes["worlds"] = common + [f"seek drive {drive['ticks']} ticks, arrival within "
+                                        f"{reach_m:g} m"]  # fmt: skip
+        if "objective-worlds" in out:
+            notes["objective-worlds"] = common + [
+                "rollout " + ", ".join(f"{k} {_fmt(v)}" for k, v in m.items())
+            ]
+    return out, records
+
+
 def load_models(arms: list[ArmSpec]) -> dict:
     """Each arm's policy; a constant arm takes its input layout from the first policy arm."""
     models: dict = {}
@@ -266,7 +438,12 @@ def evaluate_arms(arms: list[ArmSpec], seeds, cases=DEFAULT_CASES, notes=None, *
     ``val_frac``, ``val_seed``, ``val_blocks``, ``pairs``, ``pair_seed``, ``meta_from``
     (objective-sdf);
     ``grid``, ``horizon``, ``heldout_agents``, ``heldout_seed``, ``rollout``, ``w_coll``,
-    ``window`` (objective-coef). ``notes`` (a dict) receives each loss case's description."""
+    ``window`` (objective-coef); ``worlds``, ``role``, ``families``, ``registry``, ``sealed``,
+    ``sealed_store``, ``campaign``, ``again``, ``data_worlds``, ``max_worlds``,
+    ``pairs_per_world``, ``pair_seed``, ``pair_m``, ``reach_m``, ``drive_ticks``, ``cell_m``,
+    ``inputs``, ``cache``, ``keep`` (the world cases, :func:`score_worlds`; ``worlds_out``, a
+    dict, receives each world case's world records). ``notes`` (a dict) receives each loss
+    case's description."""
     bad = [c for c in cases if c not in CASES]
     if bad:
         raise ValueError(f"unknown case {bad[0]!r} (cases: {', '.join(CASES)})")
@@ -275,8 +452,18 @@ def evaluate_arms(arms: list[ArmSpec], seeds, cases=DEFAULT_CASES, notes=None, *
     models = load_models(arms)
     seeds = list(seeds)
     values: dict = {}
+    world_cases = [c for c in cases if c in WORLD_CASES]
+    if world_cases:
+        got, records = score_worlds(
+            models, world_cases, meta=checkpoint_meta(arms, kw.get("meta_from")), notes=notes,
+            **{k: v for k, v in kw.items() if k != "meta_from"},
+        )  # fmt: skip
+        if kw.get("worlds_out") is not None:
+            kw["worlds_out"].update({c: records for c in world_cases})
     for case in cases:
-        if case == "coef":
+        if case in WORLD_CASES:
+            values[case] = got[case]
+        elif case == "coef":
             values[case] = score_coef(
                 models,
                 seeds,
@@ -328,8 +515,10 @@ def markdown(table: dict) -> str:
     lines = []
     for res in table["results"]:
         unit = res.get("unit", "seed")
+        where = f" in {len(res['worlds'])} worlds" if res.get("worlds") else ""
         lines += [
-            f"\n## {res['case']}  ({res['episodes']} {unit}s, paired; diff to {table['reference']})\n",
+            f"\n## {res['case']}  ({res['episodes']} {unit}s{where}, paired; diff to "
+            f"{table['reference']})\n",
             "| metric | " + " | ".join(names) + " |",
             "|---|" + "---|" * len(names),
         ]
@@ -352,6 +541,8 @@ def markdown(table: dict) -> str:
     lines.append(
         "\nmean [95% bootstrap CI]; diff: paired difference to the reference (* = CI excludes 0)"
     )
+    if any(res.get("worlds") for res in table["results"]):
+        lines.append("on worlds: the CIs resample worlds, then pairs within them")
     return "\n".join(lines)
 
 
@@ -412,6 +603,30 @@ def main(argv=None) -> int:
     g.add_argument("--rollout", choices=objective.ROLLOUTS, default="surrogate")
     g.add_argument("--w-coll", type=float, help="collision weight (the trainer's: 6 / 3)")
     g.add_argument("--window", type=int, help="BPTT window (the trainer's: 7 / 6)")
+    g = ap.add_argument_group("worlds and objective-worlds cases (worlds named by id)")
+    g.add_argument("--worlds", metavar="SPLIT.json", help="a split (cvc.world_split/1)")
+    g.add_argument("--role", default="test", help="the split's role scored (test)")
+    g.add_argument("--family", action="append", default=[], help="a family file (default: "
+                   "those beside the split)")  # fmt: skip
+    g.add_argument("--registry", action="append", default=[], help="specs of worlds listed by "
+                   "id, one a line (default: worlds.jsonl beside the split)")  # fmt: skip
+    g.add_argument("--sealed", metavar="DIGEST", help="a sealed manifest's digest (else the "
+                   "role's, when it is sealed)")  # fmt: skip
+    g.add_argument("--sealed-store", metavar="DIR", help="the sealed store it opens from")
+    g.add_argument("--campaign", help="the campaign the open is logged for (once each)")
+    g.add_argument("--again", action="store_true", help="open it again for the same campaign")
+    g.add_argument("--data-world", action="append", default=[], metavar="BUNDLE",
+                   help="a city bundle with its nav_sdf.npz, scored as a data world (repeatable)")  # fmt: skip
+    g.add_argument("--max-worlds", type=int, help="score this many of the role's worlds, drawn "
+                   "with --pair-seed (default all)")  # fmt: skip
+    g.add_argument("--pairs-per-world", type=int, default=64, help="pairs per world (64)")
+    g.add_argument("--pair-m", default="300,600", help="start to goal, LO,HI metres (300,600)")
+    g.add_argument("--reach-m", type=float, default=15.0, help="arrival within, metres (15)")
+    g.add_argument("--drive-ticks", type=int, default=1000, help="seek drive ticks (1000)")
+    g.add_argument("--world-cell-m", type=float, default=2.0, help="the grid's spacing, m (2)")
+    g.add_argument("--world-input", action="append", default=[], metavar="NAME=PATH",
+                   help="a spec's input here (building_library=buildings.glb)")  # fmt: skip
+    g.add_argument("--world-cache", help="keep each world's SDF here by its id")
     args = ap.parse_args(argv)
 
     arms = [parse_arm(a) for a in args.arm]
@@ -425,8 +640,18 @@ def main(argv=None) -> int:
         ap.error("objective-sdf needs --sdf")
     if "objective-sdf" in cases and not (args.split_history or args.val_frac):
         ap.error("objective-sdf needs the run's held-out split: --split-history or --val-frac")
+    if any(c in WORLD_CASES for c in cases) and not (args.worlds or args.sealed or args.data_world):
+        ap.error("the world cases need --worlds SPLIT.json, --sealed DIGEST or --data-world")
+    try:
+        pair_m = tuple(float(x) for x in args.pair_m.split(","))
+        inputs = dict(t.split("=", 1) for t in args.world_input)
+    except ValueError:
+        ap.error("--pair-m is LO,HI metres; --world-input is NAME=PATH")
+    if len(pair_m) != 2:
+        ap.error("--pair-m is LO,HI metres")
     seeds = list(range(args.seed_base, args.seed_base + args.seeds))
     notes: dict = {}
+    world_records: dict = {}
     values = evaluate_arms(
         arms,
         seeds,
@@ -454,6 +679,24 @@ def main(argv=None) -> int:
         rollout=args.rollout,
         w_coll=args.w_coll,
         window=args.window,
+        worlds=args.worlds,
+        role=args.role,
+        families=args.family,
+        registry=args.registry,
+        sealed=args.sealed,
+        sealed_store=args.sealed_store,
+        campaign=args.campaign,
+        again=args.again,
+        data_worlds=args.data_world,
+        max_worlds=args.max_worlds,
+        pairs_per_world=args.pairs_per_world,
+        pair_m=pair_m,
+        reach_m=args.reach_m,
+        drive_ticks=args.drive_ticks,
+        cell_m=args.world_cell_m,
+        inputs=inputs,
+        cache=args.world_cache,
+        worlds_out=world_records,
     )
     settings = {k: v for k, v in vars(args).items() if k not in ("arm", "out", "label")}
     meta = {"tool": "grl_snam.tools.arms_eval", "settings": settings}
@@ -471,6 +714,7 @@ def main(argv=None) -> int:
         n_boot=args.boot,
         seed=args.boot_seed,
         meta=meta,
+        worlds=world_records or None,
     )
     print(markdown(table))
     if args.out:

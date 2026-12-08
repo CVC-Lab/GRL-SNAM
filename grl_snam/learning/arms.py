@@ -22,7 +22,10 @@ reference, the reference being the first arm unless named), so one table reader 
 per-seed ``seeds``/``values``, ``direction`` and ``primary`` are additions. A case may also say
 its ``family`` (``"task"``, a task metric, or ``"loss"``, a trainer's held-out loss terms, which
 ``grl-snam learn-report`` claims on as loss terms) and its ``unit`` (``"seed"``, ``"pair"``,
-``"start"``).
+``"start"``). A case scored on worlds named by id (``grl-snam arms-eval --worlds``) names each
+unit ``<short world id>:<k>`` and records its ``worlds``: per short id, the full id, the family,
+the kind (generated or data), the digest and how many pairs; its intervals resample worlds,
+then pairs within them (:func:`grl_snam.learning.stats.nested_bootstrap_ci`).
 
 One table is one trained policy against its arms. A run with several training seeds is one table
 per seed; :func:`runs_paired_diff` pools them, resampling the runs and the units (a two-level
@@ -39,6 +42,14 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .stats import ALPHA, N_BOOT, as_rng, paired_diff, summarize
+
+
+def unit_world(unit) -> str:
+    """The short id of the world a unit ``<short id>:<k>`` was scored on (``""`` for a unit that
+    names none: a seed)."""
+    w, sep, _ = str(unit).partition(":")
+    return w if sep else ""
+
 
 ARMS_SCHEMA = "grl_snam.arms/v1"
 
@@ -227,13 +238,16 @@ def arms_table(
     n_boot: int = N_BOOT,
     seed: int = 1,
     meta: Mapping | None = None,
+    worlds: Mapping[str, Mapping] | None = None,
 ) -> dict:
     """``grl_snam.arms/v1`` from ``values[case][metric][arm] = {unit: value}``.
 
     ``arms`` fixes the column order, ``reference`` the arm the paired differences are taken to
     (default the first). ``direction[metric]`` is ``"up"`` (higher is better) or ``"down"``;
     ``primary[case]`` names the metrics a claim is made on; ``family[case]`` and ``unit[case]``
-    are written to the case when given. The bootstrap draws come from one
+    are written to the case when given. ``worlds[case]`` (per short world id, its record) marks a
+    case scored on worlds: its units are ``<short id>:<k>``, and its intervals are nested (worlds,
+    then pairs). The bootstrap draws come from one
     generator seeded ``seed``, consumed case by case, metric by metric, arm by arm (the arm's CI,
     then its paired difference's), as the A/B harness does.
     """
@@ -247,6 +261,7 @@ def arms_table(
     for case, metrics in values.items():
         units: list = []
         out_metrics: dict = {}
+        nested = bool(worlds and case in worlds)
         for metric, per_arm in metrics.items():
             base = per_arm.get(ref, {})
             mo: dict = {}
@@ -257,11 +272,12 @@ def arms_table(
                 for u in got:
                     if u not in units:
                         units.append(u)
-                entry = summarize(got.values(), n_boot, rng)
+                groups = [unit_world(u) for u in got] if nested else None
+                entry = summarize(got.values(), n_boot, rng, groups=groups)
                 entry["seeds"] = list(got.keys())
                 entry["values"] = [_jsonable(v) for v in got.values()]
                 if a != ref:
-                    d = paired_diff(base, got, n_boot, rng)
+                    d = paired_diff(base, got, n_boot, rng, group=unit_world if nested else None)
                     if d is not None:
                         entry["paired_diff"] = d
                 mo[a] = entry
@@ -280,6 +296,8 @@ def arms_table(
             res["family"] = family[case]
         if unit and case in unit:
             res["unit"] = unit[case]
+        if nested:
+            res["worlds"] = {k: dict(v) for k, v in worlds[case].items()}
         results.append(res)
     return {
         "schema": ARMS_SCHEMA,
@@ -319,6 +337,12 @@ def case_result(table: Mapping, case: str) -> Mapping | None:
     return next((r for r in table.get("results", []) if r.get("case") == case), None)
 
 
+def case_worlds(table: Mapping, case: str) -> dict:
+    """``{short id: record}`` of the worlds a case was scored on (empty for a case of seeds)."""
+    res = case_result(table, case)
+    return dict((res or {}).get("worlds") or {})
+
+
 # --------------------------------------------------------------------------- several runs
 
 
@@ -343,6 +367,7 @@ def runs_paired_diff(
     n_boot: int = N_BOOT,
     rng: random.Random | int | None = None,
     alpha: float = ALPHA,
+    group=None,
 ) -> dict | None:
     """``arm - reference`` over several runs, each a pair of ``{unit: value}`` (run ``k``'s
     reference and arm). A cell is a (run, unit) both sides have; the mean is over the cells.
@@ -351,9 +376,11 @@ def runs_paired_diff(
     (the union of the runs' units), both with replacement, and takes the mean over the drawn
     cells, so runs that share their held-out units are resampled unit by unit together. The
     draws come from a numpy generator seeded from ``rng``; the percentiles are
-    :func:`grl_snam.learning.stats.bootstrap_ci`'s. Returns ``{"mean", "ci95", "n", "runs",
-    "per_run"}`` (``n`` cells; ``per_run`` each run's own mean difference, ``None`` when it has
-    no cell), or ``None`` when no cell pairs."""
+    :func:`grl_snam.learning.stats.bootstrap_ci`'s. ``group`` (a function of a unit: its world)
+    nests the units: each draw then resamples the runs, the groups, and the units within each
+    drawn group (with one group, exactly the draws without it). Returns ``{"mean", "ci95", "n",
+    "runs", "per_run"}`` (``n`` cells; ``per_run`` each run's own mean difference, ``None`` when
+    it has no cell), or ``None`` when no cell pairs."""
     import numpy as np
 
     if len(reference) != len(arm):
@@ -371,11 +398,12 @@ def runs_paired_diff(
     per_run = [float(dz[k][mask[k]].mean()) if any(mask[k]) else None for k in range(len(diffs))]
     S, P = dz.shape
     gen = np.random.default_rng(rng.getrandbits(63))
+    draw_units = _unit_draw(units, group, P)
     means = np.empty(n_boot)
     for lo in range(0, n_boot, 500):
         b = min(500, n_boot - lo)
         cs = np.stack([np.bincount(gen.integers(0, S, S), minlength=S) for _ in range(b)])
-        cu = np.stack([np.bincount(gen.integers(0, P, P), minlength=P) for _ in range(b)])
+        cu = np.stack([draw_units(gen) for _ in range(b)])
         num = ((cs @ dz) * cu).sum(1)
         den = ((cs @ m) * cu).sum(1)
         with np.errstate(invalid="ignore", divide="ignore"):
@@ -393,9 +421,38 @@ def runs_paired_diff(
     return {"mean": mean, "ci95": ci, "n": int(m.sum()), "runs": S, "per_run": per_run}
 
 
+def _unit_draw(units, group, P):
+    """One resample's count per unit: ``P`` draws of the units, or, with ``group`` and more than
+    one group, the groups resampled and each drawn group's units within it."""
+    import numpy as np
+
+    names = list(dict.fromkeys(group(u) for u in units)) if group is not None else []
+    if len(names) <= 1:
+        return lambda gen: np.bincount(gen.integers(0, P, P), minlength=P)
+    at = {g: i for i, g in enumerate(names)}
+    gid = np.asarray([at[group(u)] for u in units])
+    order = np.argsort(gid, kind="stable")
+    sizes = np.bincount(gid, minlength=len(names))
+    starts = np.concatenate([[0], np.cumsum(sizes)[:-1]])
+    G = len(names)
+
+    def draw(gen):
+        ws = gen.integers(0, G, G)
+        sz = sizes[ws]
+        idx = np.repeat(starts[ws], sz) + (gen.random(int(sz.sum())) * np.repeat(sz, sz)).astype(
+            np.int64
+        )
+        return np.bincount(order[idx], minlength=P)
+
+    return draw
+
+
 def runs_summary(
-    per_run: Sequence[Mapping], n_boot: int = N_BOOT, rng: random.Random | int | None = None
+    per_run: Sequence[Mapping],
+    n_boot: int = N_BOOT,
+    rng: random.Random | int | None = None,
+    group=None,
 ) -> dict | None:
     """One arm's mean and two-level CI over several runs (:func:`runs_paired_diff` to 0)."""
     zero = [{u: 0.0 for u in d} for d in per_run]
-    return runs_paired_diff(zero, per_run, n_boot, rng)
+    return runs_paired_diff(zero, per_run, n_boot, rng, group=group)
