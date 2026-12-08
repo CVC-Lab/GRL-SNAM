@@ -105,6 +105,9 @@ depends:
     # as the per-interpreter pycvc-gl columns, which pull in libcvc + numpy
     # transitively.
     - name: pycvc-gl-cp313
+      # 4.0.14: libcvc's world identity (world_spec, families and splits, WORLD_IDENTITY
+      # WI1-WI4), which `grl-snam train --worlds` and its tests need (#226).
+      version: ">=4.0.14"
     - name: numpy-cp313
     # The surrogate-dynamics numerics + the grl-snam-selftest correctness demo
     # need torch (CPU). The visual lab path (pycvc-gl) does not.
