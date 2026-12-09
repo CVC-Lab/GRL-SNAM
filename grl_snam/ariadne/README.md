@@ -437,8 +437,8 @@ north of each floor names its arm.
     senses only the walls, the doors and the risk. In crossing the two pass through each other
     on the south corridor (at 63.5 s with CoPH, at 104.8 s with communication off). The tour
     shows the first pass close up and says why. The status line says so whenever two driving
-    agents overlap, and a finished run's status line counts the contacts (the cars' outlines
-    overlapping) and the closest approach, apart from wall hits. In hazard both cars end on the
+    agents overlap, and a finished run's status line counts the contacts (the robots' discs
+    overlapping) and the closest approach, apart from wall hits. In hazard both robots end on the
     same goal, overlapping.
   - The video is on GRL-SNAM's Pages site, on the CoPH poster (`pages/site/coph/`).
   - [`docs/coph-guide.md`](../../docs/coph-guide.md) is the demo's guide for the CoPH researchers:

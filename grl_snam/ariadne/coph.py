@@ -21,8 +21,8 @@ The two arms run on the same seed and stand side by side, communication off on t
   its sensor disc, and a nameplate north of each floor naming its arm;
 - **the doors** (crossing): full-width slabs, drawn once an agent of that arm has sensed or been
   told about them;
-- **the agents:** RoboRacer-sized cars (0.58 m) at the point's position, heading along its
-  velocity, for display only; the Humvee model scaled down when it is installed, else a box;
+- **the agents:** round omnidirectional robots (0.30 m in radius) at the point's position,
+  heading along its velocity, for display only (CoPH drives a point);
 - **packets:** an arc from sender to receiver at delivery, green when the receiver's gate accepted
   the update that took it in, red when not, as wide as its bytes;
 - **the panels:** per agent, its status, version, ``pi`` (risk, barrier), damping, accepts and
@@ -107,7 +107,7 @@ REFERENCE = {
     "crossing": "Established by the reference (CoPH-Sense c1f1ff3, its own runs: 2 seeds x 4 arms, "
     "16/16 goals, no wall hit): sharing what each agent senses saves the team 27.1 m of detour, "
     "on both seeds (28.0 m predicted in advance). The agents are points to each other, so their "
-    "cars may overlap.",
+    "robots may overlap.",
     "hazard": "Established by the reference (CoPH-Sense c1f1ff3, its own runs: 1 seed x 4 scenes x "
     "8 arms, 64/64 goals): with the scout's field shared, the carrier's worst-case excess cost is "
     "4.6, against 68.1 with no communication ('severe': 0.0 against 68.1).",
@@ -192,11 +192,10 @@ COLORS = ((0.93, 0.45, 0.13), (0.16, 0.47, 0.85))  # agent 0, agent 1
 ACCEPT, REJECT = (0.15, 0.75, 0.25), (0.86, 0.16, 0.16)
 GAP = 3.0  # metres between the two arms' floors
 PLATE = 1.6  # metres of nameplate north of each floor
-CAR = (0.58, 0.30, 0.25)  # a RoboRacer's length, width and height (m)
 ARC_SECONDS = 2.5  # how long a delivered packet's arc stays up (simulated time)
 ARCS = 12  # arc nodes per arm
 COVERAGE_ARC = (0.20, 0.82, 0.92)  # demo 2c: a coverage message's arc
-ROBOT = (0.30, 0.14)  # demo 2c: a round omnidirectional robot's radius and height (m)
+ROBOT = (0.30, 0.14)  # every demo's agent: a round omnidirectional robot's radius, height (m)
 SPILL_RING, CLEANED_RING = (0.10, 0.55, 0.95), (0.20, 0.78, 0.30)  # demo 2c: out, cleaned
 COVERAGE_ARMS = 3  # demo 2c shows its three arms side by side
 
@@ -944,23 +943,6 @@ def _pose(x, y, heading, z=0.0, scale=1.0):
 HIDDEN = _pose(0.0, 0.0, 0.0, z=-50.0, scale=1e-3)
 
 
-def _car_model(host):
-    """The Humvee's model at a RoboRacer's length, or None (then each car is a box)."""
-    try:
-        from pycvc_gl.scenes import find_vehicle_model
-        from pycvc_gl.vehicle import VehicleModel
-
-        path = find_vehicle_model()
-    except Exception:  # noqa: BLE001 - none installed
-        return None
-    if not path:
-        return None
-    try:
-        return VehicleModel(host.app, path, CAR[0])  # pycvc_gl 3.7.13+
-    except TypeError:
-        return VehicleModel(path, CAR[0])
-
-
 def _font(size):
     from PIL import ImageFont
 
@@ -1055,7 +1037,7 @@ def fit(width, height, box, region, elevation=55.0, azimuth=-90.0, margin=0.96):
 
 
 class View:
-    """Both arms' scenes: floors, nameplates, doors, cars, goals, tracks and packet arcs, and
+    """Both arms' scenes: floors, nameplates, doors, robots, goals, tracks and packet arcs, and
     the camera's poses (:meth:`pose_for`)."""
 
     def __init__(self, host, demo, timelines, size=DEFAULT_SIZE, floors=None, plates=None):
@@ -1075,7 +1057,6 @@ class View:
         self.pose, self.last_view = None, ("overview",)
         self.sync_size(refit=False)
         lab = host.lab
-        model = None if self.coverage else _car_model(host)
         for k, (tl, floor, ox) in enumerate(zip(timelines, self.floors, self.offsets)):
             v, t, uv = _quad(floor.x0 + ox, floor.x1 + ox, floor.y0, floor.y1)
             lab.add_mesh(f"floor_{k}", v, t, color=(1.0, 1.0, 1.0), uvs=uv)
@@ -1096,12 +1077,7 @@ class View:
                 host.scene.getGraphics(f"door_{k}_{name}").setTransform(HIDDEN)
             for i in range(2):
                 colour = COLORS[i]
-                if self.coverage:
-                    lab.add_mesh(f"car_{k}_{i}", *_robot(*ROBOT), color=colour)
-                elif model is not None:
-                    model.add(host.scene, f"car_{k}_{i}", colour)
-                else:
-                    lab.add_mesh(f"car_{k}_{i}", *_box(*CAR), color=colour)
+                lab.add_mesh(f"car_{k}_{i}", *_robot(*ROBOT), color=colour)
                 gx, gy = tl.spec["goals"][i]
                 lab.add_mesh(f"goal_{k}_{i}", *_pyramid(0.35), color=colour)
                 host.scene.getGraphics(f"goal_{k}_{i}").setTransform(
