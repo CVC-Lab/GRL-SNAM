@@ -401,9 +401,11 @@ def report(args) -> int:
         "global_best": sw.label(g_all), "global_best_clean_reach": float(means[g_all]),
         "families": fams,
         "pooled_headroom": float(pooled.mean()), "pooled_ci": list(interval(pooled_b)),
-        "passes": any(r["passes"] for r in fams),
+        "passes_family": any(r["passes"] for r in fams),
+        "passes_pooled": bool(pooled.mean() > 0.01 and interval(pooled_b)[0] > 0.0),
         "chaos": chaos,
     }  # fmt: skip
+    out["passes"] = out["passes_family"] or out["passes_pooled"]
     print(markdown(out))
     if args.json:
         Path(args.json).write_text(json.dumps(out, indent=1) + "\n", encoding="utf-8")
@@ -443,8 +445,10 @@ def markdown(r: dict) -> str:
         f"| all (mean of the families) | | | | | | {pt(r['pooled_headroom'])} "
         f"[{pt(r['pooled_ci'][0])}, {pt(r['pooled_ci'][1])}] | | |",
         "",
-        f"pass bar (headroom > 1 point and its CI above 0 in a family): "
-        f"{'PASS: ' + ', '.join(f['family'] for f in r['families'] if f['passes']) if r['passes'] else 'no family'}",
+        "pass bar (headroom > 1 point and its CI above 0): in a family: "
+        + (", ".join(f["family"] for f in r["families"] if f["passes"]) or "none")
+        + f"; over the families' mean: {'yes' if r['passes_pooled'] else 'no'}"
+        + f" -> {'PASS' if r['passes'] else 'no headroom'}",
     ]
     c = r["chaos"]
     lines += ["", "chaos: top constants " + "; ".join(f"{t['constant']} {pct(t['clean_reach'])}"

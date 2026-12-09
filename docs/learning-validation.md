@@ -1787,7 +1787,7 @@ a split: train members 1–9999, validation 10000–10099, test 20000–20099. E
 
 What the navigator sees of a world is its grid (`nav_world_grid`, 2 m), in which buildings, the
 water surface and hard ground are blocked. The relief is not in the 2-D SDF the seek drive steers
-by. It shows only through where the water lies: with the sea at 0 m, a relief floods the same share
+by. It shows only through where the water lies: with the sea at 0 m, a relief floods about the same share
 whatever its `amp_m`. Trees and rocks are not in the grid either.
 
 Member `i` of every family has seed `i`, so the same noise field lies under its relief: scaled by
@@ -1856,7 +1856,16 @@ Two kinds were tried and are not families:
   its pairs with replacement. It then chooses and scores as above.
 - **Pass bar:** in at least one family, headroom_f is above +1.0 point *and* its interval's
   lower end is above 0.
-- **If no family passes:** on this drive, on these kinds of world, a coefficient net can at best
+  - *Amended before any result was seen*, in its own commit after this section's first: **or**
+    the mean of headroom_f over the five families is above +1.0 point and its interval's lower
+    end is above 0.
+  - Why: a test of the report on a synthetic sweep, two families that each want a different
+    constant (90% against 40%), showed the per-family bar alone misses it. The single constant
+    goes to one family's best on some halvings and to the other's on the rest. So each family's
+    headroom is 0 on about half the draws, and neither interval clears 0 (+28 [+0.0, +80] and
+    +33 [+0.0, +75] points). The mean over the families, +30 [+16, +40], does clear it.
+    (`tests/test_family_headroom.py`.)
+- **If neither passes:** on this drive, on these kinds of world, a coefficient net can at best
   match a well-chosen constant. The claim that the net learns must then move to another learned
   part: the escape behaviour, the stage manager, or the planner.
 - **Also reported, with no bar:**
