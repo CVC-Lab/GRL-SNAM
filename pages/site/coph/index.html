@@ -172,18 +172,18 @@
     <table class="numbers">
       <thead><tr><th></th><th>off</th><th>coverage</th><th>+ field</th></tr></thead>
       <tbody>
-        <tr><th>above CoPH</th><td>137&nbsp;±&nbsp;12</td><td>137&nbsp;±&nbsp;35</td><td>108&nbsp;±&nbsp;16</td></tr>
-        <tr><th>in V_task</th><td>151&nbsp;±&nbsp;13</td><td>122&nbsp;±&nbsp;14</td><td>110&nbsp;±&nbsp;7</td></tr>
+        <tr><th>above CoPH</th><td>137&nbsp;±&nbsp;12</td><td>128&nbsp;±&nbsp;23</td><td>112&nbsp;±&nbsp;24</td></tr>
+        <tr><th>in V_task</th><td>151&nbsp;±&nbsp;13</td><td>121&nbsp;±&nbsp;14</td><td>109&nbsp;±&nbsp;7</td></tr>
       </tbody>
     </table>
     <ul>
       <li><b>Shared coverage</b> splits the floor: covered 42&nbsp;±&nbsp;14&nbsp;s sooner, the
-      share both robots covered down from 70&nbsp;% to 34&nbsp;%. But each robot now covers half
+      share both robots covered down from 70&nbsp;% to 31&nbsp;%. But each robot now covers half
       the floor, so the cleaner finds spills in the other half late.</li>
-      <li><b>CoPH's spill field</b> fixes that: the cleaner learns of a spill
-      22&nbsp;±&nbsp;13&nbsp;s sooner, and the task takes 108&nbsp;s against 137&nbsp;s, with no
-      communication or with shared coverage alone.</li>
-      <li><b>The field costs bytes</b>: about 3.6&nbsp;MB an episode, against 51–66&nbsp;kB of
+      <li><b>CoPH's spill field</b> helps with that: the cleaner learns of a spill
+      19&nbsp;±&nbsp;12&nbsp;s sooner. Above CoPH the task takes 112&nbsp;s against 137&nbsp;s
+      with no communication, a gain of 25&nbsp;±&nbsp;25&nbsp;s that only just excludes zero.</li>
+      <li><b>The field costs bytes</b>: about 3.7&nbsp;MB an episode, against 51–62&nbsp;kB of
       coverage messages.</li>
     </ul>
   </article>
@@ -194,8 +194,9 @@
       <li><b>A held-out result.</b> One floor, three spills a seed, 10 seeds: a mechanism
       demo.</li>
       <li><b>Which approach is better.</b> At equal sharing the planner and the task-potential
-      arms differ by 2&nbsp;±&nbsp;16&nbsp;s, which 10 seeds do not resolve; nor do they resolve
-      the field's gain over shared coverage alone in V_task (12&nbsp;±&nbsp;19&nbsp;s).</li>
+      arms differ by 3&nbsp;±&nbsp;23&nbsp;s, which 10 seeds do not resolve. Nor do they resolve
+      the field's gain over shared coverage alone: 16&nbsp;±&nbsp;19&nbsp;s above CoPH and
+      11&nbsp;±&nbsp;19&nbsp;s in V_task.</li>
       <li><b>The reference's backing.</b> The planner, the claims and the robots' spill
       bookkeeping are GRL-SNAM's. As in demo 2a, no gain from replay or the receiver's field
       fitting is established.</li>

@@ -229,10 +229,40 @@ def test_vtask_keeps_its_patrol_target_until_it_gets_there():
     p.visits[p.blocks[47]] = 0.0  # (7, 5): longer ago still
     p.decide(learner, np.array([6.5, 4.5, 0.0, 0.0]), 20.0, 0.12)
     assert (p.mode, p.goal) == ("patrol", 47)
+    p.visit((6.5, 4.5), (6.6, 4.6), 20.12)
     p.decide(learner, np.array([6.6, 4.6, 0.0, 0.0]), 20.12, 0.12)  # (7, 5) is its nearest now
     assert p.goal == 47
+    p.visit((6.6, 4.6), (6.9, 4.9), 20.24)
     p.decide(learner, np.array([6.9, 4.9, 0.0, 0.0]), 20.24, 0.12)  # there: the next oldest
     assert p.goal == 0
+
+
+def test_a_patrol_goal_is_reached_once_its_block_is_swept():
+    """A patrol goal used to count as reached 0.3 m from its node. A robot that came in at an
+    angle turned back with a far cell unswept, so the block stayed the oldest, and the cleaner went
+    back and forth between two such blocks (seed 81001, coverage at 15 kB)."""
+    p, learner, x = _robot(0)
+    p.visits[:] = 10.0
+    p.visits[p.blocks[5]] = 0.0  # (5, 0): visited longest ago
+    p.visits[p.blocks[35]] = 1.0  # (3, 4): next
+    p.decide(learner, np.array([4.0, 1.0, 0.0, 0.0]), 20.0, 0.12)
+    assert (p.mode, p.goal) == ("patrol", 5)
+    p.visit((4.0, 1.0), (4.8, 0.2), 22.0)  # in at an angle, 0.28 m from (5, 0)
+    assert np.sum(p.visits[p.blocks[5]] == 22.0) == 3  # the far cell, (5.25, -0.25), unswept
+    p.decide(learner, np.array([4.8, 0.2, 0.0, 0.0]), 22.0, 0.12)
+    assert (p.mode, p.goal) == ("patrol", 5)
+    p.visit((4.8, 0.2), (4.95, 0.05), 22.12)
+    p.decide(learner, np.array([4.95, 0.05, 0.0, 0.0]), 22.12, 0.12)
+    assert (p.mode, p.goal) == ("patrol", 35)
+    q, learner, x = _robot(0)  # the other robot's sweep counts too, once it has been heard
+    q.visits[:] = 10.0
+    q.visits[q.blocks[5]] = 0.0
+    q.visits[q.blocks[35]] = 1.0
+    q.decide(learner, np.array([4.0, 1.0, 0.0, 0.0]), 20.0, 0.12)
+    cells = tuple((int(c), 21.0) for c in q.blocks[5])
+    q.ingest(SimpleNamespace(visits=cells, claim=(), dried=()), 21.5)
+    q.decide(learner, np.array([4.0, 1.0, 0.0, 0.0]), 21.5, 0.12)
+    assert (q.mode, q.goal) == ("patrol", 35)
 
 
 def test_the_cleaner_goes_to_a_spill_and_the_avoider_leaves_wet_floor_to_it():

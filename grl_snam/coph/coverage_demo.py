@@ -32,8 +32,9 @@ both readings, so both run:
   target toward that goal, descends 0.5 k d(q, U)^2, the squared distance to the uncovered set U.
   U shrinks as either robot covers floor.
 
-Either way the cleaner goes to known spills first. Both robots patrol (the block visited longest
-ago) once their known work is done. :func:`metrics` counts that patrolling as idle time.
+Either way the cleaner goes to known spills first. Both robots patrol once their known work is done:
+each drives to the block visited longest ago, until all four of its cells are swept again.
+:func:`metrics` counts that patrolling as idle time.
 
 **Sharing** (arms, :data:`ARMS`): nothing; a coverage message every 0.96 s (the cells the sender
 visited since its last message, its claim, and the wet floor it found dry since); or the coverage
@@ -123,7 +124,7 @@ SPILL_JITTER = 0.15  # a spill's centre is a node's, moved up to this far on eac
 SPILL_CLEARANCE = (2.0, 2.5)  # from either start, and from each other (m)
 CLEAN_RADIUS = 0.5  # the cleaner cleans a spill whose centre comes within its brush
 WET = 0.3  # a route-field value at or above this counts as wet floor
-REACHED = 0.3  # a goal is reached within this (m)
+REACHED = 0.3  # a goal is reached within this (m); a patrol goal, when its block is swept
 REACHED_CLEAN = 0.15  # a spill node, closer: its spill is within CLEAN_RADIUS of it
 SPILL_PRIORITY = 3.0  # vtask: a known spill's route cost counts a third of a block's
 TTL = 300.0  # the hazard demo's packet lifetime (s)
@@ -380,6 +381,7 @@ class Planner:
         self.sent_dried = {}
         self.tried = set()  # spill nodes the cleaner reached and found still wet
         self.goal = None  # a node index
+        self.goal_since = -math.inf  # when it chose its goal
         self.mode = "start"
         self.run, self.progress = [], -1  # its run, and the last node of it reached
         self.events = []  # goal changes, and what it learned of spills
@@ -567,6 +569,7 @@ class Planner:
         changed = node != self.goal or mode != self.mode
         self.goal, self.mode, self.run = node, mode, [int(n) for n in run]
         if changed:
+            self.goal_since = float(t)
             learner.goal = tuple(map(float, self.nodes[node]))
             self.events.append(
                 dict(kind="goal", time=t, node=node, mode=mode, reason=reason, run=list(self.run))
@@ -593,6 +596,12 @@ class Planner:
     def _reached(self, q):
         if self.goal is None:
             return False
+        if self.mode == "patrol":
+            # A patrol goal is reached when its block is visited: all four cells swept (by
+            # either robot, as far as it knows) since it chose the goal. At REACHED from the
+            # centre a robot that came in at an angle can turn back with a far cell unswept, and
+            # the block then stays the oldest, so the robot keeps coming back to it.
+            return bool(self.last_visit()[self.goal] > self.goal_since)
         reach = REACHED_CLEAN if self.mode == "clean" else REACHED
         return float(np.linalg.norm(q - self.nodes[self.goal])) < reach
 
