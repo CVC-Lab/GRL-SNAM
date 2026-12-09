@@ -315,13 +315,13 @@ def deploy_coph(python: str, cache: Path) -> list[Path]:
     return runs
 
 
-def coph_page(host: Path, page: Path, runs, vehicle: Path | None = None) -> dict:
+def coph_page(host: Path, page: Path, runs) -> dict:
     """The CoPH page at ``page`` (made here): ``grl-snam ariadne coph`` playing back a run file
     per demo (data/<demo>.coph.npz, from :func:`deploy_coph`), opening on its walkthrough. The
     page's ``?demo=crossing``, ``?demo=hazard`` or ``?demo=coverage`` picks the demo (the config's
     url_env sets COPH_ENV, which coph reads in a page); without it, the first of
-    :data:`COPH_DEMOS` it has.
-    ``vehicle`` ships as the scrub page's does (the cars are boxes without it)."""
+    :data:`COPH_DEMOS` it has. Its agents are round robots drawn from a mesh of its own, so it
+    ships no vehicle model."""
     by_demo = {}
     for r in map(Path, runs):
         demo = r.name[: -len(".coph.npz")] if r.name.endswith(".coph.npz") else None
@@ -342,14 +342,6 @@ def coph_page(host: Path, page: Path, runs, vehicle: Path | None = None) -> dict
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(by_demo[demo], dest)
         preload.append(f"data/{demo}.coph.npz")
-    if vehicle is not None:
-        (page / VEHICLE_MODEL).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(vehicle, page / VEHICLE_MODEL)
-        preload.append(VEHICLE_MODEL)
-        with open(page / "THIRD_PARTY_NOTICES.md", "a", encoding="utf-8") as f:
-            f.write("\n" + model_credit(vehicle))
-    else:
-        print("assemble: coph: no Humvee model (--vehicle-model): the page's cars are boxes")
     config = {
         "title": COPH_TITLE,
         "src": "main.py",
@@ -767,7 +759,7 @@ def main(argv=None) -> int:
         elif a.scrub_only:
             scrub_page(a.host, a.out, reports, vehicle)
         elif a.coph_only:
-            coph_page(a.host, a.out, coph_runs, vehicle)
+            coph_page(a.host, a.out, coph_runs)
         elif a.coph_native_only:
             coph_native_page(a.host, a.out, a.coph_native)
         else:
@@ -786,7 +778,7 @@ def main(argv=None) -> int:
             else:
                 drop_card(a.out, SCRUB_AUSTIN_CARD, SCRUB_AUSTIN_IMG)
             if coph_runs is not None:
-                coph_page(a.host, a.out / COPH_PAGE, coph_runs, vehicle)
+                coph_page(a.host, a.out / COPH_PAGE, coph_runs)
             else:  # the poster without its links to a page the site does not have
                 drop_card(a.out / "coph", COPH_LIVE, picture=None)
             if a.coph_native is not None:

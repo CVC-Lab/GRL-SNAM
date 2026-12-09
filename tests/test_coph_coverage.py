@@ -420,12 +420,10 @@ def test_encounters_counts_the_bodies_overlapping():
     e = timeline("coverage", east, west).encounters()
     assert len(e["contacts"]) == 1 and e["closest"] == pytest.approx(0.0, abs=1e-9)
     assert timeline("coverage", east, beside).encounters()["contacts"] == []  # 0.65 m > 0.60 m
-    # Cars are long, not wide: side by side at 0.35 m they clear, nose to nose at 0.5 m they touch.
+    # Demo 2a's agents are the same round robots: 0.65 m apart they clear, 0.35 m apart they touch.
+    assert timeline("crossing", east, beside).encounters()["contacts"] == []
     alongside = [(4.0 - 0.1 * k, 0.35) for k in range(41)]
-    assert timeline("crossing", east, alongside).encounters()["contacts"] == []
-    nose = [(4.5, 0.0)] * 41
-    tl = timeline("crossing", east, nose)
-    assert len(tl.encounters()["contacts"]) == 1
+    assert len(timeline("crossing", east, alongside).encounters()["contacts"]) == 1
 
 
 @pytest.fixture(scope="module")

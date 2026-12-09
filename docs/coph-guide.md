@@ -108,7 +108,7 @@ The numbers refer to the picture at the top.
    - **grey:** the run's state: finished or running, goals, wall hits, and where the run came
      from. A wall hit is an agent's step ending in geometry, which ends its run; the reference's
      "collisions" are these. Once the run is finished it also counts the contacts between the
-     agents (their drawn cars overlapping) and their closest approach, and whenever two driving
+     agents (their drawn robots overlapping) and their closest approach, and whenever two driving
      agents are within 0.3 m it says they pass through each other: CoPH-Stagewise models no
      contact between agents.
 2. **CoPH**, the controls.
@@ -157,8 +157,8 @@ The numbers refer to the picture at the top.
 
 ![The CoPH arm of the crossing at 6.0 s, close up](img/coph/floor.jpg)
 
-1. **A car.** Each agent is drawn as a car, the Humvee's model scaled to a RoboRacer's 0.58 m (a
-   box when the model is not installed), heading along its velocity. The car is for display only:
+1. **A robot.** Each agent is drawn as a round omnidirectional robot, 0.30 m in radius, the same
+   as demo 2c's, with a bump at its front showing its heading. The robot is for display only:
    CoPH drives a point. Agent 0 is orange and agent 1 blue, in every arm.
 2. **The sensor disc**, 1.25 m around a driving agent: what it can sense.
 3. **The kept stages**: an outline per stage the agent keeps, in its colour, the newest brightest.
@@ -691,7 +691,7 @@ host). cvcpkg installs both. Run this checkout's code with them:
 
 ```bash
 git clone https://github.com/CVC-Lab/GRL-SNAM && cd GRL-SNAM
-cvcpkg install grl-snam-cp312 vehicle-humvee --prefix ./env && . ./env/bin/activate
+cvcpkg install grl-snam-cp312 --prefix ./env && . ./env/bin/activate
 export PYTHONPATH=$PWD
 ```
 

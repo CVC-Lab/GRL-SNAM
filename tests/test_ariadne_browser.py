@@ -280,10 +280,9 @@ def test_the_coph_page_plays_back_a_run_file_per_demo(tmp_path, site):
     assert config["args"] == ["coph", "crossing", "--from", "data/{demo}.coph.npz", "--tour"]
     assert config["url_env"] == {"demo": {"env": "GRL_SNAM_COPH_DEMO",
                                           "match": "^(crossing|hazard)$"}}  # fmt: skip
-    model = Path(sys.executable).resolve().parent.parent / assemble.VEHICLE_MODEL
     assert config["preload"] == ["grl_snam_web.zip", "data/crossing.coph.npz",
-                                 "data/hazard.coph.npz",
-                                 *([assemble.VEHICLE_MODEL] if model.is_file() else [])]  # fmt: skip
+                                 "data/hazard.coph.npz"]  # fmt: skip
+    assert not (out / assemble.VEHICLE_MODEL).exists()  # round robots: no vehicle model
     assert all((out / f).is_file() for f in config["preload"])
     from grl_snam.ariadne import coph
 
