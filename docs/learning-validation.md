@@ -14,6 +14,12 @@ task curve now rises on every seed, by less than the test pairs can resolve.
 Held-out reach rises by 4 or 12 points, every seed. On Austin that is the centre's gain; on
 held-out city scenes the undamped-centre net beats every constant, its centre included.
 
+**§11 (2026-12-08, B1) scores the same checkpoints on 8,192 fresh Austin test pairs.** #182's
+seek-drive gain is +0.24 points [−0.07, +0.55]: a third of the 1024-pair estimate, and still
+not separable from zero. The five seeds gain on the same pairs, so resolving it takes more pairs,
+not more seeds. On `sim_world` the same nets gain +1.76 [+1.07, +2.42]*, and +0.97* over a
+constant at their own mean.
+
 **Training on generated worlds** ([training-on-generated-worlds.md](training-on-generated-worlds.md)):
 `grl-snam train --worlds SPLIT.json` trains on libcvc's generated worlds named by id and picks on
 other worlds; `arms-eval --cases worlds` and `learn-report` score and report held out by world and
@@ -1754,6 +1760,184 @@ grl-snam train $SDF -o coef_sdf.pt --steps 4000 --seed $s --threads 1 --device c
 
 # 10.4, 10.5: §9.10's sdf_arms.py and objective_arms.py lines with --constant-at centre=$C, and
 # arms-eval with --arm centre=const:$C
+```
+
+## 11. B1: the Austin gain at 8,192 pairs
+
+Measured 2026-12-08 on `main` at 35ec58f, with no training: §9's and §10's checkpoints, scored
+again on fresh test pairs. Every number has its file in
+[`learning-validation/b1-power/`](learning-validation/b1-power/) and its command in §11.4.
+
+**The question.** §9.6's gain on Austin, +0.6 [−0.2, +1.4] points of seek-drive reach on 1024 test
+pairs, has the size the training curve shows (+0.5 to +0.9 on the pick pairs), but only 16–20 pairs
+change outcome. Is it a small real effect, or nothing? The bar, fixed before scoring: on 8,192
+fresh pairs, #182's seek-drive reach gain over untrained passes if its 95% interval excludes 0
+(a real effect) or its top falls below +0.5 points (at most a small one).
+
+### 11.0 The answer
+
+**On the seek drive, neither, by a hair. On libcvc's navigator, a small real gain.**
+
+- **The seek drive, the bar's metric: the bar is not met.** #182's gain is **+0.24 points
+  [−0.07, +0.55]**:
+  - about a third of what 1024 pairs showed;
+  - the interval still includes zero;
+  - its top misses +0.5 by 0.05.
+- **`sim_world`.** The same nets gain **+1.76 [+1.07, +2.42]***, and +0.97 [+0.33, +1.60]* over a
+  constant at their own mean.
+
+- **The 1024-pair estimate sat high in its own noise.**
+  - Each of the eight 1024-pair chunks alone would have read −0.3, +0.4, +0.5, +0.8, +0.6, +0.6,
+    −1.0 or +0.3.
+  - Per seed the gain is +0.29, +0.17, +0.24, +0.16 and +0.34. Over pairs alone, one seed's
+    interval excludes zero (+0.34 [+0.04, +0.65]); the other four start at −0.02 to −0.15.
+- **More seeds will not settle it; more pairs would.**
+  - The five seeds' gains fall on the same pairs. 198 pairs change outcome on some seed; 136 of
+    them (78 gains, 58 losses) change on all five, and none changes one way on one seed and the
+    other way on another. 92% of the pair-to-pair variance is common to the seeds.
+  - So the five seeds measure about as much as one. The interval that resamples pairs
+    independently within each seed ("nested", §11.3) reads [+0.09, +0.40]: it counts
+    5 × 8,192 independent pairs where there are about 8,192. A two-way model's standard error
+    (seed × pair) is 0.16 points, which matches the interval above and not the nested one.
+  - Seeing +0.24 points with 80% power takes about 27,000 pairs: 3.3 times this test. It would
+    be a new test on a new seed block, not this one extended.
+- **On the seek drive the rest points the same way, and is small.** These measures were not set
+  before scoring:
+  - the trained nets end 1.4 m nearer their goals [−2.4, −0.5]*;
+  - they take +0.38 s longer to arrive [+0.31, +0.46]*;
+  - they beat a constant at their own mean by +0.20 [+0.03, +0.37]*. 61 pairs differ on some
+    seed; averaged over the seeds, 39 favour the net and 22 the constant.
+  - That constant reaches +0.04 points more than untrained. So on fresh pairs, the little #182
+    gains on the seek drive comes from what the net sees, not from its mean. §9.6's opposite
+    reading rested on 4 differing pairs.
+- **On the seek drive §10's runs hold up, a little smaller.**
+  - Over untrained: damped +4.4 [+3.8, +4.9]*, undamped +14.0 [+13.2, +14.9]* (§10.4 had +4.8
+    and +14.9).
+  - Against the centre they were pulled to, both lose: damped −0.5 [−0.8, −0.3]*, undamped
+    −14.4 [−15.4, −13.4]*.
+  - The undamped nets also lose to a constant at their own mean: −0.9 [−1.6, −0.2]*.
+- **The fixed constants tie on the seek drive.**
+  - (2, 0.375, 0.0001) was the best of a 100-constant grid scored on §9.6's own 1024 test pairs.
+    It reaches 57.0% there (checked here on seed 777) and 55.9% on these.
+  - (1, 0.375, 0.0001), §10's undamped centre, chosen on training pairs, reaches 56.6% on seed
+    777's pairs and 56.2% on these. The difference is −0.4 [−1.1, +0.4]. §12 finds the same
+    constant best in every family of generated worlds.
+  - Every trained net is 14–28 points below either constant.
+- **On `sim_world` (3000 ticks) the gain is real, and more than the mean.**
+  - #182 over untrained: +1.76 [+1.07, +2.42]*. §9.6 had +1.5 [−0.2, +3.2].
+  - Every seed's own interval excludes zero: +1.7, +2.0, +2.1, +1.1 and +1.8.
+  - Over a constant at the nets' own mean: +0.97 [+0.33, +1.60]*.
+  - Here only 38% of the pair variance is common to the seeds, since outcomes flip from seed to
+    seed. So the seeds add power on this plant.
+  - #185 over untrained: damped +1.1 [+0.5, +1.6]*, undamped +3.3 [+2.7, +3.9]*. Both tie their
+    own-mean constant and their centre.
+  - The fixed constants still lead #182: −1.2 [−1.9, −0.4]* against (1, 0.375, 0.0001). They tie
+    the undamped nets.
+
+### 11.1 What was run
+
+- **Pairs.** Eight chunks of 1024 from `sdf_eval.heldout_pairs`, test seeds 770000–770007: §9.6's
+  recipe, started in the runs' 16 held-out blocks. All 8,192 pairs are distinct, and seed 777's
+  are not among them.
+- **Arms.** Every arm drives in the 20 m frame, with the runs' physics.
+  - `untrained`: step 0. It is the same net in all three runs, seed for seed.
+  - For #182 (§9) and for #185 damped and undamped (§10): `trained` (the held-out pick), `final`,
+    and `constant_trained` / `constant_final`. The last two are the constant nets that §9.6 and
+    §10.4 built at each net's own mean on the test drive, reused as they are.
+  - Constants: (2, 0.375, 0.0001), (1, 0.375, 0.0001) (the undamped centre) and (1, 0.75, 1)
+    (the damped centre).
+- **Scorers.** The seek drive for 1000 ticks, and `sim_world` for 3000, as in §9.6.
+- **Check.** On seed 777's 1024 pairs, this scorer reproduces §9.6's per-pair arrays bit for bit
+  (seed 0's `trained`, `untrained` and `constant_trained`, on both plants).
+- **Intervals.** As in §9.6 (`stats.paired`): seeds resampled, and pairs resampled with one draw
+  shared by the seeds, since they drove the same pairs. Per seed: pairs only. `*` marks an
+  interval that excludes 0.
+
+### 11.2 Results
+
+Reach %, pooled over five seeds (per seed in `b1.json`):
+
+| plant | untrained | #182 trained | #182 own-mean | #185d trained | damped centre | #185u trained | #185u own-mean | (1, 0.375, 0.0001) | (2, 0.375, 0.0001) |
+|---|---|---|---|---|---|---|---|---|---|
+| seek drive | 27.8 | 28.1 | 27.9 | 32.2 | 32.7 | 41.8 | 42.7 | 56.2 | 55.9 |
+| `sim_world` | 51.1 | 52.9 | 51.9 | 52.2 | 52.3 | 54.5 | 54.5 | 54.1 | 54.4 |
+
+No arm penetrates on either plant.
+
+Reach, points (`*`: the interval excludes 0):
+
+| comparison | seek drive | `sim_world` |
+|---|---|---|
+| **#182 trained − untrained** | **+0.24 [−0.07, +0.55]** | **+1.76 [+1.07, +2.42]*** |
+| #182 final − untrained | +0.25 [−0.06, +0.56] | +2.16 [+1.47, +2.89]* |
+| #182 trained − own-mean constant | +0.20 [+0.03, +0.37]* | +0.97 [+0.33, +1.60]* |
+| #182 final − own-mean constant | +0.21 [+0.03, +0.39]* | +1.23 [+0.50, +1.97]* |
+| #182 trained − (1, 0.375, 0.0001) | −28.2 [−29.2, −27.1]* | −1.2 [−1.9, −0.4]* |
+| #185d trained − untrained | +4.4 [+3.8, +4.9]* | +1.1 [+0.5, +1.6]* |
+| #185d trained − own-mean constant | +0.15 [−0.14, +0.42] | +0.28 [−0.22, +0.79] |
+| #185d trained − centre | −0.5 [−0.8, −0.3]* | −0.0 [−0.7, +0.6] |
+| #185u trained − untrained | +14.0 [+13.2, +14.9]* | +3.3 [+2.7, +3.9]* |
+| #185u trained − own-mean constant | −0.9 [−1.6, −0.2]* | −0.0 [−0.7, +0.6] |
+| #185u trained − centre (1, 0.375, 0.0001) | −14.4 [−15.4, −13.4]* | +0.4 [−0.3, +1.1] |
+| (2, 0.375, 0.0001) − (1, 0.375, 0.0001) | −0.4 [−1.1, +0.4] | +0.3 [−0.5, +1.0] |
+
+#182 trained − untrained, seed by seed on the seek drive (pairs only the trained net / only the
+untrained net reaches): +0.29 (102 / 78), +0.17 (93 / 79), +0.24 (93 / 73), +0.16 (92 / 79),
++0.34 (95 / 67).
+
+### 11.3 The interval, and why seeds add little on the seek drive
+
+A comparison's difference has one value per seed and pair. Its variance splits into:
+- a part common to the seeds, the pair's own: some pairs flip toward training on every seed;
+- a part that differs from seed to seed.
+
+The interval in §11.2 resamples pairs once for all seeds, so it carries the common part at the
+number of pairs. The "nested" interval resamples pairs separately within each seed. That treats
+the common part as if each seed had driven its own pairs, which divides it by the seeds as well.
+
+| reach | common share | standard error, two-way model | nested interval |
+|---|---|---|---|
+| #182 trained − untrained, seek drive | 0.92 | 0.16 points: [−0.06, +0.55] | [+0.09, +0.40]* |
+| #182 trained − own-mean constant, seek drive | 0.93 | 0.09: [+0.03, +0.37]* | [+0.12, +0.28]* |
+| #185d trained − own-mean constant, seek drive | 0.64 | 0.14: [−0.12, +0.41] | [+0.00, +0.29]* |
+| #182 trained − untrained, `sim_world` | 0.38 | 0.30: [+1.18, +2.34]* | [+1.28, +2.19]* |
+
+The two-way model (seed and pair as crossed random effects, one cell each) agrees with the
+interval in §11.2. With seeds as alike as on the seek drive, the nested interval is about half as
+wide as it should be. On `sim_world`, where the seeds differ more, the two come closer. Nesting
+is right where each unit has its own pairs, as the worlds of
+[training-on-generated-worlds.md](training-on-generated-worlds.md) do; it is not right for seeds
+that share one pair set.
+
+### 11.4 Files and commands
+
+| file (`learning-validation/b1-power/`) | what |
+|---|---|
+| `b1.json` | §11.0–11.3: every arm's level and every comparison (both intervals, per seed, per chunk, the two-way model), per plant |
+| `pairs.npz` | the 8,192 pairs (starts and goals in the 20 m frame, test seed per pair) and every arm's per-pair reach on both plants |
+
+`SDF` as in §7. `R` is a run's `runs/retrain` (`R182` is §9.4's; §10.3's are damped and
+undamped), and `A` the directory with that run's `arms_austin_native.constant_*{0..4}.pt` (§9.6,
+§10.4). Every job takes the frame and the held-out blocks from `R182`; they are the same in all
+three runs. `sim_world` needs the grl-snam-cp312 closure (§7).
+
+```bash
+# 11.1, one job per plant, chunk and group of arms; t = 770000..770007, s = 0..4
+#   base:  --arm untrained.$s=$R182/seed$s/coef_sdf.step000000.pt (each s)
+#          --arm best=const:2,0.375,0.0001 --arm fixed1=const:1,0.375,0.0001
+#          --arm centre_d=const:1,0.75,1
+#   run G in 182, 185d, 185u, with its own $R and $A (each s):
+#          --arm G.trained.$s=$R/seed$s/coef_sdf.best_heldout.pt
+#          --arm G.final.$s=$R/seed$s/coef_sdf.pt
+#          --arm G.constant_trained.$s=$A/arms_austin_native.constant_trained$s.pt
+#          --arm G.constant_final.$s=$A/arms_austin_native.constant_final$s.pt
+python experiments/learning_proof/b1_power.py score --sdf $SDF --runs $R182 --scorer seek \
+  --test-seed $t <arms> --out b1/seek/<group>.$t.npz
+python experiments/learning_proof/b1_power.py score --sdf $SDF --runs $R182 --scorer native \
+  --test-seed $t <arms> --out b1/native/<group>.$t.npz
+
+# 11.2, 11.3
+python experiments/learning_proof/b1_power.py report b1 --json b1.json --pairs-out pairs.npz
 ```
 
 ## 12. B0: headroom per world family
