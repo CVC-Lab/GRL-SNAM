@@ -1,0 +1,40 @@
+{
+ "robot_radius_m": 3.0,
+ "families": [
+  {
+   "family": "open",
+   "no_route": 0.019775390625,
+   "no_route_of_unreached": 0.09058823529411765,
+   "best_single": "(1, 0.375, 0.0001)",
+   "best_on_routed": 0.7145703611457036
+  },
+  {
+   "family": "lakes",
+   "no_route": 0.373046875,
+   "no_route_of_unreached": 0.5998427672955975,
+   "best_single": "(1, 0.375, 0.0001)",
+   "best_on_routed": 0.5109034267912772
+  },
+  {
+   "family": "town",
+   "no_route": 0.0205078125,
+   "no_route_of_unreached": 0.12038523274478331,
+   "best_single": "(1, 0.375, 0.0001)",
+   "best_on_routed": 0.7634596211365903
+  },
+  {
+   "family": "city",
+   "no_route": 0.001220703125,
+   "no_route_of_unreached": 0.0,
+   "best_single": "(1, 0.375, 0.0001)",
+   "best_on_routed": 0.8953801026643853
+  },
+  {
+   "family": "shore",
+   "no_route": 0.0048828125,
+   "no_route_of_unreached": 0.022298456260720412,
+   "best_single": "(1, 0.375, 0.0001)",
+   "best_on_routed": 0.7627576054955839
+  }
+ ]
+}

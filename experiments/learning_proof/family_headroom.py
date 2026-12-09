@@ -28,12 +28,14 @@ keeps every pair's outcome:
 pre-registered analysis): the best single constant and each family's best, both chosen on half of
 each family's worlds and scored on the other half (split by world, never by pair), over many
 random halvings, with intervals from a nested bootstrap (worlds, then pairs) around each halving;
-a per-world oracle as an upper bound; and how much of it is chaos.
+a per-world oracle as an upper bound; and how much of it is chaos. ``routes`` says which pairs
+have a route at all.
 
     python experiments/learning_proof/family_headroom.py sweep \\
         --split experiments/families/open.split.json --split experiments/families/lakes.split.json \\
         ... --worlds 32 --pairs 128 --jobs 8 --out b0.npz
     python experiments/learning_proof/family_headroom.py report b0.npz --json b0.report.json
+    python experiments/learning_proof/family_headroom.py routes b0.npz --json b0.routes.json
 """
 
 from __future__ import annotations
@@ -305,6 +307,15 @@ def halving(sw: Sweep, rng, resample: bool) -> dict:
     return out
 
 
+def ranks(x) -> np.ndarray:
+    """Ranks of ``x``, ties given their mean rank (for Spearman's rho)."""
+    x = np.asarray(x)
+    r = np.empty(len(x))
+    r[np.argsort(x, kind="stable")] = np.arange(len(x))
+    _, inv = np.unique(x, return_inverse=True)
+    return (np.bincount(inv, r) / np.bincount(inv))[inv]
+
+
 def interval(x, alpha=0.05):
     x = np.sort(np.asarray(x, np.float64))
     return float(x[int(alpha / 2 * len(x))]), float(
@@ -361,7 +372,15 @@ def report(args) -> int:
             "family_pick_share": float(np.mean(np.array(picks) == kf)),
             "any_constant": float(Cf.max(0).mean()),
             "at_bias": None if kb is None else float(Cf[kb].mean()),
+            "top": [{"constant": sw.label(k), "clean_reach": float(Cf[k].mean())}
+                    for k in np.argsort(-Cf.mean(1), kind="stable")[: args.top]],
         })  # fmt: skip
+    # Descriptive (not pre-registered): how alike the families rank the constants.
+    R = [
+        ranks(sw.C[:, np.concatenate([sw.world_pairs[i] for i in ws])].mean(1))
+        for ws in sw.fam_world
+    ]
+    rho = np.corrcoef(R)
     pooled = np.array([np.mean(r["headroom"]) for r in halves])
     pooled_b = [np.mean(r["headroom"]) for r in boots]
     # The per-world oracle and how much of it is chaos.
@@ -380,6 +399,7 @@ def report(args) -> int:
         "top": [{"constant": sw.label(k), "clean_reach": float(means[k])} for k in top],
         "best_vs_second_differ": float(np.mean(sw.C[b1] != sw.C[b2])),
         "best_vs_second_gap": float(means[b1] - means[b2]),
+        "best_or_second": float(np.maximum(sw.C[b1], sw.C[b2]).mean()),
         "any_of_top": float(sw.C[top].max(0).mean()),
         "any_constant": float(sw.C.max(0).mean()),
         "probes": [],
@@ -394,6 +414,8 @@ def report(args) -> int:
             flips["base_vs_up"] = float(np.mean(sw.C[k] != up))
             flips["base_vs_down"] = float(np.mean(sw.C[k] != down))
             flips["clean_reach"] = float(means[k])
+            # A per-pair choice among three copies of one constant: what chaos alone gives.
+            flips["any_of_copies"] = float(np.maximum.reduce([sw.C[k], up, down]).mean())
         chaos["probes"].append(flips)
     out = {
         "sweep": {k: sw.meta[k] for k in ("role", "seed", "worlds_per_family", "pairs_per_world", "drive", "splits")},
@@ -404,9 +426,65 @@ def report(args) -> int:
         "passes_family": any(r["passes"] for r in fams),
         "passes_pooled": bool(pooled.mean() > 0.01 and interval(pooled_b)[0] > 0.0),
         "chaos": chaos,
+        "rank_agreement": {"families": sw.families, "spearman": np.round(rho, 4).tolist()},
     }  # fmt: skip
     out["passes"] = out["passes_family"] or out["passes_pooled"]
     print(markdown(out))
+    if args.json:
+        Path(args.json).write_text(json.dumps(out, indent=1) + "\n", encoding="utf-8")
+    return 0
+
+
+def routes(args) -> int:
+    """Which of a sweep's pairs have a route at all: start and goal in one 4-connected region of
+    the world's grid where the SDF clears the robot's radius. Remakes (or reads from the cache)
+    each world, checked against the digest the sweep recorded."""
+    from scipy import ndimage
+
+    from grl_snam import worlds as W
+
+    sw = Sweep(args.npz)
+    z = np.load(args.npz, allow_pickle=False)
+    starts, goals = z["starts_m"], z["goals_m"]
+    mpu = float(sw.meta["metres_per_unit"])
+    rr_m = float(sw.meta["drive"]["robot_radius_m"])
+    scenes, roles = {}, {}
+    for name, s in sw.meta["splits"].items():
+        split = W.Split(s["path"])
+        roles[name] = {w.id: w for w in split.role(sw.meta["role"]).worlds}
+        scenes[name] = W.WorldScenes(split, metres_per_unit=mpu, rr=rr_m / mpu, cache=args.cache,
+                                     keep=1, log=lambda *a: None)  # fmt: skip
+    routed = np.zeros(sw.P, bool)
+    for i, rec in enumerate(sw.worlds):
+        ws = scenes[rec["family_name"]](roles[rec["family_name"]][rec["id"]])
+        if ws.digest != rec["digest"]:
+            raise ValueError(f"world {rec['id'][:12]}: digest {ws.digest[:12]}, the sweep's "
+                             f"{rec['digest'][:12]}")  # fmt: skip
+        phi = np.asarray(ws.scene.phi) * mpu
+        lab, _ = ndimage.label(phi > rr_m)
+        x0, y0, x1, y1 = ws.scene.bounds
+        rows, cols = phi.shape
+
+        def at(p):
+            c = np.clip(np.rint((p[:, 0] - x0) / (x1 - x0) * (cols - 1)).astype(int), 0, cols - 1)
+            r = np.clip(np.rint((p[:, 1] - y0) / (y1 - y0) * (rows - 1)).astype(int), 0, rows - 1)
+            return lab[r, c]
+
+        idx = sw.world_pairs[i]
+        a, b = at(starts[idx]), at(goals[idx])
+        routed[idx] = (a > 0) & (a == b)
+    g = best(sw.S.sum(1), sw.Gs.sum(1))
+    out = {"robot_radius_m": rr_m, "families": []}
+    for f, name in enumerate(sw.families):
+        idx = np.concatenate([sw.world_pairs[i] for i in sw.fam_world[f]])
+        none = sw.C[:, idx].max(0) == 0
+        row = {"family": name, "no_route": float(1 - routed[idx].mean()),
+               "no_route_of_unreached": float((~routed[idx] & none).sum() / max(1, none.sum())),
+               "best_single": sw.label(g), "best_on_routed": float(sw.C[g, idx][routed[idx]].mean())}  # fmt: skip
+        out["families"].append(row)
+        print(f"{name}: {pct(row['no_route'])} of pairs have no route at {rr_m:g} m clearance; "
+              f"of the pairs no constant reaches, {pct(row['no_route_of_unreached'])} have none; "
+              f"{row['best_single']} reaches {pct(row['best_on_routed'])} of the routed ones")  # fmt: skip
     if args.json:
         Path(args.json).write_text(json.dumps(out, indent=1) + "\n", encoding="utf-8")
     return 0
@@ -450,16 +528,27 @@ def markdown(r: dict) -> str:
         + f"; over the families' mean: {'yes' if r['passes_pooled'] else 'no'}"
         + f" -> {'PASS' if r['passes'] else 'no headroom'}",
     ]
+    lines += ["", "each family's top constants:"]
+    for f in r["families"]:
+        lines.append(f"  {f['family']}: " + "; ".join(f"{t['constant']} {pct(t['clean_reach'])}" for t in f["top"])
+                     + (f"; the bias (1, 3, 4) {pct(f['at_bias'])}" if f.get("at_bias") is not None else ""))  # fmt: skip
+    rho = np.asarray(r["rank_agreement"]["spearman"])
+    off = rho[~np.eye(len(rho), dtype=bool)]
+    lines.append(
+        f"the families' rankings of the constants agree: Spearman {off.min():.2f} to {off.max():.2f}"
+    )
     c = r["chaos"]
     lines += ["", "chaos: top constants " + "; ".join(f"{t['constant']} {pct(t['clean_reach'])}"
                                                    for t in c["top"]),  # fmt: skip
               f"best and second differ on {pct(c['best_vs_second_differ'])} of pairs "
-              f"({pt(c['best_vs_second_gap'])} points apart); any of the top: {pct(c['any_of_top'])}; "
+              f"({pt(c['best_vs_second_gap'])} points apart; either of them {pct(c['best_or_second'])}); "
+              f"any of the top: {pct(c['any_of_top'])}; "
               f"any constant: {pct(c['any_constant'])}"]  # fmt: skip
     for p in c["probes"]:
         lines.append(f"probe {p['constant']}: alpha +/-{100 * p['eps']:g}% flips "
                      f"{pct(p['up_vs_down'])} of pairs (up vs down)"
-                     + (f", {pct(p['base_vs_up'])} vs the constant itself" if "base_vs_up" in p else ""))  # fmt: skip
+                     + (f", {pct(p['base_vs_up'])} vs the constant itself; any of the three copies "
+                        f"{pct(p['any_of_copies'])} against {pct(p['clean_reach'])}" if "base_vs_up" in p else ""))  # fmt: skip
     return "\n".join(lines)
 
 
@@ -503,11 +592,15 @@ def main(argv=None) -> int:
     b.add_argument("--top", type=int, default=5)
     b.add_argument("--seed", type=int, default=0)
     b.add_argument("--json")
+    c = sub.add_parser("routes", help="which of a sweep's pairs have a route at all")
+    c.add_argument("npz")
+    c.add_argument("--cache", default=a.get_default("cache"))
+    c.add_argument("--json")
     args = ap.parse_args(argv)
     if args.cmd == "sweep":
         args.probe = args.probe or list(PROBES)
         return sweep(args)
-    return report(args)
+    return report(args) if args.cmd == "report" else routes(args)
 
 
 if __name__ == "__main__":

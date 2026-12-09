@@ -17,8 +17,13 @@ held-out city scenes the undamped-centre net beats every constant, its centre in
 **Training on generated worlds** ([training-on-generated-worlds.md](training-on-generated-worlds.md)):
 `grl-snam train --worlds SPLIT.json` trains on libcvc's generated worlds named by id and picks on
 other worlds; `arms-eval --cases worlds` and `learn-report` score and report held out by world and
-by family, with Austin as a data world. That page has the commands; it is plumbing, and the
-measures on it are still to run.
+by family, with Austin as a data world. That page has the commands.
+
+**§12 (2026-12-08), B0: no headroom per world family.** On five kinds of generated world (open
+country, lakes, a town, a city, a shore), every family's best constant is the same,
+(1, 0.375, 0.0001). A constant chosen per family adds −0.1 [−1.3, +0.2] points over it on
+held-out worlds. A coefficient net that learns which kind of world it is in can at best match
+that constant on the seek drive; the claim that the net learns has to move to another part.
 
 ## 0. The answer
 
@@ -1885,3 +1890,144 @@ Two kinds were tried and are not families:
     it against single-constant drives.
 
   No validation world was driven.
+
+### 12.5 The answer
+
+Run 2026-12-08 with pycvc 4.0.14+cvc.1 from the cvcpkg catalog (libcvc v4.0.14). The sweep code
+is the pre-registration's (2bf9ade). The report since adds descriptive lines only, and `routes`
+(§12.7) is new; the analysis behind the bar is unchanged.
+
+**No headroom. Every family's best constant is the same one, (1, 0.375, 0.0001). A constant chosen
+per family, then scored on held-out worlds, does no better than the single best: −0.3 to +0.0
+points in each family, and −0.1 [−1.3, +0.2] over the families' mean. The bar is not met, in a
+family or over the mean.**
+
+So on the seek drive, on these kinds of world, a coefficient net that learns which kind of world
+it is in can at best match a well-chosen constant. The claim that the net learns has to move to
+another learned part: the escape behaviour, the stage manager, or the planner. What B0 does not
+rule out is in §12.6.
+
+| family | blocked | best single on the family | the family's best | held out: single | held out: family's | headroom, points [95% CI] | per-world oracle, in sample | per-world, held out by pairs |
+|---|---|---|---|---|---|---|---|---|
+| `open` | 16.6% | (1, 0.375, 0.0001) 70.1% | the same | 70.2% | 70.0% | **−0.2** [−3.7, +0.5] | +1.5 | −0.6 [−1.3, +0.2] |
+| `lakes` | 40.0% | (1, 0.375, 0.0001) 32.0% | the same | 32.1% | 31.9% | **−0.3** [−2.8, +0.7] | +1.1 | −0.4 [−0.9, +0.1] |
+| `town` | 15.7% | (1, 0.375, 0.0001) 75.0% | the same | 75.0% | 75.0% | **+0.0** [−2.3, +0.0] | +0.8 | −1.4 [−1.8, −1.0] |
+| `city` | 6.3% | (1, 0.375, 0.0001) 89.5% | the same | 89.5% | 89.5% | **−0.0** [−3.0, +0.0] | +1.3 | −1.4 [−2.2, −0.4] |
+| `shore` | 34.6% | (1, 0.375, 0.0001) 76.1% | the same | 75.9% | 75.9% | **−0.1** [−2.7, +0.1] | +1.3 | −1.1 [−1.8, −0.3] |
+| mean of the families | | | | | | **−0.1** [−1.3, +0.2] | | |
+
+Clean reach on 4096 pairs a family (32 validation worlds × 128). "Blocked" is the mean share of a
+world's grid that is blocked.
+
+- **One constant is best everywhere.** (1, 0.375, 0.0001) reaches 68.5% clean over all 20,480
+  pairs. It is §10's undamped centre, and second on Austin (56.6%, 0.4 points behind
+  (2, 0.375, 0.0001)). Every family's top five constants have γ 0.0001: an undamped agent slides
+  past what it meets on momentum, as on Austin (§10.1).
+  - The family's own pick, made on half its worlds, is its pick on all of them in 80% (`lakes`)
+    to 100% (`town`) of the halvings. When it differs, it is a neighbour on the grid: α 2, 4 or
+    8, or in the `city` β 0.75. It then does worse on the other half, by 1.4 to 2.5 points on
+    average.
+  - The families rank all 100 constants alike: Spearman's ρ is 0.76 (`city` against `lakes`) to
+    0.996 (`town` against `shore`). The `city` ranks most differently. There β 0.75 comes next
+    (−1.1 points), where elsewhere α 2 or 4 does. The top is the same.
+- **The families differ in how far any constant gets, not in which constant gets furthest.**
+  - The best constant reaches 32.0% in `lakes`, where no constant reaches more than 37.9% of the
+    pairs, since water cuts many off. It reaches 89.5% in `city`.
+  - The coefficient net's bias (1, 3, 4) is 14–30 points behind it in every family: `open`
+    48.0%, `lakes` 17.5%, `town` 45.9%, `city` 68.0%, `shore` 46.3%.
+- **The per-world oracle is noise.** The best constant on a world's own pairs beats the single best
+  there by +0.8 to +1.5 points, in sample. Choose it on half of each world's pairs and score it on
+  the other half, and it loses: −0.4 to −1.4 points.
+- **Most of what separates near-equal constants pair by pair is chaos.**
+  - The best two constants (α 1 and α 2) differ on 9.7% of pairs and are 1.6 points apart.
+    Taking whichever of them arrives gives 72.6%, +4.0 points.
+  - The same constant (2, 0.375, 0.0001), with α moved 0.1% up or down, flips 5.5% of pairs, and
+    5.2% against itself unmoved. A per-pair choice among those three copies of one constant gives
+    70.6% against its 66.9%: +3.7 points of pure chaos.
+  - The per-pair oracle over all 100 constants (77.4%; 75.7% over the top five) is mostly that.
+  - The damped bias (1, 3, 4) is not chaotic: 0.1% of pairs flip, because it stalls instead of
+    sliding.
+
+### 12.6 What it means, and what it does not rule out
+
+- **On this drive, the kind of world does not change the best coefficients.**
+  - Open country, lakes, a town, a city across the whole world and a coast all want the same
+    undamped constant, within what 16 held-out worlds can resolve (an interval about 3 points
+    wide a family).
+  - A net that learned to tell them apart would gain nothing from it.
+  - Nor would a net that told worlds apart: a constant per world, chosen on half its pairs, loses
+    to the single constant.
+- **So the learning claim cannot rest on the coefficient net choosing coefficients by place.** On
+  Austin a constant per 375 m block adds −1.0 [−3.5, +1.2] (§12.1). Here a constant per family
+  adds −0.1 [−1.3, +0.2], and a constant per world loses. Where to look next is the pre-registered
+  answer: the escape behaviour, the stage manager, or the planner.
+- **What B0 does not test: coefficients that change within an episode.**
+  - A net reads its features every tick, so it could damp near a wall and coast in the open. No
+    constant can do that, per family or per world.
+  - The only bound here on that is the per-pair oracle. It is mostly chaos (§12.5): three copies
+    of one constant, 0.1% apart, already give +3.7 points that way.
+  - §10.5's undamped-centre net beat the centre constant by +1.7 [+0.0, +3.5] on held-out city
+    scenes. That is the only measured sign of within-episode gain, and its interval touches 0.
+  - A test of within-episode gain needs a net, not a constant grid: train on these families'
+    train roles with `--reg-centre 1,0.375,0.0001`, and score it against that constant on their
+    test roles (the multi-world training of
+    [training-on-generated-worlds.md](training-on-generated-worlds.md)).
+- **The bar the net has to clear is now this constant, not the bias.** (1, 0.375, 0.0001) beats
+  the bias (1, 3, 4) by 14–30 points in every family. A trained net scored only against its
+  untrained self would look like learning by moving its mean there (§10).
+
+### 12.7 Caveats
+
+- **The families are what libcvc's generator makes 600 m across.**
+  - No dense city with water in it: one district core per 600 m (§12.2).
+  - No soft ground: its grid is the default ontology's.
+  - The relief is invisible to the 2-D drive except through the water.
+  - Worlds of 1.2 km or more get two or more district cores and might rank constants
+    differently. They were not tried.
+- **One drive.** The seek drive with its 36 m carrot, 60 s, and no planner and no escape. With a
+  planner's waypoints, or a longer horizon, the ranking could differ.
+- **A coarse grid** (the Austin measurement's 100 constants). A family's best off the grid could
+  differ from another's. The neighbours on the grid are within chaos of each other (§12.5), so a
+  finer grid would mostly resolve chaos.
+- **Paired terrain.** Member `i` of every family has the same noise field under it (§12.2). The
+  families differ by what lies on that field, not by independent terrain.
+- **Pairs are not checked for a route** (`family_headroom.py routes`: start and goal in one
+  region of the grid where the SDF clears the robot's 3 m).
+  - In `lakes`, 37.3% of pairs have no route, and 62% of pairs are reached by no constant. That
+    lowers the level, not the comparison: every constant drives the same pairs. On the routed
+    pairs (1, 0.375, 0.0001) reaches 51.1%.
+  - Elsewhere 0.1–2.1% of pairs have no route. Of the pairs no constant reaches there, 0–12%
+    have no route. The rest fail in the drive, not in the world: the seek drive has no planner
+    and no escape, and that is where the remaining reach is (§12.6).
+- **What was looked at first** is listed in §12.4. The bar was amended once before any result
+  (§12.4), and the amendment only made passing easier. No family passes either form.
+
+### 12.8 Files and commands
+
+| file (`learning-validation/b0/`) | what |
+|---|---|
+| `b0_sweep.npz` | every pair's outcome for every constant: `clean`, `reached` (uint8) and `gap_dm` (the distance left, decimetres), each `[100, 20480]`; `abg` the grid; `pair_world`, `starts_m`, `goals_m`; the probes (`probe_clean`, `probe_gap_dm`: α up, then down, per probe); `meta` (JSON: every world's id, family, index, digest and blocked share, the splits' and families' ids, the drive) |
+| `b0_sweep.log` | the sweep's log: each world's best constant and time; 1513 s wall on 8 processes at nice 19 |
+| `b0_report.json`, `b0_report.md` | the report (§12.5) |
+| `b0_routes.json` | which pairs have a route at all (§12.7) |
+
+The families and splits are in [`experiments/families/`](../experiments/families/). The script is
+[`experiments/learning_proof/family_headroom.py`](../experiments/learning_proof/family_headroom.py),
+and its report is tested on synthetic sweeps in `tests/test_family_headroom.py`.
+
+```bash
+# a pycvc with libcvc's world identity (4.0.14 or later), from the cvcpkg catalog
+cvcpkg install 'pycvc-cp312==4.0.14+cvc.1' --prefix $PREFIX
+export PYTHONPATH=$PREFIX/lib/python3.12/site-packages:. LD_LIBRARY_PATH=$PREFIX/lib OMP_NUM_THREADS=1
+F=experiments/families
+python experiments/learning_proof/family_headroom.py sweep \
+  --split $F/open.split.json --split $F/lakes.split.json --split $F/town.split.json \
+  --split $F/city.split.json --split $F/shore.split.json \
+  --worlds 32 --pairs 128 --seed 0 --jobs 8 --out b0_sweep.npz
+python experiments/learning_proof/family_headroom.py report b0_sweep.npz --json b0_report.json
+python experiments/learning_proof/family_headroom.py routes b0_sweep.npz --json b0_routes.json
+```
+
+Python 3.12 with torch 2.13 (CPU), numpy 2.5 and scipy (for `routes`). A world is made in under
+a second and cached by its id (`$XDG_CACHE_HOME/grl-snam/worlds`). The 100 constants and four
+probes drive on a world in about 40 s on one core. The report takes under a minute.
