@@ -115,13 +115,13 @@ REFERENCE = {
 }
 #: Demo 2c is GRL-SNAM's own: what its paired seeds measured (coverage_demo, `grl-snam coph
 #: coverage`), in place of a reference result.
-#: 10 paired seeds x 6 arms, 2026-12-04, with the robots avoiding each other (docs/coph-guide.md,
-#: "What it measured").
+#: 10 paired seeds x 6 arms, 2026-12-08, with the robots avoiding each other and a patrol goal
+#: reached when its block is swept (docs/coph-guide.md, "What it measured").
 MEASURED = {
     "coverage": "Measured here (GRL-SNAM's own, 10 paired seeds, all 60 episodes done in 300 s, "
-    "no contact): above CoPH the task took 137 s with communication off, 137 s with shared "
-    "coverage (covered 42 s sooner, but the spills found later) and 108 s with CoPH's spill field "
-    "too (spills found 22 s sooner); with coverage in V_task, 151, 122 and 110 s.",
+    "no contact): above CoPH the task took 137 s with communication off, 128 s with shared "
+    "coverage (covered 42 s sooner, but the spills found later) and 112 s with CoPH's spill field "
+    "too (spills found 19 s sooner); with coverage in V_task, 151, 121 and 109 s.",
 }
 #: Demo 2c's gate, over its 60 episodes: it rejects some updates, unlike demo 2a's.
 COVERAGE_GATE = "its 60 measured episodes rejected 1-5 % of updates an arm, demo 2a's none"
