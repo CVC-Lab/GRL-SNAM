@@ -1750,3 +1750,129 @@ grl-snam train $SDF -o coef_sdf.pt --steps 4000 --seed $s --threads 1 --device c
 # 10.4, 10.5: §9.10's sdf_arms.py and objective_arms.py lines with --constant-at centre=$C, and
 # arms-eval with --arm centre=const:$C
 ```
+
+## 12. B0: headroom per world family
+
+Pre-registered 2026-12-08, before any validation world was driven: §12.1–§12.4 were committed
+first, and the results (§12.5 on) came after. Experiment B0 of the plan for training on generated
+worlds ([training-on-generated-worlds.md](training-on-generated-worlds.md)). (§11 is B1's, the
+power on Austin.)
+
+### 12.1 The question
+
+On Austin's 1024 test pairs (§9's seek drive: 1000 ticks, the 20 m frame), one fixed constant,
+(α 2, β 0.375, γ 0.0001), reaches 57.0% clean. #182's trained nets reach 29.2% (§9) and #185's
+about 43.5% (§10). A constant chosen per 375 m block, on half the pairs and scored on the other
+half, adds −1.0 points [−3.5, +1.2] over that single constant. These numbers come from a scoping
+measurement on 2026-12-04, with the grid of §12.3. On one map, a coefficient net has nothing to
+learn that a constant cannot match.
+
+B0 asks whether different *kinds* of world want different constants. If none does, no
+coefficient net can beat a well-chosen constant on this drive, and the claim that the net learns
+has to move to another learned part.
+
+### 12.2 The families
+
+Five `cvc.world_family/1` families in [`experiments/families/`](../experiments/families/), each with
+a split: train members 1–9999, validation 10000–10099, test 20000–20099. Every world is libcvc's
+`generated_world` version 2, 600 m across (`half_m` 300). B0 drives validation worlds only.
+
+| family | what a navigator meets | base | ranged |
+|---|---|---|---|
+| `open` | open country: ponds and wet hollows in rough relief, no city | `city none`, sea at 0 m | `amp_m` 30–70 by 10 |
+| `lakes` | lakes and channels: the same relief flooded higher, no city | `city none`, `amp_m` 25 | `water_level_m` 1–4 by 1 |
+| `town` | ponds, and a town core of streets and buildings | `districts`, `standard`, sea at 0 m | `amp_m` 15–35 by 5, `buildings` 80–160 |
+| `city` | streets and buildings across the world, no water | `districts`, `urban`, water at −3 m | `amp_m` 4–8 by 1, `buildings` 300–500 |
+| `shore` | the sea at the edges, a coast, ponds, a town | `districts`, `standard`, `edge shore` | `amp_m` 15–35 by 5, `buildings` 40–100 |
+
+What the navigator sees of a world is its grid (`nav_world_grid`, 2 m), in which buildings, the
+water surface and hard ground are blocked. The relief is not in the 2-D SDF the seek drive steers
+by. It shows only through where the water lies: with the sea at 0 m, a relief floods the same share
+whatever its `amp_m`. Trees and rocks are not in the grid either.
+
+Member `i` of every family has seed `i`, so the same noise field lies under its relief: scaled by
+`amp_m`, flooded to its own level. The families differ in what they put on that field, which is
+the comparison B0 wants.
+
+Two kinds were tried and are not families:
+
+- **Soft ground** (`ontology strict_water_mud`, or `soft_vegetation`). The navigator's grid is
+  byte-identical to the default ontology's (the same occupancy hash on the same spec). On the
+  seek drive it would be the `town` family again. Its materials matter to the material-aware
+  navigator, not to this drive.
+- **A dense city at this size.** libcvc's districts city places about one district core per
+  600 m of world side. Where the relief holds water, the buildings stay in that one core, about
+  100 m across, whatever `buildings` asks for (the `urban` preset's 340 included). On dry, flat
+  ground the streets and lots spread across the whole world: that is the `city` family.
+
+### 12.3 The sweep
+
+[`experiments/learning_proof/family_headroom.py`](../experiments/learning_proof/family_headroom.py)
+`sweep`:
+
+- **Worlds and pairs.** 32 validation worlds per family, and 128 pairs on each: 4096 pairs a
+  family, 20,480 in all. They are drawn as `grl-snam train --val-worlds 32 --val-pairs 4096
+  --val-seed 0` draws its held-out worlds and pairs (`sample_worlds`, `world_pairs`: seed 0 and
+  the world's id). Pairs are 300–600 m apart, and each start and goal is free.
+  - The brief proposed 8 worlds × 128 pairs to start. Eight worlds leave 4 against 4 in a
+    halving, too few for an interval over worlds. Driving the grid as one batch (below) makes
+    32 worlds a family cost about 15 minutes on 8 cores. So the sweep is 32 worlds from the
+    start, decided before any validation world was driven.
+- **The drive.** The seek drive as `arms-eval --cases worlds` drives it:
+  - 1000 ticks (60 s), in the 20 m frame;
+  - `grl-snam train`'s robot: 3 m radius, `d_hat` 0.35, `dt` 0.06, `vmax` 0.9 (18 m/s), 3
+    substeps;
+  - a 36 m carrot, and arrival within 15 m.
+- **The grid.** α ∈ {0.5, 1, 2, 4, 8}, β ∈ {0.375, 0.75, 1.5, 3}, γ ∈ {0.0001, 0.25, 1, 2, 4}:
+  100 constants, the grid of the Austin measurement.
+  - Each constant is `arms-eval`'s `const:α,β,γ` arm. Its heads are the same for every input,
+    so all 100 drive in one batch, a row per (constant, pair).
+  - On each world, one constant drawn at random is driven alone again. It must give the same
+    outcome and the same distance left on every pair, bit for bit, or the sweep stops.
+- **Recorded per pair:**
+  - clean reach (arrived, and never past the penetration threshold);
+  - arrival;
+  - the distance left, in decimetres;
+  - the start and goal, in metres;
+  - all keyed by world id, with each world's family, index, digest and blocked share.
+- **Chaos probes.** (2, 0.375, 0.0001) and (1, 3, 4), the coefficient net's bias, are each
+  driven twice more, with α × (1 ± 0.001).
+
+### 12.4 The analysis and the pass bar
+
+`family_headroom.py report`:
+
+- **Outcome:** clean reach per pair. When constants tie: the most clean arrivals win, then the
+  least total distance left, then the first in the grid.
+- **One halving.** Each family's 32 worlds are split at random into two halves of 16: by world,
+  never by pair.
+  - The single constant *g* is the best on the first halves of all five families pooled. Every
+    family has the same number of pairs, so each weighs the same.
+  - Family *f*'s constant *c_f* is the best on *f*'s first half.
+  - headroom_f is *c_f*'s clean reach minus *g*'s, on *f*'s second half.
+- **Point estimate:** the mean of headroom_f over 2000 random halvings.
+- **Interval:** the 95% percentile interval over 2000 nested-bootstrap draws. Each draw makes a
+  random halving. Inside each half it draws the worlds with replacement, and, in each drawn world,
+  its pairs with replacement. It then chooses and scores as above.
+- **Pass bar:** in at least one family, headroom_f is above +1.0 point *and* its interval's
+  lower end is above 0.
+- **If no family passes:** on this drive, on these kinds of world, a coefficient net can at best
+  match a well-chosen constant. The claim that the net learns must then move to another learned
+  part: the escape behaviour, the stage manager, or the planner.
+- **Also reported, with no bar:**
+  - the mean headroom over the families;
+  - each family's best constant, and the clean reach there of the single best and of the bias
+    (1, 3, 4);
+  - how often a family's pick on a half is its pick on all its worlds;
+  - a per-world oracle: each world's best constant on its own pairs, minus the single best there.
+    It is an upper bound. Beside it is the same choice made on half of each world's pairs and
+    scored on the other half (200 random halvings a world);
+  - the chaos: the top five constants, the share of pairs the best two differ on, the per-pair
+    "any constant" ceiling, and the probes' flip rates.
+- **Seen before this was written:**
+  - the families' grids on validation members 10000–10039 (blocked share, and whether 128 pairs
+    fit), without driving;
+  - drives on members 1–2 of draft families (training indices), to time the batch and to check
+    it against single-constant drives.
+
+  No validation world was driven.
