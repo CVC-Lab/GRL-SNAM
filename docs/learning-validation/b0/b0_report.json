@@ -1,0 +1,409 @@
+{
+ "sweep": {
+  "role": "validation",
+  "seed": 0,
+  "worlds_per_family": 32,
+  "pairs_per_world": 128,
+  "drive": {
+   "rr": 0.15000000000000002,
+   "d_hat": 0.35,
+   "dt": 0.06,
+   "vmax": 0.9,
+   "nsub": 3,
+   "ticks": 1000,
+   "reach_tol": 0.75,
+   "carrot": 1.8,
+   "carrot_m": 36.0,
+   "reach_m": 15.0,
+   "pair_m": [
+    300.0,
+    600.0
+   ],
+   "robot_radius_m": 3.0,
+   "cell_m": 2.0,
+   "edge_m": 50.0
+  },
+  "splits": {
+   "open": {
+    "path": "experiments/families/open.split.json",
+    "id": "1e55098137787d84124d431c68893001e587ee11b68accce93c11bc05d6b661d",
+    "family": "982f53fa0f99b5dd311781c6b965a2bdc0af334057738e609b3f643b35fb67e1"
+   },
+   "lakes": {
+    "path": "experiments/families/lakes.split.json",
+    "id": "956c5c4cfba74c4c8ef1d0881473681cf0fc09ae2c3fd903767f3272b0e9b6f0",
+    "family": "67f5a9bb3c55c3a5188bddd93c157e4681eae6687dc2158cc9c470b1b5cc5fe9"
+   },
+   "town": {
+    "path": "experiments/families/town.split.json",
+    "id": "539ea4da69ad1eacbbbf83d3a6e73dc21f7852c69cc584776d1d5a0bc22814e0",
+    "family": "49b137652a68cbf7d07ad1b714625fd3800c2f0066838176a330969f72d1163f"
+   },
+   "city": {
+    "path": "experiments/families/city.split.json",
+    "id": "c98fe1547726e1e2c15ffdb5c2c7372a33132aa387cf09456bc0e2f0453480af",
+    "family": "6a839d32dde1bab216057fa4556a455fbb18a7447a60dd968e729817fa7c129a"
+   },
+   "shore": {
+    "path": "experiments/families/shore.split.json",
+    "id": "9a7c1e46bb2cc1579cd4fd5f91dfbb11a025ab219232cc6816d219f695f4c6fb",
+    "family": "915595cdd548f420755b4c44c22823e007ef08e9bca65c9508c03bde6c89ebe3"
+   }
+  }
+ },
+ "constants": 100,
+ "halvings": 2000,
+ "boot": 2000,
+ "global_best": "(1, 0.375, 0.0001)",
+ "global_best_clean_reach": 0.685498046875,
+ "families": [
+  {
+   "family": "open",
+   "worlds": 32,
+   "pairs": 4096,
+   "blocked": 0.16579125,
+   "global_best": "(1, 0.375, 0.0001)",
+   "at_global_best": 0.701416015625,
+   "family_best": "(1, 0.375, 0.0001)",
+   "at_family_best": 0.701416015625,
+   "held_out_global": 0.702424072265625,
+   "held_out_family": 0.700230224609375,
+   "headroom": -0.00219384765625,
+   "ci": [
+    -0.03662109375,
+    0.00537109375
+   ],
+   "passes": false,
+   "family_pick_share": 0.8715,
+   "any_constant": 0.79248046875,
+   "at_bias": 0.47998046875,
+   "top": [
+    {
+     "constant": "(1, 0.375, 0.0001)",
+     "clean_reach": 0.701416015625
+    },
+    {
+     "constant": "(2, 0.375, 0.0001)",
+     "clean_reach": 0.695556640625
+    },
+    {
+     "constant": "(4, 0.375, 0.0001)",
+     "clean_reach": 0.6943359375
+    },
+    {
+     "constant": "(8, 0.375, 0.0001)",
+     "clean_reach": 0.68017578125
+    },
+    {
+     "constant": "(0.5, 0.375, 0.0001)",
+     "clean_reach": 0.673095703125
+    }
+   ],
+   "per_world_oracle": 0.01513671875,
+   "per_world_cv": -0.0057568359375000005,
+   "per_world_cv_ci": [
+    -0.012639160156249999,
+    0.0024560546875
+   ]
+  },
+  {
+   "family": "lakes",
+   "worlds": 32,
+   "pairs": 4096,
+   "blocked": 0.39955375000000004,
+   "global_best": "(1, 0.375, 0.0001)",
+   "at_global_best": 0.3203125,
+   "family_best": "(1, 0.375, 0.0001)",
+   "at_family_best": 0.3203125,
+   "held_out_global": 0.32127197265625,
+   "held_out_family": 0.318544921875,
+   "headroom": -0.00272705078125,
+   "ci": [
+    -0.02783203125,
+    0.00732421875
+   ],
+   "passes": false,
+   "family_pick_share": 0.8005,
+   "any_constant": 0.37890625,
+   "at_bias": 0.1748046875,
+   "top": [
+    {
+     "constant": "(1, 0.375, 0.0001)",
+     "clean_reach": 0.3203125
+    },
+    {
+     "constant": "(4, 0.375, 0.0001)",
+     "clean_reach": 0.3154296875
+    },
+    {
+     "constant": "(2, 0.375, 0.0001)",
+     "clean_reach": 0.3134765625
+    },
+    {
+     "constant": "(8, 0.375, 0.0001)",
+     "clean_reach": 0.3115234375
+    },
+    {
+     "constant": "(0.5, 0.375, 0.0001)",
+     "clean_reach": 0.298583984375
+    }
+   ],
+   "per_world_oracle": 0.010986328125,
+   "per_world_cv": -0.0038769531249999998,
+   "per_world_cv_ci": [
+    -0.008791503906250001,
+    0.0012255859374999997
+   ]
+  },
+  {
+   "family": "town",
+   "worlds": 32,
+   "pairs": 4096,
+   "blocked": 0.1573703125,
+   "global_best": "(1, 0.375, 0.0001)",
+   "at_global_best": 0.749755859375,
+   "family_best": "(1, 0.375, 0.0001)",
+   "at_family_best": 0.749755859375,
+   "held_out_global": 0.74992138671875,
+   "held_out_family": 0.74992138671875,
+   "headroom": 0.0,
+   "ci": [
+    -0.02294921875,
+    0.0
+   ],
+   "passes": false,
+   "family_pick_share": 1.0,
+   "any_constant": 0.847900390625,
+   "at_bias": 0.459228515625,
+   "top": [
+    {
+     "constant": "(1, 0.375, 0.0001)",
+     "clean_reach": 0.749755859375
+    },
+    {
+     "constant": "(2, 0.375, 0.0001)",
+     "clean_reach": 0.732421875
+    },
+    {
+     "constant": "(4, 0.375, 0.0001)",
+     "clean_reach": 0.70556640625
+    },
+    {
+     "constant": "(1, 0.75, 0.0001)",
+     "clean_reach": 0.705322265625
+    },
+    {
+     "constant": "(2, 0.75, 0.0001)",
+     "clean_reach": 0.69970703125
+    }
+   ],
+   "per_world_oracle": 0.008056640625,
+   "per_world_cv": -0.014338378906250001,
+   "per_world_cv_ci": [
+    -0.01833740234375,
+    -0.009833984375
+   ]
+  },
+  {
+   "family": "city",
+   "worlds": 32,
+   "pairs": 4096,
+   "blocked": 0.0631834375,
+   "global_best": "(1, 0.375, 0.0001)",
+   "at_global_best": 0.895263671875,
+   "family_best": "(1, 0.375, 0.0001)",
+   "at_family_best": 0.895263671875,
+   "held_out_global": 0.89521337890625,
+   "held_out_family": 0.894857177734375,
+   "headroom": -0.000356201171875,
+   "ci": [
+    -0.02978515625,
+    0.00048828125
+   ],
+   "passes": false,
+   "family_pick_share": 0.9855,
+   "any_constant": 0.995361328125,
+   "at_bias": 0.680419921875,
+   "top": [
+    {
+     "constant": "(1, 0.375, 0.0001)",
+     "clean_reach": 0.895263671875
+    },
+    {
+     "constant": "(1, 0.75, 0.0001)",
+     "clean_reach": 0.8837890625
+    },
+    {
+     "constant": "(2, 0.75, 0.0001)",
+     "clean_reach": 0.86279296875
+    },
+    {
+     "constant": "(2, 0.375, 0.0001)",
+     "clean_reach": 0.85400390625
+    },
+    {
+     "constant": "(0.5, 0.75, 0.0001)",
+     "clean_reach": 0.841064453125
+    }
+   ],
+   "per_world_oracle": 0.012939453125,
+   "per_world_cv": -0.0141943359375,
+   "per_world_cv_ci": [
+    -0.022404785156250002,
+    -0.00446533203125
+   ]
+  },
+  {
+   "family": "shore",
+   "worlds": 32,
+   "pairs": 4096,
+   "blocked": 0.34563187500000003,
+   "global_best": "(1, 0.375, 0.0001)",
+   "at_global_best": 0.7607421875,
+   "family_best": "(1, 0.375, 0.0001)",
+   "at_family_best": 0.7607421875,
+   "held_out_global": 0.759278076171875,
+   "held_out_family": 0.75876171875,
+   "headroom": -0.000516357421875,
+   "ci": [
+    -0.02734375,
+    0.0009765625
+   ],
+   "passes": false,
+   "family_pick_share": 0.976,
+   "any_constant": 0.857666015625,
+   "at_bias": 0.462890625,
+   "top": [
+    {
+     "constant": "(1, 0.375, 0.0001)",
+     "clean_reach": 0.7607421875
+    },
+    {
+     "constant": "(2, 0.375, 0.0001)",
+     "clean_reach": 0.751220703125
+    },
+    {
+     "constant": "(4, 0.375, 0.0001)",
+     "clean_reach": 0.732177734375
+    },
+    {
+     "constant": "(2, 0.75, 0.0001)",
+     "clean_reach": 0.71728515625
+    },
+    {
+     "constant": "(1, 0.75, 0.0001)",
+     "clean_reach": 0.709228515625
+    }
+   ],
+   "per_world_oracle": 0.012939453125,
+   "per_world_cv": -0.010583496093750002,
+   "per_world_cv_ci": [
+    -0.0177197265625,
+    -0.0030249023437499993
+   ]
+  }
+ ],
+ "pooled_headroom": -0.00115869140625,
+ "pooled_ci": [
+  -0.0134765625,
+  0.00166015625
+ ],
+ "passes_family": false,
+ "passes_pooled": false,
+ "chaos": {
+  "top": [
+   {
+    "constant": "(1, 0.375, 0.0001)",
+    "clean_reach": 0.685498046875
+   },
+   {
+    "constant": "(2, 0.375, 0.0001)",
+    "clean_reach": 0.6693359375
+   },
+   {
+    "constant": "(4, 0.375, 0.0001)",
+    "clean_reach": 0.655322265625
+   },
+   {
+    "constant": "(1, 0.75, 0.0001)",
+    "clean_reach": 0.6458984375
+   },
+   {
+    "constant": "(2, 0.75, 0.0001)",
+    "clean_reach": 0.64306640625
+   }
+  ],
+  "best_vs_second_differ": 0.097021484375,
+  "best_vs_second_gap": 0.016162109375000067,
+  "best_or_second": 0.725927734375,
+  "any_of_top": 0.756982421875,
+  "any_constant": 0.774462890625,
+  "probes": [
+   {
+    "constant": "(2, 0.375, 0.0001)",
+    "eps": 0.001,
+    "up_vs_down": 0.054833984375,
+    "base_vs_up": 0.05166015625,
+    "base_vs_down": 0.049853515625,
+    "clean_reach": 0.6693359375,
+    "any_of_copies": 0.706494140625
+   },
+   {
+    "constant": "(1, 3, 4)",
+    "eps": 0.001,
+    "up_vs_down": 0.00078125,
+    "base_vs_up": 0.00048828125,
+    "base_vs_down": 0.00048828125,
+    "clean_reach": 0.45146484375,
+    "any_of_copies": 0.45185546875
+   }
+  ]
+ },
+ "rank_agreement": {
+  "families": [
+   "open",
+   "lakes",
+   "town",
+   "city",
+   "shore"
+  ],
+  "spearman": [
+   [
+    1.0,
+    0.9896,
+    0.9497,
+    0.8244,
+    0.9652
+   ],
+   [
+    0.9896,
+    1.0,
+    0.9103,
+    0.761,
+    0.9329
+   ],
+   [
+    0.9497,
+    0.9103,
+    1.0,
+    0.9389,
+    0.9964
+   ],
+   [
+    0.8244,
+    0.761,
+    0.9389,
+    1.0,
+    0.919
+   ],
+   [
+    0.9652,
+    0.9329,
+    0.9964,
+    0.919,
+    1.0
+   ]
+  ]
+ },
+ "passes": false
+}

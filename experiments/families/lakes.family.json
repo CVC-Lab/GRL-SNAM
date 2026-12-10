@@ -1,0 +1,6 @@
+{"format": "cvc.world_family/1",
+ "generator": {"name": "generated_world", "version": 2},
+ "base": {"half_m": 300, "city": "none", "preset": "standard", "edge": "wall", "buildings": 0,
+          "trees": 300, "rocks": 120, "amp_m": 25},
+ "ranges": {"water_level_m": {"step": [1, 4, 1]}},
+ "seeds": [1, 99999]}

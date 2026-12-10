@@ -164,6 +164,7 @@ check compares field by field as before and says what differs.
 
 ## Not here yet
 
-This is the plumbing. The experiments that use it come next, each on its own: the headroom per
-family (the best fixed constant on validation worlds against the untrained net), the power on
-Austin, and multi-world training against the best fixed constant.
+This is the plumbing. The headroom per family is measured: on five families (in
+`experiments/families/`) the best fixed constant is the same for all of them, and a constant per
+family adds nothing over it ([learning-validation.md](learning-validation.md) §12). Still to run:
+the power on Austin, and multi-world training against that constant.

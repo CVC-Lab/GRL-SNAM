@@ -1,0 +1,4 @@
+{"format": "cvc.world_split/1",
+ "family": "915595cdd548f420755b4c44c22823e007ef08e9bca65c9508c03bde6c89ebe3",
+ "roles": {"train": [[1, 9999]], "validation": [[10000, 10099]],
+           "test": [[20000, 20099]]}}
