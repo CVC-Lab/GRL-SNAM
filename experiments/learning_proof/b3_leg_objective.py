@@ -16,6 +16,12 @@ Subcommands:
   drives fixed pairs on training-pool worlds (never test worlds), and every tick of every live
   pair is binned by the drive's state (the progress rate, the clearance, the time on the leg):
   the mean (alpha, beta, gamma) per bin, beside the constant's outcomes on the same pairs.
+- ``where``: of the test pairs the best constant misses, by §13.10's categories (no route at the
+  robot's 3 m clearance; a route and ``sim_world`` reaches it; a route and neither), the share each
+  net's picks reach, beside its step-0 nets' (the constant give or take a fresh initialisation:
+  what chaos alone reaches) (descriptive).
+- ``pairs``: every arm's clean reach and reach per pair, both scorers and Austin, in one npz (as
+  §13.12's ``pairs.npz``).
 - ``pilot``: the evolution-strategies signal on training worlds only. A net at the best constant,
   ``--pairs`` fixed directions, each driven at ``+sigma`` and ``-sigma`` on two independent sets of
   training-world pairs. For each ``sigma``, how well the two sets agree on which way each
@@ -332,7 +338,7 @@ def behaviour_cmd(args) -> int:
 
         def binned(x, edges, labels):
             got = {}
-            for lo, hi, lab in zip(edges, edges[1:], labels, strict=True):
+            for lo, hi, lab in zip(edges[:-1], edges[1:], labels, strict=True):
                 m = (x >= lo) & (x < hi)
                 got[lab] = {
                     "share": float(m.mean()),
@@ -381,6 +387,116 @@ def behaviour_cmd(args) -> int:
     if args.json:
         with open(args.json, "w") as fh:
             json.dump(out, fh, indent=1)
+    return 0
+
+
+# --------------------------------------------------------------------------- where
+
+
+def routed_pairs(seek, cache) -> np.ndarray:
+    """Per pair of ``seek`` (a ``b2_family_training.Scored``): start and goal in one region where
+    the SDF clears the robot's 3 m (``b2_family_training.py routes``' test)."""
+    from b2_family_training import role_worlds
+    from scipy import ndimage
+
+    from grl_snam import worlds as W
+
+    m0 = seek.metas[0]
+    split, test, _ = role_worlds([s["path"] for s in m0["splits"].values()], m0["role"])
+    by_id = {w.id: w for w in test.worlds}
+    mpu, rr_m = float(m0["metres_per_unit"]), 3.0
+    scenes = W.WorldScenes(split, metres_per_unit=mpu, rr=rr_m / mpu, cache=cache, keep=1,
+                           log=lambda *a: None)  # fmt: skip
+    routed = np.zeros(seek.N, bool)
+    for i, rec in enumerate(seek.worlds):
+        ws = scenes(by_id[rec["id"]])
+        if ws.digest != rec["digest"]:
+            raise ValueError(f"world {rec['id'][:12]}: digest mismatch")
+        lab, _ = ndimage.label(np.asarray(ws.scene.phi) * mpu > rr_m)
+        x0, y0, x1, y1 = ws.scene.bounds
+        rows, cols = lab.shape
+
+        def at(p, lab=lab, x0=x0, y0=y0, x1=x1, y1=y1, rows=rows, cols=cols):
+            c = np.clip(np.rint((p[:, 0] - x0) / (x1 - x0) * (cols - 1)).astype(int), 0, cols - 1)
+            r = np.clip(np.rint((p[:, 1] - y0) / (y1 - y0) * (rows - 1)).astype(int), 0, rows - 1)
+            return lab[r, c]
+
+        idx = np.flatnonzero(seek.pair_world == i)
+        a, b = at(seek.starts_m[idx]), at(seek.goals_m[idx])
+        routed[idx] = (a > 0) & (a == b)
+    return routed
+
+
+def where_cmd(args) -> int:
+    import glob
+
+    from b2_family_training import Scored
+
+    seek = Scored(glob.glob(os.path.join(args.seek, "*.npz")))
+    native = Scored(glob.glob(os.path.join(args.native, "*.npz")))
+    if not np.array_equal(native.starts_m, seek.starts_m):
+        raise SystemExit("the seek and native chunks are not the same pairs")
+    routed = routed_pairs(seek, args.cache)
+    best = seek.get("best", "clean") > 0
+    nat = native.get("best", "clean") > 0
+    fam = seek.world_family[seek.pair_world]
+    cats = {"no route": ~routed, "a route; sim_world reaches it": routed & nat,
+            "a route; neither reaches it": routed & ~nat}  # fmt: skip
+    out = {"pairs": seek.N, "families": {}}
+    for f, name in enumerate(["all", *seek.families]):
+        keep = np.ones(seek.N, bool) if name == "all" else fam == f - 1
+        miss = keep & ~best
+        hit = keep & best
+        row = {"missed": int(miss.sum()), "reached": int(hit.sum()), "categories": {}}
+        for c, m in cats.items():
+            cell = {"share_of_missed": float((miss & m).sum() / max(1, miss.sum()))}
+            for net in args.net:
+                for kind, key in (("trained", ""), ("untrained", "_untrained")):
+                    arms = [a for a in seek.arms if a.startswith(f"{net}.{kind}.")]
+                    got = np.mean([seek.get(a, "clean")[miss & m].mean() for a in arms])
+                    cell[f"{net}{key}_reaches"] = float(got)
+            row["categories"][c] = cell
+        for net in args.net:
+            arms = [a for a in seek.arms if a.startswith(f"{net}.trained.")]
+            row[f"{net}_misses_of_best_reached"] = float(
+                np.mean([1 - seek.get(a, "clean")[hit].mean() for a in arms]))  # fmt: skip
+        out["families"][name] = row
+        print(f"{name}: missed {row['missed']}; " + "; ".join(
+            f"{c} {v['share_of_missed']:.1%} (" + ", ".join(
+                f"{n} {v[f'{n}_reaches']:.1%} [step 0: {v[f'{n}_untrained_reaches']:.1%}]"
+                for n in args.net) + ")"
+            for c, v in row["categories"].items()) + "; " + ", ".join(
+            f"{n} misses {row[f'{n}_misses_of_best_reached']:.1%} of best's" for n in args.net))  # fmt: skip
+    if args.json:
+        with open(args.json, "w") as fh:
+            json.dump(out, fh, indent=1)
+    return 0
+
+
+def pairs_cmd(args) -> int:
+    import glob
+
+    from b2_family_training import AustinScored, Scored
+
+    out = {}
+    seek = Scored(glob.glob(os.path.join(args.seek, "*.npz")))
+    for name, sc in (("seek", seek),
+                     ("native", Scored(glob.glob(os.path.join(args.native, "*.npz"))))):  # fmt: skip
+        out[f"{name}_arms"] = np.array(sc.arms)
+        for m in ("clean", "reached"):
+            out[f"{name}_{m}"] = np.stack([sc.get(a, m) > 0 for a in sc.arms]).astype(np.uint8)
+    out["pair_world"] = seek.pair_world.astype(np.int32)
+    out["starts_m"] = seek.starts_m.astype(np.float32)
+    out["goals_m"] = seek.goals_m.astype(np.float32)
+    for name, d in (("austin_seek", args.austin_seek), ("austin_native", args.austin_native)):
+        sc = AustinScored(glob.glob(os.path.join(d, "*.npz")))
+        out[f"{name}_arms"] = np.array(sc.arms)
+        out[f"{name}_clean"] = np.stack([sc.get(a, "clean") > 0 for a in sc.arms]).astype(np.uint8)
+    m0 = seek.metas[0]
+    out["meta"] = json.dumps({"worlds": seek.worlds, "arms": m0["arms"], "drive": m0["drive"],
+                              "pair_seed": m0["pair_seed"]})  # fmt: skip
+    np.savez_compressed(args.out, **out)
+    print(f"{args.out}: {seek.N} pairs, {len(out['seek_arms'])} seek arms")
     return 0
 
 
@@ -457,6 +573,20 @@ def main(argv=None) -> int:
     b.add_argument("--threads", type=int, default=1)
     b.add_argument("--json")
     b.set_defaults(func=behaviour_cmd)
+    w = sub.add_parser("where", help="of the pairs best misses, by route category, what nets reach")
+    w.add_argument("--seek", required=True)
+    w.add_argument("--native", required=True)
+    w.add_argument("--cache", required=True)
+    w.add_argument("--net", action="append", default=None)
+    w.add_argument("--json")
+    w.set_defaults(func=where_cmd)
+    q = sub.add_parser("pairs", help="every arm's outcome per pair, in one npz")
+    q.add_argument("--seek", required=True)
+    q.add_argument("--native", required=True)
+    q.add_argument("--austin-seek", required=True)
+    q.add_argument("--austin-native", required=True)
+    q.add_argument("--out", required=True)
+    q.set_defaults(func=pairs_cmd)
     m = sub.add_parser("merge", help="score chunks with some arms each into chunks with all")
     m.add_argument("dirs", nargs="+", help="chunk directories, the same chunk names in each")
     m.add_argument("--out", required=True)
@@ -479,6 +609,8 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
     if args.cmd == "pilot" and not args.net:
         args.net = ["state"]
+    if args.cmd == "where" and not args.net:
+        args.net = ["state", "base"]
     return args.func(args)
 
 

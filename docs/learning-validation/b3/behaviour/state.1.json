@@ -1,0 +1,131 @@
+{
+ "args": {
+  "cmd": "behaviour",
+  "split": [
+   "/home/joe/src/cvc/GRL-SNAM-b3/experiments/families/open.split.json",
+   "/home/joe/src/cvc/GRL-SNAM-b3/experiments/families/lakes.split.json",
+   "/home/joe/src/cvc/GRL-SNAM-b3/experiments/families/town.split.json",
+   "/home/joe/src/cvc/GRL-SNAM-b3/experiments/families/city.split.json",
+   "/home/joe/src/cvc/GRL-SNAM-b3/experiments/families/shore.split.json"
+  ],
+  "train_worlds": 200,
+  "cache": "/home/joe/src/cvc/b2-runs/cache",
+  "run": [
+   "/home/joe/src/cvc/b3-runs/runs/state/seed1"
+  ],
+  "worlds": 20,
+  "pairs": 16,
+  "ticks": 1000,
+  "seed": 0,
+  "threads": 1,
+  "json": "/home/joe/src/cvc/b3-runs/behaviour/state.1.json"
+ },
+ "runs": {
+  "/home/joe/src/cvc/b3-runs/runs/state/seed1": {
+   "ticks": 191803,
+   "mean_abg": [
+    0.8966381549835205,
+    0.253579318523407,
+    0.00023729879467282444
+   ],
+   "by_rate": {
+    "stalled or backing": {
+     "share": 0.2548500284145712,
+     "abg": [
+      0.8559090495109558,
+      0.46177640557289124,
+      0.00012611020065378398
+     ]
+    },
+    "slow": {
+     "share": 0.1977132787286956,
+     "abg": [
+      0.9283498525619507,
+      0.2575890123844147,
+      0.00019631395116448402
+     ]
+    },
+    "cruising": {
+     "share": 0.5474366928567332,
+     "abg": [
+      0.9041436910629272,
+      0.15520472824573517,
+      0.0003038621216546744
+     ]
+    }
+   },
+   "by_clearance_m": {
+    "< 3 m": {
+     "share": 0.134466092813981,
+     "abg": [
+      0.9539868235588074,
+      0.3680814802646637,
+      0.00013294725795276463
+     ]
+    },
+    "3-10 m": {
+     "share": 0.28603827885903765,
+     "abg": [
+      0.9388524293899536,
+      0.29202306270599365,
+      0.00014476830256171525
+     ]
+    },
+    "> 10 m": {
+     "share": 0.5794956283269813,
+     "abg": [
+      0.8624902367591858,
+      0.20802922546863556,
+      0.00030718607013113797
+     ]
+    }
+   },
+   "by_ticks": {
+    "0-250": {
+     "share": 0.4170946231289396,
+     "abg": [
+      0.9212750196456909,
+      0.15986597537994385,
+      0.0002568486088421196
+     ]
+    },
+    "250-500": {
+     "share": 0.34782041991001184,
+     "abg": [
+      0.8968468308448792,
+      0.23555636405944824,
+      0.00024725517141632736
+     ]
+    },
+    "500-1000": {
+     "share": 0.23508495696104859,
+     "abg": [
+      0.8526087403297424,
+      0.4465056359767914,
+      0.00018787603767123073
+     ]
+    }
+   },
+   "clean_reach": {
+    "net": 0.81875,
+    "best": 0.784375,
+    "net_only": 0.059375,
+    "best_only": 0.025
+   },
+   "arrivals_both": {
+    "path_m": [
+     503.7480163574219,
+     456.603515625
+    ],
+    "time_s": [
+     30.054074074074073,
+     27.938518518518517
+    ],
+    "min_clear_m": [
+     2.3479843139648438,
+     2.2636749744415283
+    ]
+   }
+  }
+ }
+}

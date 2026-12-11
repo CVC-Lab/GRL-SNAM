@@ -39,10 +39,14 @@ windows pay for a stiffer spring and late damping that the 60 s drive does not w
 `sim_world` and on Austin it is the same. Of the pairs the constant misses, most with a route
 need a planner; the escape comes second, and first in the city.
 
-**§14 (2026-12-11), B3: a net trained on the whole leg (pre-registered).** The same nets and worlds
-as B2, trained on an objective scored over each pair's whole 60 s drive (a clean arrival, or the
-distance left), followed by evolution strategies, since the gradient through a whole leg is
-chaotic. The bar is B2's: the state net's pick against the best constant on the 500 test worlds.
+**§14 (2026-12-11), B3: a net trained on the whole leg beats the best constant.** The same nets and
+worlds as B2, trained on an objective scored over each pair's whole 60 s drive (a clean arrival, or
+the distance left), followed by evolution strategies, since the gradient through a whole leg is
+chaotic. The state net's pick beats the best constant by +5.62 points [+5.07, +6.18] on the 500
+test worlds (every seed, every family) and by +5.09 [+4.11, +6.07] on Austin. A constant at its own
+mean loses to the best, so the gain is in how it changes its coefficients within a leg: a softer
+pull while it makes progress, a harder pull and a weaker barrier when it stalls. The 5-input net
+gains +2.2. The objective was the lever.
 
 ## 0. The answer
 
@@ -2823,3 +2827,291 @@ step); `best` (1, 0.375, 0.0001) and `bias` (1, 3, 4) are shared. The metric is 
 
   No net trained on the leg objective has driven a validation or test world, and the gate had
   not been computed.
+
+### 14.8 The answer
+
+Run 2026-12-11 on `exp/b3-leg-objective`, with pycvc 4.0.15+cvc.1 from the cvcpkg catalog (libcvc
+v4.0.15), as B2.
+
+- **Training ran at 80944f1.** That is the pre-registration's objective and settings. 80944f1 only
+  frees the GPU's memory between drives (§14.13).
+- **Scoring ran at 82e001d (the state pass) and 4460523 (the base pass)**, on the CPU, with
+  §13.4's code; `b2_family_training.py` is the same at both.
+
+**The bar is met. The state net's pick beats the best constant by +5.62 points of clean reach
+[+5.07, +6.18] on the 500 test worlds.** It does so on every seed (+5.4 to +6.0) and in every
+family (+4.9 to +6.6, every interval above 0). On these test worlds every net before it tied the
+best constant at best (B2, §13.8).
+
+- **It is not the mean.** A constant at the pick's own mean coefficients is worse than the best
+  constant: −1.70 [−2.99, −0.44]*. The pick beats that constant by +7.32 [+6.02, +8.69]*. The
+  gain is in how the net changes its coefficients within a leg, which no constant can do.
+- **Austin**, a real map no net saw, 8,192 fresh pairs: the pick − best is +5.09 [+4.11, +6.07]*
+  (56.4% → 60.7–62.4%).
+- **What it learned** (§14.12). It uses a softer spring than the constant while it makes progress
+  (β 0.16–0.31 when cruising). It uses a stiffer one and a weaker barrier when it stalls (β
+  0.40–0.48, α 0.72–0.86) and late in a leg. Damping stays off. That is a stall escape, learned.
+- **The price** (§14.10). On the pairs both arrive at, the arrivals take 9–14% more path (+41 to
+  +65 m) and 1.7–3.4 s more. Clearance is the same or a little more, and no arm penetrates.
+- **Training descends the objective on held-out worlds** (§14.9). On every seed the leg term on
+  the 640 validation pairs falls from 0.25–0.26 to 0.21–0.23. The picks are at steps 180–270, and
+  the final nets do as well on the test worlds: +5.76 [+5.06, +6.56]*.
+- **The 5-input net learns less.** Its pick beats the best constant by +2.20 [+1.73, +2.65]*, and
+  the state net beats it by +3.43 [+3.00, +3.85]* (§14.10).
+  - On Austin it is +2.04*. On libcvc's navigator (`sim_world`) it is +0.59 [−0.01, +1.20],
+    within noise (§14.11).
+  - What the state net adds needs what only it reads: its progress rate and its time on the leg.
+- **The gate passed before any training** (§14.4, `b3/gate.json`). Over B0's 100 constants on
+  20,480 validation pairs, the leg term ranks constants as clean reach does (Spearman's ρ +1.00),
+  and so does per-leg progress (+1.00). The whole loss gives +0.56: the reg term ranks by distance
+  from the centre. §9's task objective would have failed the gate: ρ +0.45 for its goal term and
+  +0.53 for its loss. It prefers a stiff spring: its goal term is lowest at β 3 (0.09 at (2, 3, 1),
+  which reaches 47.8%), against 0.42 for the best constant (68.5%).
+- **What changed from B2 is the objective, and the way its gradient is estimated.** The nets, the
+  worlds, the start at the best constant, the reg centre and the pick are B2's. B2's final state
+  nets lost 16.7 points to the constant; here they gain 5.8. The objective was the lever §13.11
+  said it might be.
+
+### 14.9 The training
+
+![learning curves, state net](learning-validation/b3/state/curves.png)
+
+Held-out numbers are on the 640 validation pairs (40 worlds) at each checkpoint, step 0 → pick → 300:
+
+| net | seed | pick | held-out clean reach % | leg term | §9's goal term | gap left m | path m | time to goal s | reg at 300 | trunk ‖Δθ‖/‖θ‖ at 300 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `state` | 0 | 195 | 67.7 → 72.5 → 71.7 | 0.253 → 0.220 | 0.44 → 0.41 | 83 → 74 | 543 → 605 | 29.2 → 31.9 | 0.069 | 5.4 |
+| `state` | 1 | 180 | 67.0 → 72.8 → 72.5 | 0.260 → 0.212 | 0.43 → 0.41 | 86 → 70 | 551 → 603 | 29.5 → 32.9 | 0.157 | 5.4 |
+| `state` | 2 | 270 | 66.7 → 71.7 → 70.5 | 0.260 → 0.226 | 0.41 → 0.33 | 84 → 73 | 545 → 630 | 28.7 → 32.6 | 0.104 | 5.3 |
+| `state` | 3 | 270 | 68.3 → 72.0 → 72.0 | 0.249 → 0.217 | 0.45 → 0.29 | 82 → 72 | 544 → 598 | 29.7 → 30.9 | 0.083 | 5.3 |
+| `state` | 4 | 255 | 67.8 → 73.0 → 72.0 | 0.254 → 0.216 | 0.42 → 0.42 | 84 → 71 | 540 → 610 | 28.8 → 31.3 | 0.078 | 5.3 |
+| `base` | 0 | 285 | 68.4 → 70.0 → 67.8 | 0.249 → 0.251 | 0.41 → 0.37 | 83 → 81 | 539 → 567 | 28.8 → 29.8 | 0.047 | 5.1 |
+| `base` | 1 | 240 | 68.4 → 69.1 → 68.1 | 0.251 → 0.249 | 0.40 → 0.34 | 84 → 82 | 538 → 557 | 28.8 → 29.0 | 0.068 | 5.2 |
+| `base` | 2 | 240 | 66.9 → 69.7 → 68.3 | 0.265 → 0.249 | 0.39 → 0.37 | 88 → 82 | 534 → 548 | 28.1 → 28.4 | 0.041 | 5.1 |
+| `base` | 3 | 75 | 68.4 → 69.8 → 68.9 | 0.251 → 0.246 | 0.36 → 0.37 | 84 → 82 | 527 → 551 | 27.5 → 28.3 | 0.059 | 5.1 |
+| `base` | 4 | 225 | 66.4 → 69.8 → 68.9 | 0.261 → 0.246 | 0.46 → 0.40 | 84 → 82 | 555 → 556 | 30.1 → 29.5 | 0.041 | 5.2 |
+
+- **The state nets learn their objective, and it generalizes.**
+  - The held-out leg term falls on every seed (0.25–0.26 → 0.21–0.23).
+  - Held-out clean reach rises 3.7–5.8 points to the pick and holds to step 300 (+3.7 to +5.5).
+  - The gap left at the end shrinks from about 84 m to 70–74 m.
+  - The rise starts within the first 50 steps.
+  - The pick's gain on 640 pairs is a maximum over 21 checkpoints, so it overstates. The test
+    worlds below have no such selection.
+- **§9's goal term does not track it.** It moves without a direction, 0.41–0.45 → 0.29–0.42.
+- **The weights travel far** (the trunk's ‖Δθ‖/‖θ‖ is about 5 at step 300). Adam at 0.03 on a
+  noisy estimate is a large step. The coefficients stay near the centre on average: reg is
+  0.07–0.16 on the held-out pairs. What changes is how they vary within a leg.
+- **The base nets barely move on the validation pairs.** Their leg term goes 0.25–0.27 → 0.25, and
+  held-out clean reach at step 300 is −0.6 to +2.5 points from step 0. Their picks gain 0.7–3.4
+  points, within the noise of a maximum over 21 checkpoints. On the test worlds' 32,000 pairs they
+  gain +2.2 points on every seed (§14.10): 640 pairs could not resolve it.
+- Each run took about 64 minutes for 300 steps on the GTX 1650, three at a time (each step: 97
+  members × 256 legs × 1000 ticks).
+
+### 14.10 The test worlds
+
+Clean reach %, the mean over the five seeds of each net, on the 32,000 test pairs:
+
+| arm | all | `city` | `lakes` | `open` | `shore` | `town` |
+|---|---|---|---|---|---|---|
+| **best** (1, 0.375, 0.0001) | **66.0** | 87.7 | 30.0 | 67.5 | 72.5 | 72.1 |
+| bias (1, 3, 4) | 43.6 | 65.5 | 16.1 | 46.1 | 45.5 | 44.8 |
+| **`state` pick** | **71.6** | 92.6 | 35.0 | 73.6 | 78.1 | 78.7 |
+| `state` step 0 | 66.1 | 87.8 | 30.1 | 67.5 | 72.4 | 72.5 |
+| `state` own-mean constant | 64.3 | 82.9 | 30.5 | 67.2 | 70.5 | 70.3 |
+| `state` final (step 300) | 71.7 | 92.6 | 35.0 | 73.9 | 78.2 | 78.9 |
+| `base` pick | 68.2 | 89.0 | 32.0 | 69.9 | 74.8 | 75.1 |
+| `base` step 0 | 65.8 | 88.0 | 29.8 | 67.1 | 71.9 | 72.1 |
+| `base` own-mean constant | 66.0 | 88.6 | 29.8 | 67.0 | 72.3 | 72.2 |
+| `base` final (step 300) | 68.2 | 89.1 | 32.1 | 70.2 | 74.6 | 75.0 |
+
+The constants `best` and `bias` reach the same pairs as in B2 (§13.8), pair by pair, on the seek
+drive, on `sim_world` and on Austin (checked against `b2/pairs.npz`).
+
+The pre-registered comparisons, clean reach on the seek drive, points [95% CI]; `*` excludes 0:
+
+| comparison | `state` | `base` |
+|---|---|---|
+| **trained − best (the bar, `state`)** | **+5.62 [+5.07, +6.18]*** | +2.20 [+1.73, +2.65]* |
+| trained − untrained | +5.52 [+5.06, +5.99]* | +2.38 [+2.02, +2.72]* |
+| trained − own-mean constant | +7.32 [+6.02, +8.69]* | +2.19 [+1.79, +2.55]* |
+| untrained − best (control) | +0.11 [−0.23, +0.45] | −0.18 [−0.58, +0.20] |
+| own-mean constant − best | −1.70 [−2.99, −0.44]* | +0.00 [−0.35, +0.37] |
+| *final − best (not pre-registered)* | +5.76 [+5.06, +6.56]* | +2.25 [+1.78, +2.75]* |
+| *final − untrained (not pre-registered)* | +5.66 [+4.99, +6.39]* | +2.43 [+1.99, +2.90]* |
+
+`state` trained − `base` trained: **+3.43 [+3.00, +3.85]***.
+
+- **Per family**, trained − best:
+  - `state`: `city` +4.87 [+3.58, +6.14], `lakes` +4.99 [+3.90, +6.15], `open` +6.15 [+5.01,
+    +7.20], `shore` +5.52 [+4.42, +6.68], `town` +6.59 [+5.34, +7.78]. Every interval is above 0.
+  - `base`: `city` +1.27 [−0.14, +2.58], `lakes` +2.01, `open` +2.43, `shore` +2.20, `town`
+    +3.06; all but the city exclude 0.
+- **Per seed**, trained − best: `state` +5.37, +6.00, +5.60, +5.74, +5.41; `base` +2.31, +2.34,
+  +2.26, +2.12, +1.94.
+- **The control holds.** The step-0 nets tie the constant (+0.11, −0.18), as in B2. The gains are
+  what training made.
+- **The base net's gain did not show on the validation pairs.** There its picks gained 0.7–3.4
+  points and its final nets −0.6 to +2.5, within the noise of 640 pairs. On 32,000 test pairs it is
+  +2.2 on every seed.
+- **What changes pair by pair.**
+  - Each `state` pick reaches 8.9–9.3% of the pairs the constant misses, and misses 3.2–3.8% of
+    the pairs it reaches.
+  - On the pairs both reach, the pick's path is 510–534 m against the constant's 468–470 m, and
+    it takes 30.6–32.3 s against 28.8–28.9 s.
+  - Its closest clearance there is 1.61–1.77 m against 1.59–1.61 m.
+  - No arm penetrates anywhere.
+
+**Where the gain is** (`b3_leg_objective.py where`, descriptive). These are the 10,890 test pairs
+the best constant misses, in §13.10's categories. Each cell is the share the picks reach, the mean
+over the five seeds. Beside it is the step-0 nets' share: the constant, give or take a fresh
+initialisation, which shows what chaos alone flips (§12.5):
+
+| best's misses | share | `state` picks | `state` step 0 | `base` picks | `base` step 0 |
+|---|---|---|---|---|---|
+| no route at the robot's 3 m | 21.2% | 0.4% | 0.2% | 0.3% | 0.2% |
+| a route, and `sim_world`'s escape reaches it | 18.8% | **66.5%** | 34.3% | 52.9% | 36.8% |
+| a route, and neither reaches it | 60.0% | **23.4%** | 8.3% | 13.9% | 8.3% |
+
+- The picks also miss some pairs the constant reaches: `state` 5.2% of them and `base` 6.2%.
+- Beyond what chaos flips, the state net reaches about a third more of the pairs the escape
+  reaches (+32 points). It also reaches 15 points more of the pairs §13.10 gave to the planner.
+- Nothing reaches the pairs with no route.
+- The city is where the most is reached: 82.5% of the escape's misses, 68.0% of the rest.
+
+### 14.11 `sim_world` and Austin
+
+**`sim_world` on the test worlds** (3000 ticks; the `base` net and the constants; the `state` net
+cannot drive there):
+
+| arm | all | `city` | `lakes` | `open` | `shore` | `town` |
+|---|---|---|---|---|---|---|
+| best (1, 0.375, 0.0001) | 62.3 | 77.8 | 28.8 | 67.0 | 68.6 | 69.2 |
+| bias (1, 3, 4) | 59.4 | 73.0 | 27.7 | 64.8 | 65.1 | 66.6 |
+| `base` pick | 62.9 | 78.2 | 29.0 | 67.6 | 69.5 | 70.0 |
+| `base` step 0 | 62.2 | 77.5 | 28.9 | 66.9 | 68.6 | 69.3 |
+| `base` own-mean constant | 62.5 | 78.3 | 28.8 | 67.1 | 68.8 | 69.4 |
+| `base` final (step 300) | 62.9 | 78.3 | 29.0 | 67.7 | 69.6 | 69.9 |
+
+- `base` trained − best: +0.59 [−0.01, +1.20]. Trained − untrained: +0.63 [+0.11, +1.16]*.
+  Trained − own-mean: +0.37 [−0.17, +0.92]. *Final − best: +0.61 [+0.04, +1.20]**.
+- No family's interval excludes 0. On libcvc's navigator, with its wall-follow escape and the
+  bicycle, the base net's +2.2 on the seek drive becomes about +0.6: the escape already does part of
+  what the net learned.
+
+**Austin**, 8,192 fresh pairs (test seeds 880000–880007; each pair a unit):
+
+| comparison | seek drive, `state` | seek drive, `base` | `sim_world`, `base` |
+|---|---|---|---|
+| level of best (1, 0.375, 0.0001) | 56.3% | 56.3% | 54.4% |
+| level of the picks | 60.7–62.4% | 58.1–58.7% | 54.2–55.4% |
+| **trained − best** | **+5.09 [+4.11, +6.07]*** | +2.04 [+1.32, +2.75]* | +0.45 [−0.24, +1.15] |
+| trained − own-mean constant | +6.54 [+5.34, +7.87]* | +2.19 [+1.54, +2.82]* | +0.21 [−0.41, +0.81] |
+| own-mean constant − best | −1.45 [−2.61, −0.33]* | −0.14 [−0.79, +0.43] | +0.23 [−0.33, +0.79] |
+| *final − best (not pre-registered)* | +4.98 [+3.99, +5.97]* | +2.15 [+1.41, +2.86]* | +0.66 [−0.20, +1.54] |
+
+`state` − `base` on Austin's seek drive: +3.04 [+2.17, +3.93]*.
+
+The levels of the constants are §13.9's (56.35% and 28.19% on the seek drive; 54.44% and 51.37%
+on `sim_world`). No B3 net saw Austin; all of it is held out.
+
+### 14.12 What the state net does
+
+`b3_leg_objective.py behaviour` (descriptive, not pre-registered). Each `state` pick drives 320
+pairs on 20 training-pool worlds (never a test world), and the best constant drives the same pairs.
+Every tick of every live pair is binned by the drive's state. Each cell is the mean (α, β) in that
+bin; γ stays at 0.0001–0.001 in every bin:
+
+| seed | stalled or backing (rate < 0.1) | slow | cruising (rate ≥ 0.5) | clearance < 3 m | > 10 m | ticks 0–250 | 500–1000 | clean reach there, pick / best |
+|---|---|---|---|---|---|---|---|---|
+| 0 | (0.76, 0.43) | (0.87, 0.23) | (0.96, 0.23) | (0.94, 0.28) | (0.89, 0.28) | (0.92, 0.22) | (0.90, 0.43) | 84.4% / 78.4% |
+| 1 | (0.86, 0.46) | (0.93, 0.26) | (0.90, 0.16) | (0.95, 0.37) | (0.86, 0.21) | (0.92, 0.16) | (0.85, 0.45) | 81.9% / 78.4% |
+| 2 | (0.72, 0.44) | (0.89, 0.23) | (1.00, 0.17) | (0.86, 0.26) | (0.93, 0.24) | (0.96, 0.17) | (0.75, 0.41) | 84.4% / 78.4% |
+| 3 | (0.77, 0.48) | (0.90, 0.29) | (0.96, 0.31) | (0.84, 0.46) | (0.94, 0.33) | (0.97, 0.30) | (0.80, 0.49) | 80.0% / 78.4% |
+| 4 | (0.77, 0.40) | (0.93, 0.27) | (1.03, 0.29) | (0.99, 0.40) | (0.95, 0.30) | (1.02, 0.27) | (0.78, 0.43) | 81.2% / 78.4% |
+
+The bins hold about a quarter of the ticks stalled or backing, a fifth slow, and half cruising.
+
+- **Cruising, it pulls softly.** β is 0.16–0.31, below the constant's 0.375, and α is about 1. A
+  softer pull carries less speed into what lies ahead.
+- **Stalled, it pulls hard and pushes less.** β rises to 0.40–0.48 and α falls to 0.72–0.86. The
+  goal force then beats the barrier, and the agent slides along the wall and out of the trap
+  where the constant sits still.
+- **Late in a leg it does the same** (500–1000 ticks: β 0.41–0.49). Agents still driving then are
+  mostly the stuck ones.
+- **Clearance matters less to it** than progress and time, and the seeds disagree on which way.
+- **Damping stays off**, as in every good constant (§10.1, §12.5).
+
+This is the stage switch §13.10 asked for (cruise, then escape when stuck), learned here as a
+change of coefficients rather than a separate behaviour. It needs the state inputs. The `base` net
+cannot see its progress rate or its time on the leg, and it gains +2.2 points where the state net
+gains +5.6.
+
+### 14.13 Caveats
+
+- **The settings came from pilots.** σ was chosen on training worlds, and the learning rate on
+  training-range members, before the pre-registration was pushed (§14.3). No validation or test
+  world was driven to choose them. Other settings might do better or worse.
+- **Two false starts.** The first two training starts ran out of the GPU's memory (each captured
+  graph's pool stayed reserved, then 40 validation worlds a run). Their partial runs were
+  deleted, not used. 80944f1 frees the pool after each drive, and the runs went three at a time.
+  The math is the pre-registration's.
+- **The runs ran at nice 0, not B2's nice 19.** Under a load of 140–200, a nice-19 run got 4% of
+  a core. The runs are GPU-bound and light on the CPU. Nothing in the results depends on it.
+- **The training drives run on the GPU, the pick and the scoring on the CPU.**
+  - The members' drive rounds otherwise than the net's own forward and the CPU.
+  - The pick drives the net on the GPU (B2's `RowBlocks` drive, a tick a CUDA graph).
+  - The scoring is §13.4's, on the CPU, with each world's alone-check passing.
+- **The state net is torch-only.** libcvc's C++ drive does not compute its state inputs, so
+  `sim_world` cannot drive it (§13.2). Whether the stall escape carries to the deployed navigator
+  needs `DriveState` in libcvc.
+- **One drive.** The seek drive, 60 s, with no planner. §13.10's misses with no route at 3 m
+  (21%) stay out of reach of any coefficient net.
+- **§14.12 is descriptive**, on training-pool worlds, binned by hand-chosen edges.
+
+### 14.14 Files and commands
+
+| file (`learning-validation/b3/`) | what |
+|---|---|
+| `gate.json` | §14.4: every constant's leg term, loss and progress, and §9's terms; the ρs |
+| `pilot/pilot1.json` | §14.3's σ pilot |
+| `lrpilot/lr*.history.jsonl.gz`, `lrpilot/splits/` | §14.3's learning-rate pilot and its scratch splits (training-range members) |
+| `{state,base}/seed{0..4}.history.jsonl.gz` | each run's learning history (§14.9) |
+| `{state,base}/curves.{json,png}` | the learning curves |
+| `ownmean.json` | each run's pick step and own-mean constant |
+| `b3_seek.json`, `b3_native.json`, `b3_austin_seek.json`, `b3_austin_native.json` | the report (§14.10, §14.11) |
+| `learn_report_{state,base}_seek.{json,txt}` | `grl-snam learn-report` on each net's five histories and arms tables |
+| `behaviour/state.{0..4}.json` | §14.12 |
+| `b3_where.json` | where the gain is (§14.10) |
+| `pairs.npz` | every arm's clean reach and reach per test pair on both scorers, and Austin's, as §13.12's (`b3_leg_objective.py pairs`) |
+
+```bash
+# as §13.12 (the same pycvc, splits and world cache); W=the five --worlds, SPLITS=the five --split
+X=experiments/learning_proof/b3_leg_objective.py; Y=experiments/learning_proof/b2_family_training.py
+python $X gate docs/learning-validation/b0/b0_sweep.npz --task --cache $CACHE $SPLITS --json gate.json
+python $X pilot $SPLITS --cache $CACHE --net state --net base --sigma 0.01 --sigma 0.03 --sigma 0.1 \
+  --sigma 0.3 --device cuda --json pilot1.json
+
+# 14.5, three at a time on one 4 GB GPU (b3-runs/run_train.sh)
+grl-snam train $W --train-worlds 200 --role train --validation-role validation --val-worlds 8 \
+  --val-seed 0 --val-pairs 640 --val-ticks 1000 -o runs/$NET/seed$s/coef_sdf.pt --steps 300 --seed $s \
+  --threads 1 --device cuda --history runs/$NET/seed$s/history.jsonl --checkpoint-every 15 \
+  --reg-centre 1,0.375,0.0001 --init-bias 1,0.375,0.0001 [--state-inputs] --world-cache $CACHE \
+  --objective leg --lr 0.03 --es-pairs 48 --es-sigma 0.1 --es-worlds 16 --es-legs 16 --es-device cuda
+
+# 14.6: §13.12's ownmean and score lines, one pass a net (the state arms with best and bias on the
+# seek drive; the base arms on the seek drive, then on sim_world with the constants), then merged
+python $X merge score/state/seek score/base/seek --out score/seek
+python $Y report score/seek --json b3_seek.json --arms-dir arms
+python $Y report score/base/native --json b3_native.json
+python $X merge austin/state/seek austin/base/seek --out austin/seek
+python $Y report austin/seek --austin --json b3_austin_seek.json
+python $Y report austin/base/native --austin --json b3_austin_native.json
+python $X where --seek score/seek --native score/base/native --cache $CACHE --json b3_where.json
+python $X pairs --seek score/seek --native score/base/native --austin-seek austin/seek \
+  --austin-native austin/base/native --out pairs.npz
+python $X behaviour $SPLITS --cache $CACHE --run runs/state/seed$s --worlds 20 --pairs 16 --json state.$s.json
+grl-snam learn-report runs/state/seed*/history.jsonl --arms arms/state.seed0.seek.arms.json ... \
+  --arms arms/state.seed4.seek.arms.json --json learn_report_state_seek.json
+```
