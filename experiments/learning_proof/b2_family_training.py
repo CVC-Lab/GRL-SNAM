@@ -37,7 +37,6 @@ from __future__ import annotations
 import argparse
 import glob
 import json
-import math
 import os
 import sys
 import tempfile
@@ -411,6 +410,32 @@ class Scored:
         return np.stack([self.get(f"{net}.{kind}.{s}", metric) for s in seeds])
 
 
+class AustinScored(Scored):
+    """``b1_power.py score`` chunks (Austin's test seeds) as a :class:`Scored`: one family, and each
+    pair its own unit (the bootstrap resamples seeds, then pairs)."""
+
+    def __init__(self, paths):
+        paths = sorted(paths)
+        if not paths:
+            raise SystemExit("no chunks")
+        zs = [np.load(p, allow_pickle=False) for p in paths]
+        self.metas = [{"test_seed": int(z["test_seed"]), "ticks": int(z["ticks"])} for z in zs]
+        names = sorted({k[4:].rsplit(".", 1)[0] for k in zs[0].files if k.startswith("arm.")})
+        self.arms = names
+        self.v = {}
+        for a in names:
+            for m in ("reached", "pen_ticks", "gap_m"):
+                self.v[f"{a}.{m}"] = np.concatenate([z[f"arm.{a}.{m}"] for z in zs])
+            self.v[f"{a}.clean"] = ((self.v[f"{a}.reached"] > 0)
+                                    & (self.v[f"{a}.pen_ticks"] == 0)).astype(np.float64)  # fmt: skip
+        self.N = len(self.v[f"{names[0]}.clean"])
+        self.scorer = "austin"
+        self.families = ["austin"]
+        self.pair_world = np.arange(self.N)
+        self.world_family = np.zeros(self.N, np.int64)
+        self.worlds = [{"id": f"pair{i}", "family_name": "austin"} for i in range(self.N)]
+
+
 def nested_boot(d, pair_world, world_family, *, n_boot=2000, seed=0, batch=50,
                 families=None) -> np.ndarray:  # fmt: skip
     """The three-level bootstrap's draws of the mean of ``d`` (``[S, N]``, seeds x pairs; the
@@ -470,7 +495,8 @@ def compare(sc: Scored, a_rows, b_rows, *, n_boot, seed, families=None) -> dict:
 
 
 def report_cmd(args) -> int:
-    sc = Scored(glob.glob(os.path.join(args.dir, "*.npz")))
+    paths = glob.glob(os.path.join(args.dir, "*.npz"))
+    sc = AustinScored(paths) if args.austin else Scored(paths)
     metric = "clean"
     out = {"scorer": sc.scorer, "pairs": sc.N, "worlds": len(sc.worlds), "families": sc.families,
            "n_boot": args.boot, "levels": {}, "nets": {}}  # fmt: skip
@@ -494,7 +520,7 @@ def report_cmd(args) -> int:
             ra, rb = sc.rows(net, a, metric, seeds), sc.rows(net, b, metric, seeds)
             r = compare(sc, ra, rb, n_boot=args.boot, seed=args.boot_seed)
             r["by_family"] = {}
-            for f, fam in enumerate(sc.families):
+            for f, fam in enumerate(sc.families if len(sc.families) > 1 else []):
                 r["by_family"][fam] = compare(sc, ra, rb, n_boot=args.boot, seed=args.boot_seed,
                                               families={f})  # fmt: skip
             rows[name] = r
@@ -664,6 +690,8 @@ def main(argv=None) -> int:
     r.add_argument("--json")
     r.add_argument("--arms-dir", help="write a grl_snam.arms/v1 table per net and seed here")
     r.add_argument("--table-boot", type=int, default=1000)
+    r.add_argument("--austin", action="store_true",
+                   help="DIR holds b1_power.py score chunks of Austin (each pair its own unit)")  # fmt: skip
     q = sub.add_parser("routes", help="where the reach the best constant leaves is")
     q.add_argument("--seek", required=True)
     q.add_argument("--native")
