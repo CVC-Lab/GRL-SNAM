@@ -95,7 +95,7 @@ def test_walls_leave_every_lane_and_node_clear(name):
             )
             gap = math.dist(n, (x0 + t * (x1 - x0), y0 + t * (y1 - y0)))
             assert gap - F.WALL >= F.ROBOT + 0.15
-    assert F.WALL_REACH + F.HIT == pytest.approx(F.WALL + F.ROBOT)  # a hit is drawn as a touch
+    assert F.WALL_REACH == F.WALL  # a wall collides at its drawn size
 
 
 def test_the_floors_shapes():
@@ -204,7 +204,7 @@ def test_an_islands_floor_counts_only_its_floor(short_runs):
         np.all(np.isfinite(first).any(axis=0)[F.block_cells(island["spec"])], axis=1).sum()
     )
     assert m["cover_distance"] is None  # not covered: no distance (JSON null)
-    assert len(m["stuck"]) == 2 and m["stalled"] is False
+    assert len(m["stuck"]) == 2 and m["stalled"] is False and m["stall_reasons"] == [None, None]
 
 
 def test_the_ladder_runs_and_reports(tmp_path):

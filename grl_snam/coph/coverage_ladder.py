@@ -46,7 +46,13 @@ SHARING = (
     ("coverage messages - nothing", "coverage", "off"),
     ("+ field packets - coverage messages", "coverage_field", "coverage"),
 )
-LIMITS = ("60", "120")  # coverage_demo.COVERAGE_TIMES shown in the report (s)
+LIMITS = ("60", "120")
+_STALL = {
+    "unsafe_connector": "no way on",
+    "maze_no_route": "no route",
+    "held by the other robot": "held",
+    "other": "other",
+}  # coverage_demo.COVERAGE_TIMES shown in the report (s)
 
 
 def _job(job):
@@ -166,6 +172,12 @@ def summarize(out, floors, arms, refs):
                     spill_left=sum(m["outcome"] == "timeout" and m["spills_left"] > 0 for m in ms),
                 ),
                 stalled=sum(bool(m["stalled"]) for m in ms),
+                stall_reasons={
+                    w: sum(w in m.get("stall_reasons", ()) for m in ms) for w in C.STALL_REASONS
+                },
+                wall_gap=min(
+                    (m["wall_gap"] for m in ms if m.get("wall_gap") is not None), default=None
+                ),
                 spills_unseen=sum(m["spills_unseen"] for m in ms),
                 rejected=sum(sum(m["updates_rejected"]) for m in ms),
                 judged=sum(sum(m["updates_judged"]) for m in ms),
@@ -269,22 +281,33 @@ def report(result):
         "",
         "Each episode ends one way: done (floor covered, every spill cleaned), robots touched, a "
         "wall hit, or the 300 s horizon with work left (the floor, a spill, or both). Stalled: a "
-        f"robot stuck (under {C.STUCK[0]} m/s with work to do) for {C.STUCK[1]:.0f} s or more. "
+        f"robot stuck (under {C.STUCK[0]} m/s with work to do) for {C.STUCK[1]:.0f} s or more, "
+        "with why at its start: no way on (the router's clearance from a wall or the floor's edge), "
+        "no route, or held by the other robot. "
         "Spills unseen: spills the cleaner never knew of. Gate: updates CoPH's validation gate "
-        "rejected, of those it judged (none are judged with learning off).",
+        "rejected, of those it judged (none are judged with learning off). Closest to a wall: the "
+        "nearest any robot's centre came to a wall's drawn surface over the arm's episodes; under "
+        f"{C.ROBOT_RADIUS} m the drawn robot overlapped the drawn wall, and at 0.12 m it hits.",
         "",
         "| floor | arm | done | touched | wall | timeout (floor left / spill left) | stalled "
-        "| spills unseen | gate rejected |",
-        "|---|---|---|---|---|---|---|---|---|",
+        "| spills unseen | gate rejected | closest to a wall (m) |",
+        "|---|---|---|---|---|---|---|---|---|---|",
     ]
     for floor, f in result["floors"].items():
         for arm, a in f["arms"].items():
             o, to = a["outcomes"], a["timeouts"]
             gate = f"{a['rejected']}/{a['judged']}" if a["judged"] else "-"
+            gap = "-" if a["wall_gap"] is None else f"{a['wall_gap']:.2f}"
+            why = a["stall_reasons"]
+            stalls = f"{a['stalled']}" + (
+                " (" + ", ".join(f"{_STALL[w]} {n}" for w, n in why.items() if n) + ")"
+                if a["stalled"]
+                else ""
+            )
             lines.append(
                 f"| {floor} | {arm} | {o['done']} | {o['contact']} | {o['wall']} | "
-                f"{o['timeout']} ({to['floor_left']} / {to['spill_left']}) | {a['stalled']} | "
-                f"{a['spills_unseen']} | {gate} |"
+                f"{o['timeout']} ({to['floor_left']} / {to['spill_left']}) | {stalls} | "
+                f"{a['spills_unseen']} | {gate} | {gap} |"
             )
     comparisons = [("learning", LEARNING[0])] + [("sharing", label) for label, _, _ in SHARING]
     lines += [

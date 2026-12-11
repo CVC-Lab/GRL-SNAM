@@ -1308,17 +1308,52 @@ def separation(samples):
     return np.array([math.dist(a[t], b[t]) for t in sorted(set(a) & set(b))], float)
 
 
+#: Why a robot stalled, from its navigation at the stall's start: its router found no way on
+#: (``unsafe_connector``: it is closer to a wall or the floor's edge than the router's clearance;
+#: ``maze_no_route``: no lane to its goal), or the other robot held it (its safety layer had the
+#: other's disc in it), or something else (the controller's own reason).
+STALL_REASONS = ("unsafe_connector", "maze_no_route", "held by the other robot", "other")
+
+
+def _stall_reason(step):
+    nav = step.get("navigation", {})
+    if nav.get("no_route"):
+        reason = nav.get("route_reason")
+        return reason if reason in STALL_REASONS else "other"
+    return "held by the other robot" if nav.get("moving_obstacles") else "other"
+
+
 def _stuck(trajectory, dt):
-    """The longest stretch (s) a robot was slower than :data:`STUCK` with work to do."""
+    """The longest stretch (s) a robot was slower than :data:`STUCK` with work to do, and why
+    (:data:`STALL_REASONS`, at the stretch's start; None if it never was)."""
     longest = run = 0.0
+    why = start = None
     for step in trajectory:
         v = step["x"][2:4]
         if step.get("mode") in WORKING and math.hypot(v[0], v[1]) < STUCK[0]:
+            if run == 0.0:
+                start = step
             run += dt
-            longest = max(longest, run)
+            if run > longest:
+                longest, why = run, start
         else:
             run = 0.0
-    return longest
+    return longest, (_stall_reason(why) if why is not None else None)
+
+
+def wall_gap(spec, samples):
+    """The closest any robot's centre came to a wall's drawn surface (m; None on a floor with no
+    walls). Under the drawn robot's radius (0.3 m), the drawn robot overlapped the drawn wall."""
+    walls = np.asarray(spec.get("walls") or [], float)
+    if not len(walls):
+        return None
+    from .floor import WALL
+
+    q = np.array([s["x"][:2] for agent in samples for s in agent], float)
+    a, d = walls[:, :2], walls[:, 2:] - walls[:, :2]
+    t = np.clip(np.einsum("nwk,wk->nw", q[:, None, :] - a, d) / np.sum(d * d, axis=1), 0.0, 1.0)
+    gaps = np.linalg.norm(q[:, None, :] - (a + t[..., None] * d), axis=2) - WALL
+    return float(gaps.min())
 
 
 def _distance_by(samples, t):
@@ -1390,7 +1425,7 @@ def _metrics(record):
     )
     team = np.min(first, axis=0)
     dt = record["config"]["dt"]
-    stuck = [_stuck(tr, dt) for tr in record["trajectories"]]
+    stuck, stall_reasons = zip(*(_stuck(tr, dt) for tr in record["trajectories"]))
     rejected, judged = [], []
     for ups in record["updates"]:
         reasons = [u["diagnostic"]["reason"] for u in ups if u["diagnostic"]["reason"] != "frozen"]
@@ -1428,8 +1463,10 @@ def _metrics(record):
                 if s["time"] <= end + 1e-9
             )
         ),
-        stuck=stuck,
+        stuck=list(stuck),
         stalled=bool(max(stuck) >= STUCK[1]),
+        stall_reasons=[w if s >= STUCK[1] else None for s, w in zip(stuck, stall_reasons)],
+        wall_gap=wall_gap(spec, record["samples"]),
         updates_judged=judged,
         updates_rejected=rejected,
         time_to_clean=clean_time,

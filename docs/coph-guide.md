@@ -526,6 +526,76 @@ What it shows:
 `grl-snam coph coverage --out DIR --byte-budget B --arms coverage_field,vtask_coverage_field`
 reruns one budget.
 
+### The topology ladder
+
+Dr. Bajaj asked to see the team's strategies across environments of increasing complexity, with
+failure modes, communication cost, and CoPH's learning against no learning. Yi Wang answered the
+questions that raised: the complexity that matters is obstacles of different topology; "optimal"
+could be a greedy approach or a travelling-salesman route; and the measures are time to full
+coverage, or the share covered within a time limit. The ladder runs demo 2c on five floors
+([`coverage_ladder.py`](../grl_snam/coph/coverage_ladder.py)).
+
+**The floors** keep the 8 × 6 lattice and both starts ([`floor.py`](../grl_snam/coph/floor.py),
+`FLOORS`):
+
+| floor | what it adds | blocks | holes | doorways | dead ends |
+|---|---|---|---|---|---|
+| open | nothing: demo 2c's own floor | 48 | 0 | 0 | 0 |
+| island | a 2 × 2 island in the middle, so a loop around it | 44 | 1 | 0 | 0 |
+| islands | two 1 × 2 islands | 44 | 2 | 0 | 0 |
+| rooms | three rooms joined by two 1 m doorways in a row, no loop | 48 | 0 | 2 | 0 |
+| aisles | six aisles, 1 m wide and 6 m deep, off a 2 m hall | 48 | 0 | 0 | 6 |
+
+- Walls are the world's own obstacles (slabs), as the crossing demo's doors are. Each robot senses a
+  wall within its 1.25 m sensor range, and its safety layer keeps clear of it. Walls are drawn
+  0.1 m thick. A robot's centre hits one 0.17 m from its line (the world's 0.12 m margin), and a
+  hit ends the episode as a failure.
+- No lane crosses a wall, so the router goes around. An island's blocks have no floor to cover.
+- A lane runs 0.5 m from a wall, so a robot on its lane is 0.15 m clear of it, drawn body and all.
+- **Why the walls have no body margin.** The vendored router keeps a robot's way on 0.17 m clear of
+  every obstacle's surface, and a robot already closer than that has no way on: it brakes, for
+  good. A pilot with walls grown by the drawn robot's radius left 0.1 m beside a lane. On the island
+  a robot that cut a corner stopped beside it from 58 s. In the rooms the avoider gave way beside a
+  doorway, stopped, and held the cleaner on the other side (seed 81000). So a drawn robot can
+  overlap a drawn wall before it hits, and the report gives each floor's closest approach.
+
+**The references** know the whole floor and drive its lanes at 0.3 m/s, the hazard demo's reference
+speed ([`coverage_reference.py`](../grl_snam/coph/coverage_reference.py)). Demo 2c's robots cruise
+at 0.31 m/s.
+- **greedy**: whenever a robot has no target, it takes the nearest block that neither robot has
+  covered or is heading for.
+- **shortest**: two open routes from the starts that together visit every block, the longer as short
+  as possible (a min-max two-route travelling-salesman problem). The routes come from a local search,
+  and a lower bound shows how close they are: every block takes a lane, and a dead end k blocks deep
+  costs 2k unless a route starts or ends in it. On the open, island, islands and rooms floors the
+  routes meet the bound, so they are optimal. On the aisles they are 33 m against a bound of 32 m.
+- The references only cover. They see no spills, clean nothing, turn on the spot and never meet, so
+  their times are floors under the robots'.
+
+**What each floor runs:** four arms on the same 10 seeds.
+- `off`, `coverage` and `coverage_field`, as above.
+- `coverage_frozen`: `coverage` with CoPH's learners frozen (the vendored `Learner`'s
+  `mode="frozen"`): no field fit, no damping fit, no replay. The coverage layer, its messages and
+  the safety layer are unchanged.
+
+**The measures** are per episode.
+- Time to full coverage, and the distance the longer robot had driven by then, each also divided by
+  the shortest routes'.
+- The share of the floor covered by 60 s and by 120 s.
+- The task time: coverage, plus every spill cleaned.
+- The outcome, one of four:
+  - done;
+  - the robots touched;
+  - a wall hit;
+  - the 300 s horizon with work left. The failure table says whether that was floor, a spill, or
+    both.
+- Stalls: a robot stuck for 10 s or more, under 0.05 m/s with work to do.
+- Spills the cleaner never knew of.
+- Updates CoPH's validation gate rejected.
+
+`python -m grl_snam.coph.coverage_ladder --out DIR` runs it and writes `DIR/LADDER.md`; `--floors`,
+`--arms` and `--seeds` narrow it. `grl-snam coph coverage --floor rooms` runs one floor alone.
+
 ### On the screen
 
 The window is demo 2a's, with three floors. Left to right they are `off`, `coverage` and
@@ -574,8 +644,8 @@ The page opens on the walkthrough's eight steps:
 
 ### What it does not show
 
-- **It is a mechanism demo.** It has one floor layout, three spills per seed and the 10 seeds
-  above. It is not a held-out evaluation.
+- **It is a mechanism demo.** It has five floor layouts (one in the main runs, all five in the
+  ladder), three spills per seed and the 10 seeds above. It is not a held-out evaluation.
 - **The planner is GRL-SNAM's.** The layer, the claims and each robot's spill registry are new,
   and the reference has nothing to compare them with.
 - **Cleaning is visiting.** A spill is gone the moment the cleaner's centre comes within 0.5 m of
@@ -753,4 +823,5 @@ python examples/ariadne/python/coph.py --headless --frames 600  # no window: the
 | The computing page | [`pages/coph_native.py`](../pages/coph_native.py), which runs libcvc's `examples/ariadne/python/coph.py` and `coph.ari`; libcvc's C++ CoPH is `inc/cvc/nav/coph_*.h` |
 | The live parity test, torch against libcvc | [`tests/coph/test_native_parity.py`](../tests/coph/test_native_parity.py) |
 | Demo 2c's tests | [`tests/test_coph_coverage.py`](../tests/test_coph_coverage.py) |
+| Demo 2c's topology ladder: the floors, the references, the runs and the report | [`floor.py`](../grl_snam/coph/floor.py) (`FLOORS`), [`coverage_reference.py`](../grl_snam/coph/coverage_reference.py), [`coverage_ladder.py`](../grl_snam/coph/coverage_ladder.py); tests in [`tests/test_coph_coverage_ladder.py`](../tests/test_coph_coverage_ladder.py) |
 | The pages and the poster | [`pages/assemble.py`](../pages/assemble.py) (`--coph`, `--coph-native`), [`pages/site/coph/`](../pages/site/coph/), [`pages/coph_native_link.html`](../pages/coph_native_link.html) |

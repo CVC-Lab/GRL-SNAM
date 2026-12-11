@@ -91,10 +91,13 @@ def floor_mask(spec):
 WALL = 0.05  # a wall's drawn half thickness (m); its ends are round
 HIT = 0.12  # the world's collision margin: a centre this close to an obstacle's surface hits it
 ROBOT = 0.30  # a robot's drawn radius (m; ariadne's coph.ROBOT)
-#: A wall's radius as an obstacle: a robot's centre hits it where the robot's drawn body meets the
-#: drawn wall. A lane runs 0.5 m from a wall's line, 0.27 m from its surface, so the router's 0.17 m
-#: check (``obstacle_clear``) keeps every lane open.
-WALL_REACH = WALL + ROBOT - HIT
+#: A wall's radius as an obstacle: its drawn half thickness, so a robot's centre hits it 0.17 m from
+#: its line. The router keeps a robot's way on 0.17 m clear of every obstacle's surface
+#: (``obstacle_clear``), and a robot already closer has no way on and brakes for good. Grown by the
+#: drawn robot's 0.3 m, a wall would leave 0.1 m beside a lane, and the pilot's robots that cut a
+#: corner or gave way by a doorway stopped there (seed 81000, 2026-12-11). So the drawn robot can
+#: overlap a drawn wall before it hits; ``coverage_demo`` reports each episode's closest approach.
+WALL_REACH = WALL
 
 #: Demo 2c's floors, the topology ladder (Yi Wang, 2026-12-09: "obstacles with different
 #: topology"). Each is the 8 x 6 lattice, with
