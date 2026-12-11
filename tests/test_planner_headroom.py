@@ -12,7 +12,10 @@ import numpy as np
 import pytest
 
 torch = pytest.importorskip("torch")
-pytest.importorskip("scipy")
+#: The planning grid and the cost to go use scipy, which CI does not install.
+needs_scipy = pytest.mark.skipif(
+    importlib.util.find_spec("scipy") is None, reason="the planning grid needs scipy"
+)
 
 import grl_snam.sdf_nav as sdf_nav  # noqa: E402
 from grl_snam.tools import sdf_eval  # noqa: E402
@@ -71,6 +74,7 @@ def _drive(H, scene, s, g, arms, ticks=500):
     return out, (model, drive, grid, routes)
 
 
+@needs_scipy
 def test_the_seek_drive_stays_in_the_cup_and_every_planner_goes_round():
     H = _mod()
     scene, s, g = _cup()
@@ -80,6 +84,7 @@ def test_the_seek_drive_stays_in_the_cup_and_every_planner_goes_round():
         assert out[a]["clean"].all(), a
 
 
+@needs_scipy
 def test_a_batched_follower_drives_each_arm_as_it_drives_alone():
     H = _mod()
     scene, s, g = _cup()
