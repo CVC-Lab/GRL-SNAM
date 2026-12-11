@@ -1,0 +1,66 @@
+{
+ "robot_radius_m": 3.0,
+ "pairs": 32000,
+ "families": {
+  "all": {
+   "pairs": 32000,
+   "best_clean": 0.6596875,
+   "no_route": 0.07328125,
+   "missed": 10890,
+   "missed_no_route": 0.2115702479338843,
+   "native_best_clean": 0.62278125,
+   "missed_routed_escape_reaches": 0.1881542699724518,
+   "missed_routed_neither": 0.6002754820936639
+  },
+  "city": {
+   "pairs": 6400,
+   "best_clean": 0.8771875,
+   "no_route": 0.0020312499999999996,
+   "missed": 786,
+   "missed_no_route": 0.001272264631043257,
+   "native_best_clean": 0.7778125,
+   "missed_routed_escape_reaches": 0.549618320610687,
+   "missed_routed_neither": 0.4491094147582697
+  },
+  "lakes": {
+   "pairs": 6400,
+   "best_clean": 0.3003125,
+   "no_route": 0.34078125,
+   "missed": 4478,
+   "missed_no_route": 0.4868244752121483,
+   "native_best_clean": 0.288125,
+   "missed_routed_escape_reaches": 0.058061634658329614,
+   "missed_routed_neither": 0.4551138901295221
+  },
+  "open": {
+   "pairs": 6400,
+   "best_clean": 0.67484375,
+   "no_route": 0.013749999999999998,
+   "missed": 2081,
+   "missed_no_route": 0.038923594425756845,
+   "native_best_clean": 0.66984375,
+   "missed_routed_escape_reaches": 0.21335896203748198,
+   "missed_routed_neither": 0.7477174435367612
+  },
+  "shore": {
+   "pairs": 6400,
+   "best_clean": 0.72546875,
+   "no_route": 0.006718749999999999,
+   "missed": 1757,
+   "missed_no_route": 0.01935116676152533,
+   "native_best_clean": 0.68625,
+   "missed_routed_escape_reaches": 0.2527034718269778,
+   "missed_routed_neither": 0.7279453614114969
+  },
+  "town": {
+   "pairs": 6400,
+   "best_clean": 0.720625,
+   "no_route": 0.0031249999999999997,
+   "missed": 1788,
+   "missed_no_route": 0.0044742729306487695,
+   "native_best_clean": 0.691875,
+   "missed_routed_escape_reaches": 0.26230425055928414,
+   "missed_routed_neither": 0.7332214765100671
+  }
+ }
+}
