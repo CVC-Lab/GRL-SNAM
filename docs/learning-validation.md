@@ -39,6 +39,11 @@ windows pay for a stiffer spring and late damping that the 60 s drive does not w
 `sim_world` and on Austin it is the same. Of the pairs the constant misses, most with a route
 need a planner; the escape comes second, and first in the city.
 
+**The planner (2026-12-11, P0: [planner-on-generated-worlds.md](planner-on-generated-worlds.md)).**
+On B2's test pairs, A* with a 12 m standoff, followed at the best constant, reaches 91.8% (the
+constant alone 66.0%), and only 93.3% of the pairs have a route at all. A learned planner has at
+most 1.5 points left there with the map known; that page has the bar it would have to pass.
+
 ## 0. The answer
 
 **A null, and on held-out scenes a negative.**
