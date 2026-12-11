@@ -467,16 +467,29 @@ def _default_world_cache() -> str:
     default=None,
     help="ALPHA,BETA,GAMMA the net's output bias starts at (default 1,3,4)",
 )
-@click.option("--es-pairs", default=48, show_default=True,
-              help="--objective leg: antithetic pairs of directions a step")
-@click.option("--es-sigma", default=0.05, show_default=True,
-              help="--objective leg: the perturbation's scale in the net's weights")
-@click.option("--es-worlds", default=16, show_default=True,
-              help="--objective leg: training worlds a step")
-@click.option("--es-legs", default=16, show_default=True,
-              help="--objective leg: pairs on each world a step")
-@click.option("--es-device", default=None,
-              help="--objective leg: where the members drive (default: cuda when there is one)")
+@click.option(
+    "--es-pairs",
+    default=48,
+    show_default=True,
+    help="--objective leg: antithetic pairs of directions a step",
+)
+@click.option(
+    "--es-sigma",
+    default=0.1,
+    show_default=True,
+    help="--objective leg: the perturbation's scale in the net's weights",
+)
+@click.option(
+    "--es-worlds", default=16, show_default=True, help="--objective leg: training worlds a step"
+)
+@click.option(
+    "--es-legs", default=16, show_default=True, help="--objective leg: pairs on each world a step"
+)
+@click.option(
+    "--es-device",
+    default=None,
+    help="--objective leg: where the members drive (default: cuda when there is one)",
+)
 def train(
     sdf_npz: str | None,
     worlds_split,

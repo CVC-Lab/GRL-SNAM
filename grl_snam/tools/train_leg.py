@@ -62,7 +62,7 @@ class EsCfg:
     #: Antithetic pairs of directions a step: ``2 pairs + 1`` members with the centre.
     pairs: int = 48
     #: The perturbation's scale, in the net's weights.
-    sigma: float = 0.05
+    sigma: float = 0.1
     #: Training worlds a step, each drawn without replacement from the pool.
     worlds: int = 16
     #: Pairs on each world a step (``worlds_mod.world_pairs``, as the held-out pairs are drawn).

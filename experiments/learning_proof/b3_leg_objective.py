@@ -169,12 +169,12 @@ def task_terms(z, abg, args) -> dict:
 
 def pilot_cmd(args) -> int:
     import torch
+    from b2_family_training import role_worlds
 
     import grl_snam.sdf_nav as sdf_nav
     from grl_snam import worlds as W
     from grl_snam.learning.objective import SDF_DEFAULTS as D
     from grl_snam.tools import train_leg
-    from b2_family_training import role_worlds
 
     torch.set_num_threads(args.threads)
     scale = 1.0 / 20.0

@@ -39,6 +39,11 @@ windows pay for a stiffer spring and late damping that the 60 s drive does not w
 `sim_world` and on Austin it is the same. Of the pairs the constant misses, most with a route
 need a planner; the escape comes second, and first in the city.
 
+**§14 (2026-12-11), B3: a net trained on the whole leg (pre-registered).** The same nets and worlds
+as B2, trained on an objective scored over each pair's whole 60 s drive (a clean arrival, or the
+distance left), followed by evolution strategies, since the gradient through a whole leg is
+chaotic. The bar is B2's: the state net's pick against the best constant on the 500 test worlds.
+
 ## 0. The answer
 
 **A null, and on held-out scenes a negative.**
@@ -2635,3 +2640,186 @@ training run took about 73 minutes on one thread at nice 19, ten at once on the 
 under other load. The scoring took 91 minutes on 12 processes; a seek chunk drives every arm on a
 world in one batch (about 50 s a world for 42 arms), and `sim_world` steps on one thread (its
 default, a thread pool a tick, gives the same outcomes seven times slower).
+
+## 14. B3: a net trained on the whole leg
+
+Pre-registered 2026-12-11, before any net was trained on the leg objective and before the gate
+(§14.4) was computed: §14.1–§14.7 were committed and pushed first, and the results (§14.8 on) came
+after. Experiment B3, the other lever §13.10 names beside the planner: an objective the net can
+improve reach with.
+
+### 14.1 The question
+
+B2's nets trained on §9's task objective from the best constant, and every one lost reach (§13.7).
+The objective's goal term fell (`state`: 0.43 → 0.15 on the validation pairs) while clean reach
+fell 11–19 points, and the final nets lost 12–17 points on the test worlds. The task objective
+scores the progress made in each 28-tick window (1.7 s), and its gradient runs back at most 7
+ticks. That pays for a stiff spring, and for damping late in a leg; reach in 60 s wants neither
+(§10.3, §13.7).
+
+B3 asks: trained on an objective scored over the whole leg, from the best constant, does the
+coefficient net that reads its state beat that constant on the families' test worlds?
+
+### 14.2 The leg objective
+
+`grl-snam train --objective leg` ([`grl_snam/tools/train_leg.py`](../grl_snam/tools/train_leg.py)):
+
+- **The drive is the pick's and the test's.** Each training pair is driven by the seek drive as
+  the held-out pick and the test worlds drive it: 1000 ticks (60 s), 3 substeps, the 36 m carrot,
+  arrival within 15 m, the 20 m frame. Pairs are drawn as the validation and test pairs are
+  (`worlds.world_pairs`: start and goal free, 300–600 m apart).
+- **`leg`**, per pair: 0 for a clean arrival (arrived, and no penetration tick). A miss costs
+  `0.5 + 0.5 · min(r_T / r_0, 1)`, with `r` the distance to the goal beyond the 15 m of arrival,
+  at the end (`r_T`) and at the start (`r_0`). A miss costs at least half an arrival, and more the
+  further from the goal it ends. A drive that penetrates is a miss.
+- **`reg`**: B2's, the mean over the ticks driven of the squared distance of (α, β, γ) from the
+  centre (1, 0.375, 0.0001).
+- **`loss = leg + 0.1 reg`**, the mean over the pairs. There is no collision term: penetration is
+  in the leg term.
+
+### 14.3 Its gradient: evolution strategies
+
+`grl-snam train`'s trainer cannot follow this objective.
+
+- The gradient through a 1000-tick leg is the derivative of a chaotic map. Near walls it grows
+  about 1.65× a tick (§8.1), which is why the trainer truncates the backward every 7 ticks.
+- Truncated at 7 ticks, a per-leg progress term has the gradient of the per-window one: each
+  window's progress, reweighted. The objective would change and its gradient would not.
+
+So B3 estimates the gradient of the loss smoothed over the net's weights, by evolution strategies
+(Salimans et al. 2017, *Evolution strategies as a scalable alternative to reinforcement
+learning*):
+
+- each step draws 48 directions `ε` (a standard normal draw for each weight, from the run's seed);
+- the net drives at `θ`, at `θ + σε` and at `θ − σε`: 97 members, all on the same 256 pairs (16
+  training worlds, 16 pairs on each);
+- the 96 perturbed losses are replaced by their centred ranks `u`, and the gradient estimate is
+  `Σ (u⁺ − u⁻) ε / (96 σ)`;
+- Adam takes the step, at learning rate 0.03, with no clip.
+
+The members drive in one batch on the GPU (`train_leg.population_drive`). Every world's rows
+sample its field in one `grid_sample` (the family worlds share a grid). Each member's rows go
+through its own weights in one batched matmul a layer. A tick of the drive is captured once as a
+CUDA graph and replayed (`sdf_eval.seek_drive(graph=True)`; the same kernels, so the same numbers
+as the eager drive, `tests/test_leg_objective.py`). The batch rounds otherwise than the net's own
+forward, so the centre member equals the net only to float precision. The held-out pick drives
+the net itself (B2's `RowBlocks` drive) on the same GPU.
+
+**σ, from a pilot on training worlds only** (`b3/pilot/pilot1.json`). A net at the best constant
+and 48 fixed directions. Each direction is driven at `±σ` on two independent sets of 256 pairs,
+on 32 different worlds of the training pool. The table shows how far the two sets agree on which
+way each direction moves the leg term: the correlation of the antithetic differences and the
+cosine of the two gradient estimates. Beside it is what the perturbed members cost.
+
+| net | σ | leg: Pearson r | leg: Spearman ρ | cosine of the two gradient estimates | β's spread across the members | members' clean reach, set A / B | the centre's, A / B |
+|---|---|---|---|---|---|---|---|
+| `state` | 0.01 | +0.10 | +0.14 | +0.09 | 0.004 | 70.8% / 77.1% | 70.3% / 77.7% |
+| `state` | 0.03 | +0.20 | +0.16 | +0.15 | 0.014 | 71.0% / 77.0% | 70.3% / 77.7% |
+| `state` | 0.1 | +0.39 | +0.29 | +0.22 | 0.061 | 70.1% / 76.0% | 70.3% / 77.7% |
+| `state` | 0.3 | +0.99 | +0.99 | +0.97 | 1.158 | 45.0% / 47.9% | 70.3% / 77.7% |
+| `base` | 0.01 | +0.31 | +0.31 | +0.39 | 0.005 | 71.1% / 76.8% | 71.1% / 75.4% |
+| `base` | 0.03 | +0.24 | +0.30 | +0.33 | 0.016 | 70.6% / 76.7% | 71.1% / 75.4% |
+| `base` | 0.1 | +0.26 | +0.25 | +0.17 | 0.077 | 69.4% / 75.8% | 71.1% / 75.4% |
+| `base` | 0.3 | +0.99 | +0.98 | +0.98 | 1.402 | 46.6% / 49.7% | 71.1% / 75.4% |
+
+- At σ 0.3 the sets agree almost perfectly, but only because the members are wrecked: β varies
+  by 1.2–1.4 across them, and they reach 45–50% against the centre's 70–77%. The estimate then
+  points back to the centre.
+- **σ = 0.1** for both nets. The two sets agree (the correlation is +0.39 and +0.26), and the
+  members cost the centre 0.2–1.7 points of reach.
+
+**The learning rate, from a second pilot on training-range worlds only** (`b3/lrpilot/`). The
+`state` net, seed 100, 60 steps at σ 0.1, picked as §14.5 picks but on members 9000–9007 of each
+family's training range (scratch splits; no validation or test world):
+
+| learning rate | held-out clean reach, steps 0 → 10 → 20 → 30 → 40 → 50 → 60 | leg term, 0 → 60 | reg, 60 |
+|---|---|---|---|
+| 0.003 | 69.2 → 68.6 → 69.8 → 70.0 → 70.3 → 69.7 → 68.4 | 0.238 → 0.244 | 0.0006 |
+| 0.01 | 69.2 → 70.6 → 70.2 → 69.1 → 70.0 → 70.3 → 71.4 | 0.238 → 0.225 | 0.0035 |
+| 0.03 | 69.2 → 70.5 → 71.4 → 71.6 → 72.5 → 72.8 → 72.2 | 0.238 → 0.215 | 0.0360 |
+
+- At 0.003 nothing moves. At 0.01 held-out reach rises about 2 points by step 60, and at 0.03 about 3.5
+  points by step 50, with the leg term falling 0.238 → 0.215. On 640 pairs a paired difference has a
+  standard error of about 1 point (8% of pairs flip on chaos alone, §13.8), so the rise at 0.03 is
+  beyond noise and steady from step 10 on. It is one seed, on training-range worlds.
+- **Learning rate 0.03, and 300 steps** (each step 256 whole legs for 97 members), a checkpoint
+  every 15. At 0.03 the net moves away from the centre (reg 0.0016 → 0.036 on the held-out pairs);
+  the pick keeps the best checkpoint if it later overshoots.
+
+### 14.4 The gate: does the leg objective rank constants as clean reach does?
+
+Before any training (`b3_leg_objective.py gate`), on B0's sweep: 100 constants on 20,480 pairs of
+160 validation worlds, driven by the seek drive (§12.3). B0 recorded each pair's clean reach and
+the distance left at the end, so each constant's leg term needs no new drive.
+
+- **The gate:** Spearman's ρ between each constant's mean leg term (negated) and its clean reach,
+  over the 100 constants. It passes above 0.8. **If it does not pass, B3 stops there and reports
+  it; no net is trained.**
+- **Also reported, with no bar:**
+  - ρ for the whole loss. The reg term ranks constants by their distance from the centre, not by
+    reach.
+  - ρ for per-leg progress alone (`1 − r_T / r_0`).
+  - ρ for §9's task objective on the same pairs, its goal term and its loss from rest (28 ticks,
+    as B2's held-out objective was computed). This is what the gate would say of the objective B2
+    trained on.
+
+### 14.5 The nets and the training
+
+- **Nets:** B2's `state` and `base` (§13.2), both starting at the best constant (`--init-bias
+  1,0.375,0.0001`), with the reg centre there (`--reg-centre 1,0.375,0.0001`). Seeds 0–4: 10
+  runs.
+- **Worlds:** `--worlds` the five splits, `--train-worlds 200`: B2's pool of 1000 training worlds.
+  Each step draws 16 of them without replacement (by the run's seed), and 16 pairs on each (by
+  the run's seed and the step). `--world-steps` has no use here: every pair is a whole leg.
+- **Steps:** 300, a checkpoint every 15 (21 with step 0), with the instruments on
+  (`--history`).
+- **The pick:** B2's. `--validation-role validation --val-worlds 8 --val-seed 0 --val-pairs 640
+  --val-ticks 1000`: the 40 validation worlds and 640 pairs B2 picked on, the seek drive, the
+  most clean reach. At each checkpoint the history also records the leg objective's terms on
+  those pairs (`obj_*`) and §9's task objective's (`task_*`).
+- **The command**, for `NET` in `state` (with `--state-inputs`) and `base`, and `s` in 0–4:
+
+  ```bash
+  grl-snam train $WORLDS --train-worlds 200 --role train --validation-role validation \
+    --val-worlds 8 --val-seed 0 --val-pairs 640 --val-ticks 1000 -o runs/$NET/seed$s/coef_sdf.pt \
+    --steps 300 --seed $s --threads 1 --device cuda --history runs/$NET/seed$s/history.jsonl \
+    --checkpoint-every 15 --reg-centre 1,0.375,0.0001 --init-bias 1,0.375,0.0001 [--state-inputs] \
+    --world-cache $CACHE --objective leg --lr 0.03 --es-pairs 48 --es-sigma 0.1 \
+    --es-worlds 16 --es-legs 16 --es-device cuda
+  ```
+
+### 14.6 Scoring
+
+§13.4's, unchanged, on the CPU: the same 500 test worlds and 32,000 pairs (pair seed 777) on the
+seek drive; the `base` net's arms and the constants on `sim_world` (3000 ticks); Austin's 8,192
+pairs (test seeds 880000–880007) on both. B2 scored the same pairs, so B3's nets and B2's compare
+pair by pair. The arms for each net and seed are `trained` (the pick), `untrained` (step 0),
+`ownmean` (a constant at the pick's own mean on its validation pairs) and `final` (the last
+step); `best` (1, 0.375, 0.0001) and `bias` (1, 3, 4) are shared. The metric is clean reach.
+
+### 14.7 The analysis and the pass bar
+
+- **As §13.5:** a comparison is a paired difference per pair. The interval is the 95% percentile
+  interval of the three-level bootstrap (the seeds, then each family's test worlds, then each
+  drawn world's 64 pairs), over 2000 draws (`b2_family_training.py report`).
+- **The pass bar (primary):** `state` `trained` − `best`, clean reach on the seek drive over the
+  500 test worlds. It passes if the mean is above 0 and the interval's lower end is above 0.
+- **Also reported, with intervals and no bar:**
+  - §13.5's list: for each net `trained` − `untrained`, `trained` − `ownmean`, `untrained` −
+    `best` and `ownmean` − `best`; `base` `trained` − `best`; `state` − `base`; each per family;
+    `sim_world` for `base`; Austin on both scorers;
+  - `final` − `best`;
+  - whether training descends the leg objective on the validation pairs (`learn-report` on each
+    run's history).
+- **If the bar is not met:** an objective scored over the whole leg, followed by its smoothed
+  gradient, does not make a coefficient net that beats the best constant on this drive either.
+  B2's `routes` already reads where the remaining reach is: the planner, then the escape.
+- **Seen before this was written:**
+  - B0's results (constants on validation worlds) and B2's (§13);
+  - smoke runs of the trainer on training-range members only (members 1–20 and 9000–9001 of each
+    family, in scratch splits);
+  - the σ pilot above, on 32 worlds of the training pool;
+  - the learning-rate pilot above, on training-range members.
+
+  No net trained on the leg objective has driven a validation or test world, and the gate had
+  not been computed.
