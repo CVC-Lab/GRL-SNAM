@@ -303,10 +303,17 @@ def _default_world_cache() -> str:
 @click.option(
     "--worlds",
     "worlds_split",
-    default=None,
+    multiple=True,
     type=click.Path(exists=True, dir_okay=False),
     help="train on a split's worlds (cvc.world_split/1) in place of SDF_NPZ: libcvc's generated "
-    "worlds named by id (docs/learning-validation.md, Training on generated worlds)",
+    "worlds named by id (docs/training-on-generated-worlds.md); repeat it for several splits "
+    "(one a family), whose roles are read as one",
+)
+@click.option(
+    "--train-worlds",
+    default=None,
+    type=int,
+    help="--worlds: train on the first N worlds of each split's role (default: all of them)",
 )
 @click.option("--role", default="train", show_default=True, help="--worlds: the role trained on")
 @click.option(
@@ -440,9 +447,21 @@ def _default_world_cache() -> str:
     help="--objective task: each batch row drives one leg across steps, redrawn on arrival or "
     "after N ticks (default 1000; 0 = fresh pairs every step)",
 )
+@click.option(
+    "--state-inputs",
+    is_flag=True,
+    help="--objective task: the net also reads the drive's state (progress, speed, progress rate, "
+    "time on the leg; sdf_nav.STATE_FEATS). Torch drives only: it does not export to .cvcnav",
+)
+@click.option(
+    "--init-bias",
+    default=None,
+    help="ALPHA,BETA,GAMMA the net's output bias starts at (default 1,3,4)",
+)
 def train(
     sdf_npz: str | None,
     worlds_split,
+    train_worlds,
     role,
     validation_role,
     families,
@@ -478,6 +497,8 @@ def train(
     pick: str,
     reg_centre,
     leg_ticks,
+    state_inputs,
+    init_bias,
 ) -> None:
     """Self-supervised training of the SDF navigation coefficients from a nav_sdf.npz.
     `--metres-per-unit 0 --objective end-distance --bptt-window 0 --no-col-grad` is the trainer
@@ -491,8 +512,11 @@ def train(
     worlds only (needs a pycvc with libcvc's world identity)."""
     from .tools import train as _train
 
+    worlds_split = tuple(worlds_split) or None
     if (sdf_npz is None) == (worlds_split is None):
         raise click.UsageError("give SDF_NPZ or --worlds SPLIT.json, one of them")
+    if train_worlds is not None and worlds_split is None:
+        raise click.UsageError("--train-worlds is --worlds'")
     worlds = None
     if worlds_split is not None:
         if val_frac > 0:
@@ -501,7 +525,8 @@ def train(
             )
         cache = world_cache if world_cache is not None else _default_world_cache()
         worlds = _train.WorldsCfg(
-            worlds_split, role=role, validation_role=validation_role, families=tuple(families),
+            worlds_split[0] if len(worlds_split) == 1 else worlds_split, role=role,
+            validation_role=validation_role, families=tuple(families), train_worlds=train_worlds,
             registry=tuple(registry), inputs=_world_inputs(world_input),
             cache=None if cache == "none" else cache, keep=world_keep, cell_m=world_cell_m,
             pair_m=_pair_m(pair_m), reach_m=reach_m, val_worlds=val_worlds or None,
@@ -513,6 +538,7 @@ def train(
         col_grad=col_grad, grad_terms_every=grad_terms_every, metres_per_unit=metres_per_unit,
         objective=objective, col_margin_m=col_margin_m, col_temp_m=col_temp_m, pick=pick,
         leg_ticks=leg_ticks, reg_centre=_floats3(reg_centre, "--reg-centre"), worlds=worlds,
+        state_inputs=state_inputs, init_bias=_floats3(init_bias, "--init-bias"),
     )  # fmt: skip
 
 

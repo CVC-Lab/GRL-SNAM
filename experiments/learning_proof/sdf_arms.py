@@ -82,7 +82,11 @@ def constant_coef_mlp(alpha, beta, gamma):
 
 def load(path):
     ck = torch.load(path, map_location="cpu", weights_only=False)
-    m = sdf_nav.CoefMLP()
+    coef = (ck.get("meta") or {}).get("coef") if isinstance(ck, dict) else None
+    if coef:  # its layout: a state net, or another start bias (the buffer loads below)
+        m = sdf_nav.CoefMLP(in_dim=int(coef["in_dim"]), use_state=bool(coef["use_state"]))
+    else:
+        m = sdf_nav.CoefMLP()
     m.load_state_dict(ck["model_state_dict"] if "model_state_dict" in ck else ck)
     return m.eval()
 

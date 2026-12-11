@@ -301,8 +301,8 @@ def world_role(kw: dict, log=print):
 
     split = None
     if kw.get("worlds"):
-        split = W.Split(kw["worlds"], families=kw.get("families") or (),
-                        registry=kw.get("registry") or ())  # fmt: skip
+        split = W.read_splits(kw["worlds"], families=kw.get("families") or (),
+                              registry=kw.get("registry") or ())  # fmt: skip
     digest = kw.get("sealed") or (split.sealed_digest(kw.get("role", "test")) if split else "")
     if digest:
         if not (kw.get("sealed_store") and kw.get("campaign")):
@@ -604,7 +604,9 @@ def main(argv=None) -> int:
     g.add_argument("--w-coll", type=float, help="collision weight (the trainer's: 6 / 3)")
     g.add_argument("--window", type=int, help="BPTT window (the trainer's: 7 / 6)")
     g = ap.add_argument_group("worlds and objective-worlds cases (worlds named by id)")
-    g.add_argument("--worlds", metavar="SPLIT.json", help="a split (cvc.world_split/1)")
+    g.add_argument("--worlds", metavar="SPLIT.json", action="append", default=[],
+                   help="a split (cvc.world_split/1); repeat it for several (one a family), "
+                   "whose roles are scored as one")  # fmt: skip
     g.add_argument("--role", default="test", help="the split's role scored (test)")
     g.add_argument("--family", action="append", default=[], help="a family file (default: "
                    "those beside the split)")  # fmt: skip

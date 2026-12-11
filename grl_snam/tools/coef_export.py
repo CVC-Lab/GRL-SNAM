@@ -88,6 +88,11 @@ def _layers(model):
 
 def write_coef_mlp(model, path, meta: bytes = b""):
     """Serialize a :class:`sdf_nav.CoefMLP` to ``path`` in the ``.cvcnav`` format."""
+    if getattr(model, "use_state", False):
+        raise ValueError(
+            "a state net (CoefMLP use_state) reads the drive's state, which libcvc's C++ drive "
+            "does not compute: it has no .cvcnav"
+        )
     model = model.eval()
     layers = _layers(model)
     in_f = int(layers[0][0].shape[1])

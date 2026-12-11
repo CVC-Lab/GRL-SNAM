@@ -226,6 +226,7 @@ def loss_terms(
     v0=None,
     state=None,
     reg_centre=(1.0, 3.0, 4.0),
+    drive_state=None,
 ):
     """``grl-snam train``'s objective on ``(starts, goals)``, as tensors: ``goal``, ``col``,
     ``reg`` (the pull toward a centre, ``(alpha-a)^2 + (beta-b)^2 + (gamma-c)^2``; the bias regime
@@ -256,20 +257,24 @@ def loss_terms(
 
     ``per_pair`` returns ``[n]`` tensors (``loss`` per pair) in place of their means. ``task``
     only: ``v0`` starts the rollout at that velocity (else at rest), and a dict ``state``
-    receives its end (``o``, ``v``, detached), so a leg can be driven across calls. Returns
-    ``(terms, (alpha, beta, gamma))``, the coefficients at the start.
+    receives its end (``o``, ``v``, detached), so a leg can be driven across calls. A state net
+    (``sdf_nav.CoefMLP(use_state=True)``) reads ``drive_state`` (a ``sdf_nav.DriveState``, the
+    leg's so far; a new leg at ``starts`` when None), which the rollout advances and ``state``
+    receives as ``ds``. Returns ``(terms, (alpha, beta, gamma))``, the coefficients at the start.
     """
     if kind == "task":
         return _task_terms(
             model, field, starts, goals, rr=rr, d_hat=d_hat, dt=dt, vmax=vmax, horizon=horizon,
             window=window, col_grad=col_grad, carrot_m=carrot_m, col_margin_m=col_margin_m,
             col_temp_m=col_temp_m, reach_tol_m=reach_tol_m, per_pair=per_pair, v0=v0,
-            state=state, reg_centre=reg_centre,
+            state=state, reg_centre=reg_centre, drive_state=drive_state,
         )  # fmt: skip
     if kind != "end-distance":
         raise ValueError(f"unknown objective {kind!r} (objectives: {', '.join(OBJECTIVES)})")
     if v0 is not None or state is not None:
         raise ValueError("v0= and state= are the task objective's")
+    if sdf_nav.wants_state(model):
+        raise ValueError("a state net is trained and scored with the task objective")
     al, be, ga = model(sdf_nav.coef_feats(field, starts, goals))
     o, v = starts, torch.zeros_like(starts)
     w = window if window > 0 else horizon
@@ -304,7 +309,7 @@ def loss_terms(
 def _task_terms(
     model, field, starts, goals, *, rr, d_hat, dt, vmax, horizon, window, col_grad, carrot_m,
     col_margin_m, col_temp_m, reach_tol_m, per_pair, v0=None, state=None,
-    reg_centre=(1.0, 3.0, 4.0),
+    reg_centre=(1.0, 3.0, 4.0), drive_state=None,
 ):  # fmt: skip
     """:func:`loss_terms`'s ``task`` objective."""
     ca, cb, cg = (float(x) for x in reg_centre)
@@ -317,6 +322,9 @@ def _task_terms(
     r0 = left(starts)
     possible = torch.minimum(r0, torch.full_like(r0, vmax * dt * horizon))
     o, v = starts, (torch.zeros_like(starts) if v0 is None else v0)
+    ds = drive_state
+    if ds is None and sdf_nav.wants_state(model):
+        ds = sdf_nav.DriveState(starts, goals, vmax=vmax, dt=dt)
     w = window if window > 0 else horizon
     clr, first = None, None
     prog = torch.zeros_like(r0)
@@ -327,18 +335,23 @@ def _task_terms(
         r_in = left(o)
         for _ in range(min(w, horizon - t0)):
             c = carrot_of(o, goals, carrot)
-            al, be, ga = model(sdf_nav.coef_feats(field, o, c))
+            sf = None if ds is None else ds.feats(v)
+            al, be, ga = model(sdf_nav.coef_feats(field, o, c, state=sf))
             if first is None:
                 first = (al, be, ga)
             o, v, cl = sdf_nav.sdf_rollout(
                 field, o, v, c, al, be, ga, 1, nsub=1, rr=rr, d_hat=d_hat, dt=dt, vmax=vmax,
                 clr_grad=col_grad,
             )  # fmt: skip
+            if ds is not None:
+                ds.advance(o, goals)
             clr = cl if clr is None else torch.minimum(clr, cl)
             reg = reg + (be - cb) ** 2 + (ga - cg) ** 2 + (al - ca) ** 2
         prog = prog + (r_in - left(o))
     if state is not None:
         state.update(o=o.detach(), v=v.detach())
+        if ds is not None:
+            state["ds"] = ds
     # A pair that starts within reach of its goal has nothing left to make: 0.
     goal = torch.where(possible > 0, 1.0 - prog / possible.clamp_min(1e-9), torch.zeros_like(r0))
     col = F.softplus((m - clr) / tau)
@@ -384,6 +397,8 @@ def seek_drive(
     arrays: ``reached``, ``ticks_to_goal`` (``ticks`` when not reached), ``path_m``,
     ``min_clear_m``, ``pen_ticks``, ``gap_m`` (the distance left at the end), and the
     coefficients' per-pair means ``alpha``/``beta``/``gamma`` over the ticks driven. An agent stops at arrival; its numbers are those up to it.
+    A state net (``sdf_nav.CoefMLP(use_state=True)``) reads each pair's drive from its start
+    (``sdf_nav.DriveState``).
     """
     from grl_snam.tools.coef_eval import pen_threshold
 
@@ -400,12 +415,14 @@ def seek_drive(
     sums = torch.zeros(3, n, device=dev)
     driven = torch.zeros(n, device=dev)
     pen_at = pen_threshold(rr)
+    ds = sdf_nav.DriveState(o, goals, vmax=vmax, dt=dt) if sdf_nav.wants_state(model) else None
     for t in range(ticks):
         live = ~done
         if not bool(live.any()):
             break
         c = carrot_of(o, goals, carrot)
-        al, be, ga = model(sdf_nav.coef_feats(field, o, c))
+        sf = None if ds is None else ds.feats(v)
+        al, be, ga = model(sdf_nav.coef_feats(field, o, c, state=sf))
         o2, v2, _ = sdf_nav.sdf_rollout(
             field, o, v, c, al, be, ga, 1, nsub=nsub, rr=rr, d_hat=d_hat, dt=dt, vmax=vmax
         )
@@ -413,6 +430,8 @@ def seek_drive(
         path += torch.where(live, (o2 - o).norm(dim=-1), torch.zeros_like(path))
         o = torch.where(m, o2, o)
         v = torch.where(m, v2, v)
+        if ds is not None:
+            ds.advance(o, goals, live)
         lf = live.float()
         sums += torch.stack([al, be, ga]) * lf
         driven += lf

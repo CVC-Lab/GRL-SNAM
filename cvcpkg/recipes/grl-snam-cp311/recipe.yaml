@@ -106,8 +106,9 @@ depends:
     # transitively.
     - name: pycvc-gl-cp311
       # 4.0.14: libcvc's world identity (world_spec, families and splits, WORLD_IDENTITY
-      # WI1-WI4), which `grl-snam train --worlds` and its tests need (#226).
-      version: ">=4.0.14"
+      # WI1-WI4), which `grl-snam train --worlds` and its tests need (#226). 4.0.15: the
+      # release docs/learning-validation.md §13 (B2) trained and scored on.
+      version: ">=4.0.15"
     - name: numpy-cp311
     # The surrogate-dynamics numerics + the grl-snam-selftest correctness demo
     # need torch (CPU). The visual lab path (pycvc-gl) does not.

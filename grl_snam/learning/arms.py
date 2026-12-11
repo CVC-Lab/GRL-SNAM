@@ -169,6 +169,7 @@ def constant_coef_mlp(values, *, like=None):
             in_dim=like.in_dim,
             use_mu=like.use_mu,
             use_risk=like.use_risk,
+            use_state=bool(getattr(like, "use_state", False)),
             lam_sigmoid=bool(getattr(like, "lam_sigmoid", False)) and use_lam,
             lam_soft_max=getattr(like, "lam_soft_max", 5.0),
             lam_hard_max=getattr(like, "lam_hard_max", 10.0),
