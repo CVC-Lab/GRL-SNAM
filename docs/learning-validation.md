@@ -2269,6 +2269,14 @@ worlds?
 - **Worlds:** `--worlds` the five splits, read as one role (`worlds.SplitSet`). `--train-worlds 200`
   makes the training pool the first 200 members of each family's training role, 1000 worlds.
   Each step draws one of them by the run's seed. Both nets of a seed draw the same worlds.
+  - *Amended before any net was trained*, in its own commit after this section's first: a drawn
+    world is kept for **36 steps in a row** (`--world-steps 36`), 1008 ticks, so each row drives
+    a whole 1000-tick leg on it, as §9's rows did on Austin.
+  - Why: a row's leg continues only while its world's legs are kept in memory (32 worlds). With
+    1000 worlds drawn one a step, nearly every step would start its rows from rest for 28 ticks.
+    The state net would never see the late part of a leg, a stall included, in training. And the
+    objective's preference from rest, for the damping reach does not want (§10.3), would rule.
+  - So a run trains on about 111 worlds of the pool, a different 111 for each seed.
 - **The pick:** `--validation-role validation --val-worlds 8 --val-pairs 640`.
   - 8 of each family's 100 validation worlds, drawn with `--val-seed 0` (40 worlds), 16 pairs each.
   - The seek drive for 1000 ticks. `best_heldout` is the checkpoint with the most clean reach

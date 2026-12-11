@@ -166,6 +166,14 @@ def test_no_validation_world_is_drawn_for_training(toy, trained):
                         device="cpu", log=lambda *_: None)  # fmt: skip
     ids = {tasks.train.worlds[i].id for i in tasks.order}
     assert ids == set(toy["train"]) and not ids & set(toy["validation"])
+    # --world-steps: each drawn world for k steps in a row.
+    cfg = WorldsCfg(toy["split"], keep=1, world_steps=7, **TOY)
+    tasks = _WorldTasks(cfg, steps=50, seed=3, val_seed=0, scale=0.05, rr=0.15,
+                        device="cpu", log=lambda *_: None)  # fmt: skip
+    assert len(tasks.order) == 50 and all(
+        (tasks.order[i : i + 7] == tasks.order[i]).all() for i in range(0, 50, 7)
+    )
+    assert tasks.record()["world_steps"] == 7
 
 
 @needs_worlds

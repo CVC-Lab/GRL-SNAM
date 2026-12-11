@@ -76,7 +76,8 @@ one npz, the generated worlds of a split's role, named by id (:mod:`grl_snam.wor
 docs/training-on-generated-worlds.md):
 
 - each step draws one world of the role by the run's seed (a numpy generator of its own: the torch
-  draws are the npz path's), and every world the steps draw is made before the first;
+  draws are the npz path's), or keeps the last for ``world_steps`` steps in a row, and every world
+  the steps draw is made before the first;
 - each world's SDF is made once from its navigator's grid, in the sim frame (``metres_per_unit``,
   the world's metres unchanged), and kept by its id; a row's leg continues on its own world;
 - a pair's goal is ``pair_m`` metres from its start (Austin's legs, 300-600 m), arrival within
@@ -128,6 +129,9 @@ class WorldsCfg:
     val_worlds: int | None = 8
     #: The training pool: the first this many worlds of each split's role (None: all of them).
     train_worlds: int | None = None
+    #: Each drawn world is trained on for this many consecutive steps (1: a world a step). With
+    #: ``leg_ticks``, about ``leg_ticks / horizon`` lets each row drive a whole leg on it.
+    world_steps: int = 1
 
 
 class _Task:
@@ -469,7 +473,14 @@ class _WorldTasks:
             cache=cfg.cache, keep=cfg.keep, device=device, log=log,
         )  # fmt: skip
         gen = np.random.default_rng([int(seed), 0x574F524C44])  # "WORLD"
-        self.order = gen.integers(0, len(self.train.worlds), size=max(1, steps))
+        k = int(cfg.world_steps)
+        if k < 1:
+            raise ValueError("world_steps: at least 1")
+        if k == 1:
+            self.order = gen.integers(0, len(self.train.worlds), size=max(1, steps))
+        else:  # a world drawn for k steps in a row
+            draws = gen.integers(0, len(self.train.worlds), size=max(1, -(-steps // k)))
+            self.order = np.repeat(draws, k)[: max(1, steps)]
         drawn = list(dict.fromkeys(int(i) for i in self.order))
         self.drawn = [self.train.worlds[i] for i in drawn]
         if len(self.drawn) > cfg.keep and not cfg.cache:
@@ -527,6 +538,8 @@ class _WorldTasks:
         if self.cfg.train_worlds is not None:
             rec["train"]["pool"] = len(self.train.worlds)
             rec["train_worlds"] = int(self.cfg.train_worlds)
+        if self.cfg.world_steps != 1:
+            rec["world_steps"] = int(self.cfg.world_steps)
         return rec
 
 

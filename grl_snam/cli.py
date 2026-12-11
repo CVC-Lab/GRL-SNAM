@@ -315,6 +315,13 @@ def _default_world_cache() -> str:
     type=int,
     help="--worlds: train on the first N worlds of each split's role (default: all of them)",
 )
+@click.option(
+    "--world-steps",
+    default=1,
+    show_default=True,
+    help="--worlds: train on each drawn world for N steps in a row (leg-ticks / horizon lets each "
+    "row drive a whole leg on it)",
+)
 @click.option("--role", default="train", show_default=True, help="--worlds: the role trained on")
 @click.option(
     "--validation-role",
@@ -462,6 +469,7 @@ def train(
     sdf_npz: str | None,
     worlds_split,
     train_worlds,
+    world_steps,
     role,
     validation_role,
     families,
@@ -527,6 +535,7 @@ def train(
         worlds = _train.WorldsCfg(
             worlds_split[0] if len(worlds_split) == 1 else worlds_split, role=role,
             validation_role=validation_role, families=tuple(families), train_worlds=train_worlds,
+            world_steps=world_steps,
             registry=tuple(registry), inputs=_world_inputs(world_input),
             cache=None if cache == "none" else cache, keep=world_keep, cell_m=world_cell_m,
             pair_m=_pair_m(pair_m), reach_m=reach_m, val_worlds=val_worlds or None,
