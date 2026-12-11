@@ -285,6 +285,56 @@ class SDFField:
         return out[:, 0], nrm / (nrm.norm(dim=-1, keepdim=True) + 1e-6)
 
 
+class StackedSDFField:
+    """Several worlds' fields (:class:`SDFField`), each over its own contiguous block of rows: rows
+    ``[offsets[k], offsets[k + 1])`` sample ``fields[k]``, by that field's own
+    :meth:`SDFField.sample` on just those rows. So a drive of every world's pairs at once gives
+    each row what that world's drive alone gives it, and the per-tick work outside the sampling
+    runs once for every world. The fields share a scale (``S``)."""
+
+    def __init__(self, fields, sizes):
+        if len(fields) != len(sizes) or not fields:
+            raise ValueError("one block size per field")
+        self.fields = list(fields)
+        self.S = float(fields[0].S)
+        if any(float(f.S) != self.S for f in fields):
+            raise ValueError("stacked fields share a scale")
+        self.dev = fields[0].dev
+        self.offsets = np.concatenate([[0], np.cumsum([int(n) for n in sizes])]).tolist()
+
+    def sample(self, on: torch.Tensor):
+        if on.shape[0] != self.offsets[-1]:
+            raise ValueError(f"{on.shape[0]} rows for blocks of {self.offsets[-1]}")
+        got = [f.sample(on[a:b]) for f, a, b in zip(self.fields, self.offsets, self.offsets[1:])]
+        return torch.cat([g[0] for g in got]), torch.cat([g[1] for g in got])
+
+
+class RowBlocks:
+    """Coefficient nets over contiguous blocks of rows: rows ``[offsets[k], offsets[k + 1])`` go
+    through ``models[k]`` alone, in a call of just those rows, as a drive of that block alone
+    would make it (a net's matmul rounds by its batch, so one call over every row would not give
+    each row the same bits). With a :class:`StackedSDFField` of the same blocks, one drive gives
+    every block what its own drive gives it: several worlds for one net, or several nets on one
+    world. A net that reads fewer features than the rows carry (a 5-input net beside a state net)
+    reads its first ``in_dim``."""
+
+    def __init__(self, models, sizes):
+        if len(models) != len(sizes) or not models:
+            raise ValueError("one block size per model")
+        self.models = list(models)
+        self.offsets = np.concatenate([[0], np.cumsum([int(n) for n in sizes])]).tolist()
+        self.use_state = any(wants_state(m) for m in self.models)
+
+    def __call__(self, feat):
+        outs = []
+        for m, a, b in zip(self.models, self.offsets, self.offsets[1:]):
+            f = feat[a:b]
+            k = int(getattr(m, "in_dim", f.shape[1]))
+            outs.append(torch.stack(m(f[:, :k] if k < f.shape[1] else f)))
+        c = torch.cat(outs, 1)
+        return c[0], c[1], c[2]
+
+
 class BatchedSDFField:
     """N per-agent ``SDFField``s over one shared world, sampled in a single
     ``grid_sample`` — batch element ``i`` samples field ``i``.
@@ -1087,8 +1137,19 @@ class CoefMLP(nn.Module):
         lam_sigmoid=False,
         lam_soft_max=5.0,
         lam_hard_max=10.0,
+        use_state=False,
     ):
         super().__init__()
+        #: ``use_state``: the drive's state appends :data:`STATE_FEATS` (progress, speed,
+        #: progress rate, time on the leg) after the probe features, from a :class:`DriveState`.
+        #: Only the torch drives compute them (``sdf_eval.seek_drive`` and the trainer's task
+        #: objective); libcvc's C++ drive does not, so such a net does not export to ``.cvcnav``.
+        self.use_state = bool(use_state)
+        if self.use_state and int(in_dim) != 5 + len(STATE_FEATS):
+            raise ValueError(
+                f"a state net reads {5 + len(STATE_FEATS)} features (5 + {', '.join(STATE_FEATS)})"
+                f", not in_dim={in_dim}"
+            )
         #: 5 = the original [phi, goal_dist, gdir_x, gdir_y, align]; then the OPTIONAL
         #: probe features append in a fixed order: mu (grip) if use_mu, then risk
         #: (terrain-risk lookahead) if use_risk (see :func:`coef_feats`). Stored so the
@@ -1195,6 +1256,82 @@ class CoefMLP(nn.Module):
         return c[:, 0], c[:, 1], c[:, 2], c[:, 3]
 
 
+#: A state net's extra inputs (``CoefMLP(use_state=True)``), in column order, each from the drive's
+#: :class:`DriveState`: the distance left to the goal over the leg's first (1 at the start, 0 at
+#: the goal); the speed over ``vmax``; the progress rate, an exponential average (time constant
+#: :data:`STATE_RATE_TICKS` ticks) of each tick's progress toward the goal over ``vmax * dt`` (1
+#: at full speed straight at it, 0 stalled, negative moving away); and the ticks on the leg over
+#: :data:`STATE_TICKS`.
+STATE_FEATS = ("progress", "speed", "rate", "elapsed")
+#: The time on a leg that :data:`STATE_FEATS`' ``elapsed`` reads as 1: the seek drive's 1000 ticks.
+STATE_TICKS = 1000
+#: The progress rate's time constant, ticks (~1 s at dt 0.06).
+STATE_RATE_TICKS = 17.0
+
+
+class DriveState:
+    """What a state net (:data:`STATE_FEATS`) reads of a drive, per agent: the leg's first
+    distance to the goal ``r0``, the last distance ``r``, the progress rate and the ticks on the
+    leg. Kept without gradient: the net reads them as observations. :meth:`start` begins a leg
+    (all agents, or those in a mask), :meth:`feats` gives the columns at ``v``, :meth:`advance`
+    records a tick's move (only for the agents in ``live``)."""
+
+    def __init__(self, o, goal, *, vmax: float, dt: float):
+        self.vmax, self.dt = float(vmax), float(dt)
+        self.decay = math.exp(-1.0 / STATE_RATE_TICKS)
+        with torch.no_grad():
+            r = (goal - o).norm(dim=-1).detach()
+            self.r0 = r.clamp_min(1e-6)
+            self.r = r.clone()
+            self.rate = torch.zeros_like(r)
+            self.age = torch.zeros_like(r)
+
+    def start(self, o, goal, mask=None) -> None:
+        with torch.no_grad():
+            r = (goal - o).norm(dim=-1).detach()
+            if mask is None:
+                mask = torch.ones_like(r, dtype=torch.bool)
+            self.r0 = torch.where(mask, r.clamp_min(1e-6), self.r0)
+            self.r = torch.where(mask, r, self.r)
+            self.rate = torch.where(mask, torch.zeros_like(r), self.rate)
+            self.age = torch.where(mask, torch.zeros_like(r), self.age)
+
+    def feats(self, v) -> torch.Tensor:
+        with torch.no_grad():
+            sp = v.detach().norm(dim=-1) / self.vmax
+            cols = [(self.r / self.r0).clamp(0.0, 2.0), sp, self.rate, self.age / STATE_TICKS]
+            return torch.stack(cols, -1)
+
+    def advance(self, o, goal, live=None) -> None:
+        with torch.no_grad():
+            r = (goal - o).norm(dim=-1).detach()
+            step = ((self.r - r) / (self.vmax * self.dt)).clamp(-1.0, 1.0)
+            rate = self.decay * self.rate + (1.0 - self.decay) * step
+            if live is None:
+                self.r, self.rate, self.age = r, rate, self.age + 1.0
+            else:
+                self.r = torch.where(live, r, self.r)
+                self.rate = torch.where(live, rate, self.rate)
+                self.age = torch.where(live, self.age + 1.0, self.age)
+
+    def detach_rows(self) -> dict:
+        """The state as a dict of tensors (a leg's, to carry across trainer steps)."""
+        return {"r0": self.r0, "r": self.r, "rate": self.rate, "age": self.age}
+
+    @classmethod
+    def of(cls, rows: dict, *, vmax: float, dt: float) -> DriveState:
+        st = cls.__new__(cls)
+        st.vmax, st.dt = float(vmax), float(dt)
+        st.decay = math.exp(-1.0 / STATE_RATE_TICKS)
+        st.r0, st.r, st.rate, st.age = (rows[k].clone() for k in ("r0", "r", "rate", "age"))
+        return st
+
+
+def wants_state(model) -> bool:
+    """Whether ``model`` is a state net (:data:`STATE_FEATS`)."""
+    return bool(getattr(model, "use_state", False))
+
+
 def coef_feats(
     field: SDFField,
     o,
@@ -1205,6 +1342,7 @@ def coef_feats(
     material=None,
     risk_lookahead=0.3,
     risk_probes=3,
+    state=None,
 ):
     """Local features for ``CoefMLP``: ``[phi, goal_dist, goal_dir_x, goal_dir_y,
     goal·wall_normal]`` — the last says whether a wall stands between agent and goal.
@@ -1223,7 +1361,10 @@ def coef_feats(
     coefficients see risky ground *ahead* and act before entering it. MAX along the
     ray (not min), because a risk patch you are about to cross should read as risky.
 
-    ``None`` for both (the default) returns the 5-feature vector bit-for-bit, so every
+    ``state`` (``[n, 4]``, :meth:`DriveState.feats`) appends a state net's
+    :data:`STATE_FEATS` last.
+
+    ``None`` for all three (the default) returns the 5-feature vector bit-for-bit, so every
     trained ``.cvcnav`` weight file stays loadable and the C++/native ``coef_feats``
     twin agrees. A widened net is NOT a retrain from scratch: :func:`widen_coef_mlp`
     (grip) / :func:`add_risk_feature` (risk) lift a trained net into one whose new
@@ -1270,6 +1411,8 @@ def coef_feats(
                 material.sample(o + (k / float(risk_probes)) * reach * gdir)[0].unsqueeze(-1)
             )
         cols.append(torch.cat(rprobes, -1).max(dim=-1).values.unsqueeze(-1))
+    if state is not None:
+        cols.append(state.to(phi.dtype))
     return torch.cat(cols, -1)
 
 

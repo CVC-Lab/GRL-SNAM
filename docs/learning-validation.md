@@ -31,6 +31,14 @@ country, lakes, a town, a city, a shore), every family's best constant is the sa
 held-out worlds. A coefficient net that learns which kind of world it is in can at best match
 that constant on the seek drive; the claim that the net learns has to move to another part.
 
+**§13 (2026-12-10), B2: the first training on the world families, a null.** Nets that read their
+clearance and their progress through the leg, trained on the five families from the best constant,
+do not beat it on 500 test worlds: the pick − the constant is +0.11 points [−0.23, +0.45]. Every
+run's pick is step 0. What training makes loses 12–17 points, because the objective's short
+windows pay for a stiffer spring and late damping that the 60 s drive does not want. On
+`sim_world` and on Austin it is the same. Of the pairs the constant misses, most with a route
+need a planner; the escape comes second, and first in the city.
+
 ## 0. The answer
 
 **A null, and on held-out scenes a negative.**
@@ -2215,3 +2223,415 @@ python experiments/learning_proof/family_headroom.py routes b0_sweep.npz --json 
 Python 3.12 with torch 2.13 (CPU), numpy 2.5 and scipy (for `routes`). A world is made in under
 a second and cached by its id (`$XDG_CACHE_HOME/grl-snam/worlds`). The 100 constants and four
 probes drive on a world in about 40 s on one core. The report takes under a minute.
+
+## 13. B2: nets trained on five world families
+
+Pre-registered 2026-12-10, before any net was trained on the families: §13.1–§13.5 were committed
+and pushed first, and the results (§13.6 on) came after. Experiment B2 of the plan for training on
+generated worlds ([training-on-generated-worlds.md](training-on-generated-worlds.md)).
+
+### 13.1 The question
+
+B0 (§12) found one constant, (1, 0.375, 0.0001), best in all five families, and nothing gained by
+choosing a constant per family or per world. So a coefficient net that chooses by the kind of
+world it is in can at best match that constant. What B0 left untested (§12.6) is a net whose
+coefficients change **within an episode**, with what it meets: damping near a wall and coasting
+in the open, or pushing harder when it has stopped making progress. No constant can do that.
+
+B2 asks: does a coefficient net trained on the five families' training worlds, reading its
+clearance and where it is in the leg every tick, beat the best constant on the families' test
+worlds?
+
+### 13.2 The nets
+
+- **`state`**: `sdf_nav.CoefMLP` with its five local inputs and four of the drive's state
+  (`--state-inputs`, `sdf_nav.STATE_FEATS`):
+  - the five local inputs: φ at the agent (its clearance), the carrot's distance, the goal's
+    direction, and the goal direction against the wall normal (`sdf_nav.coef_feats`);
+  - **progress**: the distance left to the goal over the leg's first (1 at the start, 0 at the
+    goal);
+  - **speed**: |v| over `vmax`;
+  - **progress rate**: an exponential average, time constant 17 ticks (1 s), of each tick's
+    progress toward the goal over `vmax · dt`. It is 1 at full speed straight at the goal, 0
+    when stalled, negative when moving away: the drive's stage, cruising or stuck;
+  - **time on the leg**: ticks over 1000.
+  - The torch drives compute these (`sdf_nav.DriveState`): the trainer's task objective and the
+    seek drive. libcvc's C++ drive does not, so a state net has no `.cvcnav` and is not scored on
+    `sim_world`.
+- **`base`**: the same recipe with the five local inputs only, the published layout. `sim_world`
+  can drive it.
+- **Both start at the best constant.** `--init-bias 1,0.375,0.0001` puts the output bias there,
+  and `--reg-centre 1,0.375,0.0001` pulls the `reg` term toward it.
+  - §10's undamped nets started at (1, 3, 4), the old bias. They settled at γ 0.03–0.05 and lost
+    to their centre constant by 13 points on Austin (§10.4, §11).
+  - Starting at the constant makes the step-0 net that constant, give or take a fresh
+    initialisation's small dependence on its inputs (the last layer is not zeroed). A trained net
+    can then beat the constant only by what it does with what it reads.
+
+### 13.3 Training
+
+- **The recipe:** §9's task objective (1000-tick legs, the BPTT window 7, the collision term's
+  gradient), lr 3e-4, batch 128, horizon 28, 4000 steps. The instruments are on: `--history`,
+  `--grad-terms-every 10`, a checkpoint every 200 steps (21 with step 0).
+- **Seeds 0–4** for each net: 10 runs, each on one CPU thread at nice 19.
+- **Worlds:** `--worlds` the five splits, read as one role (`worlds.SplitSet`). `--train-worlds 200`
+  makes the training pool the first 200 members of each family's training role, 1000 worlds.
+  Each step draws one of them by the run's seed. Both nets of a seed draw the same worlds.
+  - *Amended before any net was trained*, in its own commit after this section's first: a drawn
+    world is kept for **36 steps in a row** (`--world-steps 36`), 1008 ticks, so each row drives
+    a whole 1000-tick leg on it, as §9's rows did on Austin.
+  - Why: a row's leg continues only while its world's legs are kept in memory (32 worlds). With
+    1000 worlds drawn one a step, nearly every step would start its rows from rest for 28 ticks.
+    The state net would never see the late part of a leg, a stall included, in training. And the
+    objective's preference from rest, for the damping reach does not want (§10.3), would rule.
+  - So a run trains on about 111 worlds of the pool, a different 111 for each seed.
+- **The pick:** `--validation-role validation --val-worlds 8 --val-pairs 640`.
+  - 8 of each family's 100 validation worlds, drawn with `--val-seed 0` (40 worlds), 16 pairs each.
+  - The seek drive for 1000 ticks. `best_heldout` is the checkpoint with the most clean reach
+    there.
+  - The 40 worlds drive in one batch: each world's rows sample its own field
+    (`sdf_nav.StackedSDFField`) and go through the net in a call of their own (`sdf_nav.RowBlocks`).
+    So each pair drives as on its world alone, bit for bit (`tests/test_state_net.py`).
+- **The best constant was chosen on validation worlds** (B0's sweep), and the nets are picked on
+  validation worlds. No test world is driven before the scoring below.
+
+### 13.4 Scoring
+
+- **Test worlds:** all 100 test worlds of each family (members 20000–20099), 500 worlds.
+  - 64 pairs on each, drawn as `arms-eval --cases worlds` draws them: `worlds.world_pairs`, pair
+    seed 777, 300–600 m apart, start and goal free.
+  - 32,000 pairs in all.
+- **Arms**, per net and training seed:
+  - `trained`: the pick;
+  - `untrained`: step 0;
+  - `ownmean`: a constant at the pick's own mean (α, β, γ) on its 640 validation pairs: per pair
+    the mean over its ticks, then the mean over the pairs.
+  - Shared by both nets: **`best`**, (1, 0.375, 0.0001), B0's pick on validation worlds; and
+    `bias`, (1, 3, 4), for reference.
+- **Scorers:**
+  - the seek drive, 1000 ticks (60 s), as the pick and `arms-eval --cases worlds` drive it;
+  - libcvc's `sim_world`, 3000 ticks, as in §9.6 and §11: the deployed navigator (the carrot
+    state machine with its wall-follow escape and its park at arrival) on nav's kinematic bicycle,
+    with the map known. Only the `base` net's arms and the constants.
+  - All arms on a world drive the seek drive in one batch (each net on its own rows, the field
+    sampled per row). One arm a world, drawn at random, is driven alone again and must match bit
+    for bit, or the scoring stops.
+- **Austin**, the real-world test, never trained or picked on, scored once: 8,192 fresh pairs.
+  - Test seeds 880000–880007, 1024 each, drawn as §11 drew its pairs (in the 16 held-out blocks
+    of #182's split), so the levels compare with §11's.
+  - The seek drive for 1000 ticks, and `sim_world` for 3000 ticks.
+- **The metric:** clean reach (arrived, and never past the penetration threshold).
+
+### 13.5 The analysis and the pass bar
+
+- **A comparison** a − b is a paired difference per pair. For two arms of a net it is per seed,
+  then averaged over the five seeds; against a constant, each seed's arm minus the constant. The
+  point estimate is the mean over pairs.
+- **The interval:** the 95% percentile interval over 2000 draws of a three-level bootstrap.
+  Each draw resamples the five seeds, then each family's 100 test worlds within that family,
+  then each drawn world's 64 pairs, all with replacement.
+  (`experiments/learning_proof/b2_family_training.py report`.)
+- **The pass bar (primary):** `state` `trained` − `best`, clean reach on the seek drive over the
+  500 test worlds. It passes if the mean is above 0 and the interval's lower end is above 0.
+- **Also reported, with intervals and no bar:**
+  - for each net: `trained` − `untrained`; `trained` − `ownmean` (a gain from what the net reads,
+    or only from where its mean moved); `untrained` − `best` (a control: about 0 if the start is
+    the constant); `ownmean` − `best`;
+  - `base` `trained` − `best`, and `state` `trained` − `base` `trained` (do the state inputs
+    add?);
+  - each of these per family;
+  - on `sim_world`, the `base` net's;
+  - on Austin, the same on both scorers (`state` on the seek drive only);
+  - `grl-snam learn-report` on each run's history, with an arms table per run
+    (`grl_snam.arms/v1`: `trained`, `untrained`, `constant` = the own-mean constant, `best`).
+- **If the bar is not met:** on this drive, a coefficient net that sees its clearance and its
+  progress through the leg does not beat the best constant. Where the next learned part should be
+  is read off the test pairs the best constant does not reach
+  (`b2_family_training.py routes`):
+  - no route at the robot's 3 m clearance (start and goal in different free regions): no
+    navigator can reach them;
+  - a route, and `sim_world`'s navigator reaches them with the best constant: the escape
+    behaviour, and the stage manager that switches to it;
+  - a route, and neither reaches them: the planner.
+
+  The largest of the three, among the pairs with a route, names the next part to learn.
+- **Seen before this was written:**
+  - the families, their grids and B0's results (validation worlds, constants only);
+  - smoke runs, to time and check the code, on training-range members only: members 1–4,
+    9000–9002 and 9100–9101 of each family, in scratch splits;
+  - the 1000 training worlds, the 40 pick worlds and the 500 test worlds were made and cached,
+    not driven.
+
+  No net was trained on the families, and no net drove a validation or test world.
+- **Not run: libcvc's native trainer** (`coef_trainer`, WORLD_IDENTITY WI5). It trains on a split's
+  worlds, but its output bias is fixed at (1, 3, 4), it has no `reg` centre and no task objective,
+  so it cannot start at the best constant or train this recipe. A native arm would test a
+  different learner from a start 14–30 points behind the constant (§12.5).
+
+### 13.6 The answer
+
+Run 2026-12-10 on `exp/b2-family-training` at 979a8f1 (training) and ea88589 (scoring: the same
+code with the `final` arm added to the report), with pycvc 4.0.15+cvc.1 from the cvcpkg catalog
+(libcvc v4.0.15).
+
+**A null. The bar is not met: the state net's pick minus the best constant is +0.11 points
+[−0.23, +0.45] of clean reach on the 500 test worlds.** Training did not make a net that beats
+the constant; it made nets that lose to it, and the held-out pick refused every one of them.
+
+- **Every run's pick is step 0**, on both nets and all five seeds. No checkpoint after the
+  untrained net reached more on the 40 validation worlds. So `trained` is `untrained`: the
+  comparison above is the step-0 net, a fresh initialisation around the constant, against the
+  constant. It ties it, as the control says it should (§13.5).
+- **What training made loses by 12 to 17 points.** The last checkpoint (step 4000), scored as a
+  descriptive arm: the `state` net −16.7 [−17.5, −15.9]*, the `base` net −12.1 [−13.3, −11.1]*,
+  on every seed and in every family.
+- **The objective and the task point opposite ways.** On the validation worlds the objective's
+  goal term falls by a fifth to two thirds while clean reach falls 11–19 points (§13.7). The
+  state nets do change their coefficients within the episode: their final nets damp later in a
+  leg (γ 0.001–0.006 at a leg's first tick, 0.098 on average along the test drives) and stiffen the
+  spring. That is what the objective's 1.7 s windows pay for, and it costs reach in 60 s.
+- **The rest of the pre-registered comparisons are nulls too.** No interval excludes 0 except
+  the `final` arms' (table below). The two nets tie each other: `state` − `base`, both picks,
+  +0.29 [−0.02, +0.60].
+- **`sim_world`** (libcvc's navigator, the `base` net): the pick − best −0.04 [−0.37, +0.29]. There
+  the coefficients hardly matter: the old bias (1, 3, 4) is 2.9 points behind the best constant
+  (22.4 on the seek drive), and the final net ties it (+0.16 [−0.31, +0.60]).
+- **Austin**, 8,192 fresh pairs: the same. The state net's pick − best: +0.29 [−0.35, +0.94]
+  on the seek drive. The base net's pick − best: −0.03 on the seek drive, −0.06 on `sim_world`.
+  The final nets: −18.4* (`state`) and −13.7* (`base`) on the seek drive.
+- **Where next (the pre-registered reading): the planner.** Of the 10,890 test pairs the best
+  constant does not reach, 21% have no route at the robot's clearance. Of the rest, `sim_world`'s
+  escape reaches 24% with the same constant, and 76% neither reaches. The city is the exception:
+  there the escape reaches 55% of the misses (§13.10).
+
+### 13.7 The training
+
+![learning curves, state net](learning-validation/b2/state/curves.png)
+
+Held-out numbers are on the 640 validation pairs (40 worlds) at each checkpoint:
+
+| net | seed | pick | held-out loss, 0 → 4000 | goal term, 0 → 4000 | clean reach %, 0 → 1000 → 4000 | gap left m, 0 → 4000 | (α, β, γ) on the probe at 4000 | α spread, 0 → 4000 | worst pre-clip grad norm, clipped steps |
+|---|---|---|---|---|---|---|---|---|---|
+| `state` | 0 | 0 | 0.59 → 0.30 | 0.44 → 0.15 | 68.4 → 54.7 → 50.0 | 83 → 125 | (0.27, 2.16, 0.001) | 0.01 → 0.19 | 26.9, 2 |
+| `state` | 1 | 0 | 0.59 → 0.31 | 0.43 → 0.14 | 66.6 → 55.9 → 50.8 | 86 → 124 | (0.31, 2.37, 0.002) | 0.01 → 0.19 | 10.4, 1 |
+| `state` | 2 | 0 | 0.60 → 0.32 | 0.41 → 0.15 | 67.2 → 54.5 → 49.7 | 85 → 127 | (0.23, 2.19, 0.002) | 0.03 → 0.20 | 18.7, 5 |
+| `state` | 3 | 0 | 0.59 → 0.30 | 0.45 → 0.15 | 68.6 → 55.8 → 49.2 | 82 → 128 | (0.41, 2.20, 0.002) | 0.02 → 0.22 | 116.6, 2 |
+| `state` | 4 | 0 | 0.60 → 0.34 | 0.42 → 0.17 | 66.4 → 52.8 → 49.4 | 85 → 126 | (0.40, 1.98, 0.006) | 0.02 → 0.24 | 107.0, 3 |
+| `base` | 0 | 0 | 0.59 → 0.54 | 0.41 → 0.27 | 68.3 → 53.9 → 54.4 | 83 → 117 | (0.84, 0.69, 0.024) | 0.02 → 0.31 | 48.3, 2 |
+| `base` | 1 | 0 | 0.56 → 0.57 | 0.40 → 0.27 | 69.5 → 51.7 → 55.5 | 82 → 115 | (0.88, 0.76, 0.058) | 0.02 → 0.51 | 4.0, 0 |
+| `base` | 2 | 0 | 0.56 → 0.56 | 0.39 → 0.32 | 66.9 → 53.6 → 52.7 | 87 → 120 | (0.97, 0.64, 0.056) | 0.01 → 0.45 | 25.8, 4 |
+| `base` | 3 | 0 | 0.56 → 0.57 | 0.36 → 0.30 | 68.6 → 53.1 → 54.8 | 84 → 116 | (0.92, 0.66, 0.065) | 0.02 → 0.52 | 31.7, 3 |
+| `base` | 4 | 0 | 0.58 → 0.60 | 0.46 → 0.29 | 66.7 → 53.0 → 55.9 | 82 → 115 | (0.94, 0.81, 0.047) | 0.03 → 0.36 | 18.3, 1 |
+
+- **Held-out reach falls from the first checkpoint on**, on every run: by 11–18 points at step
+  1000, and by 16–19 (`state`) or 11–14 (`base`) at step 4000. The pick is step 0 everywhere.
+- **The objective improves while reach falls.** The held-out goal term falls from 0.41–0.45 to
+  0.14–0.17 (`state`), or from 0.36–0.46 to 0.27–0.32 (`base`). The gap left at the end of a drive grows from about
+  84 m to 115–128 m. The goal term scores the progress made in 1.7 s, and a stiffer spring makes
+  more of it, but more agents stall before they arrive.
+- **The two nets go different ways from the same start.**
+  - `state`: the barrier weakens and the spring stiffens: (α, β) from (1.0, 0.375) to
+    (0.2–0.4, 2.0–2.4) on the probe, a leg's first tick at rest, where γ stays at 0.001–0.006.
+    Along the test drives its γ averages 0.098: it damps later in the leg, which it can only do
+    by reading its state.
+  - `base`: the spring stiffens less (β 0.64–0.81) and it damps everywhere (γ 0.02–0.07 on the
+    probe, 0.12 along the test drives), as §10.3's undamped nets did.
+- **The trainer is stable.** The worst pre-clip gradient norm is 4–117; 0–5 of 4000 steps clip.
+  The heads' spread across the probe grows from 0.01–0.03 to 0.19–0.52: the nets come to vary
+  their coefficients with what they see.
+- **`learn-report` says the same** (`learn_report_*.txt`, the five runs and their arms tables):
+  - `state`: the held-out objective, its goal term and its collision term are lower at step 4000
+    than at step 0 (PASS: −0.28, −0.28, −0.03). The held-out fitness, clean reach on the
+    validation worlds, is 17.6 points lower [−18.6, −16.5] (FAIL).
+  - `base`: only the goal term improves (−0.11, PASS); the collision and `reg` terms get worse,
+    and the fitness is 13.3 points lower (FAIL).
+  - `selection:not-untrained` fails for both: every pick is the untrained net.
+  - Its test claims, pairs nested in worlds and pooled over the runs, are §13.8's: `state`
+    trained − best +0.11 [−0.24, +0.45] points, trained − own-mean +0.01.
+
+### 13.8 The test worlds
+
+Clean reach %, mean over the five seeds (each net) on the 32,000 test pairs:
+
+| arm | all | `city` | `lakes` | `open` | `shore` | `town` |
+|---|---|---|---|---|---|---|
+| **best** (1, 0.375, 0.0001) | **66.0** | 87.7 | 30.0 | 67.5 | 72.5 | 72.1 |
+| bias (1, 3, 4) | 43.6 | 65.5 | 16.1 | 46.1 | 45.5 | 44.8 |
+| `state` trained (= untrained) | 66.1 | 87.8 | 30.1 | 67.5 | 72.4 | 72.5 |
+| `state` own-mean constant | 66.1 | 88.0 | 30.1 | 67.5 | 72.5 | 72.2 |
+| `state` final (step 4000) | 49.3 | 63.1 | 21.2 | 54.0 | 53.9 | 54.3 |
+| `base` trained (= untrained) | 65.8 | 88.0 | 29.8 | 67.1 | 71.9 | 72.1 |
+| `base` own-mean constant | 65.9 | 88.1 | 29.8 | 67.1 | 72.2 | 72.4 |
+| `base` final (step 4000) | 53.9 | 72.5 | 22.5 | 55.6 | 59.3 | 59.4 |
+
+The levels agree with B0's on validation worlds (§12.5: 68.5% for the best constant, and the
+same order of families).
+
+The pre-registered comparisons, clean reach on the seek drive, points [95% CI]; `*` excludes 0:
+
+| comparison | `state` | `base` |
+|---|---|---|
+| **trained − best (the bar, `state`)** | **+0.11 [−0.23, +0.45]** | −0.18 [−0.58, +0.20] |
+| trained − untrained | 0 (the same net) | 0 (the same net) |
+| trained − own-mean constant | +0.01 [−0.26, +0.29] | −0.13 [−0.42, +0.14] |
+| untrained − best (control) | +0.11 [−0.23, +0.45] | −0.18 [−0.58, +0.20] |
+| own-mean constant − best | +0.10 [−0.26, +0.45] | −0.05 [−0.41, +0.31] |
+| *final − best (not pre-registered)* | −16.67 [−17.51, −15.88]* | −12.11 [−13.29, −11.09]* |
+| *final − untrained (not pre-registered)* | −16.78 [−17.59, −16.01]* | −11.93 [−13.13, −10.86]* |
+
+- Per seed, `state` trained − best is +0.09, +0.19, +0.14, +0.04 and +0.06. The step-0 nets and
+  the constant differ on 7.7% of pairs, about the chaos of §12.5 (5.5% for a 0.1% change in α).
+- **Per family** (`state` trained − best): `city` +0.08 [−0.86, +1.03], `lakes` +0.07
+  [−0.49, +0.62], `open` +0.03 [−0.69, +0.69], `shore` −0.12 [−0.89, +0.66], `town` +0.48
+  [−0.35, +1.26]. No family's interval excludes 0, for either net.
+- The `final` nets lose in every family. `state` loses most in the `city` (−24.6*) and least in
+  `lakes` (−8.8*), where the constant reaches least.
+- `state` trained − `base` trained: +0.29 [−0.02, +0.60].
+
+### 13.9 `sim_world` and Austin
+
+**`sim_world` on the test worlds** (3000 ticks, the `base` net and the constants):
+
+| arm | all | `city` | `lakes` | `open` | `shore` | `town` |
+|---|---|---|---|---|---|---|
+| best (1, 0.375, 0.0001) | 62.3 | 77.8 | 28.8 | 67.0 | 68.6 | 69.2 |
+| bias (1, 3, 4) | 59.4 | 73.0 | 27.7 | 64.8 | 65.1 | 66.6 |
+| `base` trained (= untrained) | 62.2 | 77.5 | 28.9 | 66.9 | 68.6 | 69.3 |
+| `base` own-mean constant | 62.2 | 77.5 | 28.8 | 66.9 | 68.6 | 69.2 |
+| `base` final (step 4000) | 62.4 | 77.3 | 29.2 | 67.2 | 68.9 | 69.5 |
+
+- trained − best −0.04 [−0.37, +0.29]; trained − own-mean +0.05 [−0.21, +0.30]; *final − best
+  +0.16 [−0.31, +0.60]*. No family's interval excludes 0.
+- On libcvc's navigator the coefficients matter little: its state machine, its wall-follow
+  escape and the bicycle's limits decide most outcomes. The constants are 2.9 points apart here
+  and 22.4 on the seek drive, and the final net, 12 points down on the seek drive, ties.
+- `sim_world` reaches fewer of these pairs than the seek drive with the same constant (62.3%
+  against 66.0%): the bicycle cannot turn as the point does.
+
+**Austin**, 8,192 fresh pairs (test seeds 880000–880007). Each pair is a unit; the bootstrap
+resamples the seeds, then the pairs:
+
+| comparison | seek drive, `state` | seek drive, `base` | `sim_world`, `base` |
+|---|---|---|---|
+| level of best (1, 0.375, 0.0001) | 56.3% | 56.3% | 54.4% |
+| level of bias (1, 3, 4) | 28.2% | 28.2% | 51.4% |
+| trained − best | +0.29 [−0.35, +0.94] | −0.03 [−0.63, +0.53] | −0.06 [−0.59, +0.45] |
+| trained − own-mean constant | +0.26 [−0.21, +0.71] | −0.10 [−0.54, +0.30] | +0.01 [−0.42, +0.44] |
+| own-mean constant − best | +0.03 [−0.59, +0.66] | +0.08 [−0.52, +0.64] | −0.08 [−0.61, +0.43] |
+| *final − best (not pre-registered)* | −18.42 [−19.32, −17.54]* | −13.69 [−14.76, −12.68]* | +0.36 [−0.41, +1.16] |
+
+The levels match §11's on other pairs of the same blocks: (1, 0.375, 0.0001) 56.2% on the seek
+drive and 54.1% on `sim_world`; its untrained net, about the bias, 27.8% and 51.1%.
+
+### 13.10 Where the reach left is
+
+`b2_family_training.py routes`, on the 10,890 test pairs (34.0%) the best constant does not reach
+on the seek drive:
+
+| family | best's clean reach | missed pairs | no route at 3 m | a route; `sim_world` reaches it | a route; neither reaches it |
+|---|---|---|---|---|---|
+| all | 66.0% | 10,890 | 21.2% | 18.8% | **60.0%** |
+| `city` | 87.7% | 786 | 0.1% | **55.0%** | 44.9% |
+| `lakes` | 30.0% | 4,478 | 48.7% | 5.8% | 45.5% |
+| `open` | 67.5% | 2,081 | 3.9% | 21.3% | **74.8%** |
+| `shore` | 72.5% | 1,757 | 1.9% | 25.3% | **72.8%** |
+| `town` | 72.1% | 1,788 | 0.4% | 26.2% | **73.3%** |
+
+- **The pre-registered reading names the planner.** Among the missed pairs with a route, `sim_world`'s
+  navigator, which adds the escape and the stage manager that switches to it, reaches 24%
+  with the same constant. Neither reaches 76%. Those pairs need a route around what lies between
+  start and goal, which neither drive plans.
+- **In the city the escape comes first**: it reaches 55% of the misses there. Streets make traps
+  a wall-follow gets out of. In open country, at the shore and in the town, water and blocks
+  need a route.
+- **Lakes are mostly unreachable**: half the misses there have no route at the robot's 3 m
+  clearance, as B0 found (§12.7).
+- `sim_world` also misses some pairs the seek drive reaches (it is a bicycle), so "`sim_world`
+  reaches it" counts what its escape and stage manager add net of its plant.
+
+So the next learned part, by this test, is a **planner**: waypoints the coefficient net follows
+on these worlds, scored against the same constant. The escape behaviour is second, first in
+the city. A coefficient net alone has nothing left to win on this drive that a constant does
+not already have: B0 showed it for per-family and per-world choices, and B2 for choices within
+the episode, by the only trainer GRL-SNAM has. B3, an objective over the whole leg, would tell
+whether a better objective changes the last part.
+
+### 13.11 Caveats
+
+- **One objective.** Both nets trained on §9's task objective, as pre-registered. Its goal term scores
+  progress in 1.7 s windows. B2 shows again what §10.3 saw, more starkly: it pays for a stiffer
+  spring and, in the 5-input net, for damping, which the 60 s drive does not want. A null here is a
+  null for this trainer on this drive. It is not yet one for every way to train a net that reads
+  its state: B3's objective over the whole leg is the test of that.
+- **The picks are step 0, so `trained` is `untrained`.** Every comparison of `trained` is that of
+  the step-0 net, a fresh initialisation around the best constant. What training made is the
+  `final` arm, scored but not pre-registered.
+- **The state inputs are torch-only.** `sim_world` cannot drive a state net, so on libcvc's
+  navigator only the 5-input net is scored.
+- **The families are B0's** (§12.7): 600 m worlds, one district core where there is water, no soft
+  ground, the relief invisible to the 2-D drive except through the water.
+- **Training saw about 111 of the 1000-world pool per seed**, 36 steps on each (§13.3).
+- **Austin's pairs are drawn as §11 drew them**, in the 16 held-out blocks of #182's split. None of
+  the B2 nets saw Austin at all, so all of it is held out; the blocks only keep the levels
+  comparable with §11's.
+
+### 13.12 Files and commands
+
+| file (`learning-validation/b2/`) | what |
+|---|---|
+| `{state,base}/seed{0..4}.history.jsonl.gz` | each run's learning history (§13.7) |
+| `{state,base}/curves.{json,png}` | the learning curves (`learning_curves.py`) |
+| `ownmean.json` | each run's pick step and own-mean constant, on its validation pairs |
+| `b2_seek.json`, `b2_native.json` | the test worlds' report (§13.8, §13.9): levels, and every comparison with its interval, per seed and per family |
+| `b2_austin_seek.json`, `b2_austin_native.json` | Austin's (§13.9) |
+| `b2_routes.json` | where the reach left is (§13.10) |
+| `learn_report_{state,base}_seek.{json,txt}`, `learn_report_base_native.{json,txt}` | `grl-snam learn-report` on each net's five histories and arms tables |
+| `pairs.npz` | every arm's clean reach (and reach) per test pair on both scorers (`seek_*`, `native_*`: `[arms, 32000]`, uint8, arm names in `*_arms`), each pair's world (`pair_world`), start and goal in metres, Austin's per pair (`austin_*`), and `meta` (each world's id, family, index, digest and blocked share; the arms' specs; the drive) |
+
+The arms tables for `learn-report` (`grl_snam.arms/v1`, about 23 MB each) are not committed; the
+`report --arms-dir` line below writes them.
+
+```bash
+# pycvc with libcvc v4.0.15 from the cvcpkg catalog; torch 2.13 (CPU) in its own venv
+cvcpkg install 'pycvc-cp312==4.0.15+cvc.1' --prefix $PREFIX
+export PYTHONPATH=$PREFIX/lib/python3.12/site-packages:. LD_LIBRARY_PATH=$PREFIX/lib OMP_NUM_THREADS=1
+F=experiments/families; X=experiments/learning_proof/b2_family_training.py
+SPLITS="--split $F/open.split.json --split $F/lakes.split.json --split $F/town.split.json --split $F/city.split.json --split $F/shore.split.json"
+WORLDS=${SPLITS//--split/--worlds}
+
+# the worlds, once (1540: the pool, the pick's 40, the 500 test worlds)
+python $X worlds $SPLITS --train-worlds 200 --val-worlds 8 --val-seed 0 --test --cache $CACHE --jobs 8
+
+# 13.3, for NET in state base (--state-inputs for state) and s in 0..4
+grl-snam train $WORLDS --train-worlds 200 --world-steps 36 --role train --validation-role validation \
+  --val-worlds 8 --val-seed 0 --val-pairs 640 --val-ticks 1000 -o runs/$NET/seed$s/coef_sdf.pt \
+  --steps 4000 --seed $s --threads 1 --device cpu --history runs/$NET/seed$s/history.jsonl \
+  --checkpoint-every 200 --grad-terms-every 10 --reg-centre 1,0.375,0.0001 \
+  --init-bias 1,0.375,0.0001 [--state-inputs] --world-cache $CACHE
+
+# 13.4: own-mean constants, then 20 chunks a scorer (25 worlds each), every arm
+python $X ownmean $SPLITS --run runs/$NET/seed$s --cache $CACHE --json ownmean.$NET.$s.json
+python $X score $SPLITS --scorer seek --chunk $k --chunks 20 --cache $CACHE \
+  --arm best=const:1,0.375,0.0001 --arm bias=const:1,3,4 \
+  --arm $NET.trained.$s=runs/$NET/seed$s/coef_sdf.best_heldout.pt \
+  --arm $NET.untrained.$s=runs/$NET/seed$s/coef_sdf.step000000.pt \
+  --arm $NET.ownmean.$s=const:A,B,G --arm $NET.final.$s=runs/$NET/seed$s/coef_sdf.pt ... \
+  --out score/seek/$k.npz          # --scorer native: the base arms and the constants only
+# Austin: §11's harness on new test seeds
+python experiments/learning_proof/b1_power.py score --sdf $AUSTIN/nav_sdf.npz --runs $R182 \
+  --scorer seek --test-seed $t --arm ... --out austin/seek/$t.npz   # t in 880000..880007
+
+# 13.5
+python $X report score/seek --json b2_seek.json --arms-dir arms
+python $X report score/native --json b2_native.json --arms-dir arms
+python $X report austin/seek --austin --json b2_austin_seek.json
+python $X routes --seek score/seek --native score/native --cache $CACHE --json b2_routes.json
+grl-snam learn-report runs/state/seed*/history.jsonl --arms arms/state.seed0.seek.arms.json \
+  --arms arms/state.seed1.seek.arms.json ... --arms arms/state.seed4.seek.arms.json --json learn_report_state_seek.json
+```
+
+`$R182` is §9's runs directory, read for its held-out blocks and physics, as §11 did. Each
+training run took about 73 minutes on one thread at nice 19, ten at once on the 32-core box
+under other load. The scoring took 91 minutes on 12 processes; a seek chunk drives every arm on a
+world in one batch (about 50 s a world for 42 arms), and `sim_world` steps on one thread (its
+default, a thread pool a tick, gives the same outcomes seven times slower).

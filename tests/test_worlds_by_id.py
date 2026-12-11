@@ -166,6 +166,14 @@ def test_no_validation_world_is_drawn_for_training(toy, trained):
                         device="cpu", log=lambda *_: None)  # fmt: skip
     ids = {tasks.train.worlds[i].id for i in tasks.order}
     assert ids == set(toy["train"]) and not ids & set(toy["validation"])
+    # --world-steps: each drawn world for k steps in a row.
+    cfg = WorldsCfg(toy["split"], keep=1, world_steps=7, **TOY)
+    tasks = _WorldTasks(cfg, steps=50, seed=3, val_seed=0, scale=0.05, rr=0.15,
+                        device="cpu", log=lambda *_: None)  # fmt: skip
+    assert len(tasks.order) == 50 and all(
+        (tasks.order[i : i + 7] == tasks.order[i]).all() for i in range(0, 50, 7)
+    )
+    assert tasks.record()["world_steps"] == 7
 
 
 @needs_worlds
@@ -207,6 +215,62 @@ def test_cli_train_takes_worlds(toy, tmp_path):
     assert out.is_file()
     r = CliRunner().invoke(main, ["train", "--steps", "2"])
     assert r.exit_code != 0 and "one of them" in r.output
+
+
+@needs_worlds
+def test_several_splits_train_as_one_role(toy, tmp_path):
+    """Two splits (one a family) read as one: the training role is each split's in turn (the
+    first ``train_worlds`` of each), validation draws ``val_worlds`` of each, and the stacked
+    validation drive scores each world as its drive alone does."""
+    import pycvc
+    import torch
+
+    from grl_snam.tools import sdf_eval
+    from grl_snam.tools.train import WorldsCfg, train_sdf
+
+    d = Path(toy["dir"])
+    b_split = d / "split_b.json"
+    b_split.write_text(json.dumps({"format": "cvc.world_split/1", "family": toy["b"],
+                                   "roles": {"train": [[10, 13]], "validation": [[20, 21]],
+                                             "test": [[30, 30]]}}))  # fmt: skip
+    try:
+        both = W.read_splits([toy["split"], str(b_split)])
+        assert isinstance(both, W.SplitSet) and both.family_id == [toy["a"], toy["b"]]
+        tb = (d / "family_b.json").read_text()
+        b_train = list(pycvc.world_family_member_ids(tb, 10, 13))
+        assert both.role("train").ids == toy["train"] + b_train
+        assert both.role("train", first=2).ids == toy["train"][:2] + b_train[:2]
+        out = tmp_path / "run"
+        cfg = WorldsCfg((toy["split"], str(b_split)), validation_role="validation",
+                        train_worlds=2, val_worlds=1, cache=str(out / "cache"), **TOY)  # fmt: skip
+        train_sdf(None, str(out / "coef_sdf.pt"), worlds=cfg, history=str(out / "history.jsonl"),
+                  checkpoint_every=2, val_pairs=6, val_ticks=40, **RUN)  # fmt: skip
+        hdr = _records(out / "history.jsonl")[0]
+        w = hdr["worlds"]
+        assert w["split"] == both.id and w["family"] == [toy["a"], toy["b"]]
+        assert w["train"]["pool"] == 4 and w["train_worlds"] == 2
+        assert set(w["train"]["ids"]) <= set(toy["train"][:2] + b_train[:2])
+        val_ids = w["validation"]["ids"]
+        assert len(val_ids) == 2 and {w["families"][i] for i in val_ids} == {toy["b"]}
+        # The first checkpoint's per-world reach is each world's own drive's.
+        ck = [r for r in _records(out / "history.jsonl") if r["kind"] == "checkpoint"][0]
+        from grl_snam.tools.scorecard_eval import load_model
+
+        model = load_model(str(out / "coef_sdf.step000000.pt"))
+        meta = torch.load(out / "coef_sdf.pt", weights_only=False)["meta"]
+        scenes = W.WorldScenes(both, cache=str(out / "cache"), rr=meta["rr"], log=lambda *_: None)
+        val = {x.id: x for x in both.role("validation").worlds}
+        for wid, n in zip(val_ids, W.split_pairs(6, 2), strict=True):
+            ws = scenes(val[wid])
+            s, g = W.world_pairs(ws, n, 0, rr=meta["rr"], pair_m=TOY["pair_m"])
+            dr = sdf_eval.seek_drive(model, ws.scene, s, g, rr=meta["rr"], d_hat=meta["d_hat"],
+                                     dt=meta["dt"], vmax=meta["vmax"], nsub=meta["nsub"],
+                                     ticks=40, reach_tol=TOY["reach_m"] * meta["scale"])  # fmt: skip
+            got = ck["per_world"][W.short(wid)]
+            assert got["reach"] == float(dr["reached"].mean())
+            assert got["pairs"] == n
+    finally:
+        b_split.unlink()
 
 
 # --------------------------------------------------------------------------- scoring

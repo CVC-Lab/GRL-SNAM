@@ -87,8 +87,10 @@ def require() -> None:
         )
 
 
-def short(world_id: str) -> str:
-    """A world's display form: the first 12 characters of its id."""
+def short(world_id) -> str:
+    """A world's display form: the first 12 characters of its id (a list of ids: each, joined)."""
+    if isinstance(world_id, (list, tuple)):
+        return "+".join(short(w) for w in world_id)
     return str(world_id)[:12]
 
 
@@ -278,6 +280,59 @@ class Split:
         if got != w.id:
             raise ValueError(f"world {w.short}: its spec's id is {short(got)}")
         return spec
+
+
+class SplitSet:
+    """Several splits read as one (``grl-snam train --worlds A.json --worlds B.json``, one split a
+    family): a role is each split's role in turn (:meth:`role`), and a world's spec comes from
+    the split of its family. ``id`` and ``family_id`` are lists, in the splits' order."""
+
+    def __init__(self, splits):
+        self.splits = list(splits)
+        if not self.splits:
+            raise ValueError("no split")
+        self.id = [s.id for s in self.splits]
+        self.family_id = [s.family_id for s in self.splits]
+        if len(set(self.id)) != len(self.id):
+            raise ValueError("a split is given twice")
+
+    @property
+    def roles(self) -> list[str]:
+        return sorted(set.intersection(*(set(s.roles) for s in self.splits)))
+
+    def sealed_digest(self, role: str) -> str:
+        return next((d for d in (s.sealed_digest(role) for s in self.splits) if d), "")
+
+    def role(self, role: str, first: int | None = None) -> RoleWorlds:
+        """Each split's ``role`` in turn (its first ``first`` worlds, when given). Refuses a
+        world in two splits' roles."""
+        parts = [s.role(role) for s in self.splits]
+        worlds, seen = [], set()
+        for p in parts:
+            for w in p.worlds if first is None else p.worlds[: int(first)]:
+                if w.id in seen:
+                    raise ValueError(f"world {w.short} is in role {role!r} of two splits")
+                seen.add(w.id)
+                worlds.append(w)
+        return RoleWorlds(list(self.id), list(self.family_id), role, worlds,
+                          source=",".join(p.source for p in parts))  # fmt: skip
+
+    def listed(self, wid: str, spec: str | None = None) -> World:
+        got = [s.listed(wid, spec) for s in self.splits]
+        return next((w for w in got if w.family), got[0])
+
+    def spec(self, w: World) -> str:
+        for s in self.splits:
+            if w.family and w.family == s.family_id:
+                return s.spec(w)
+        return self.splits[0].spec(w)
+
+
+def read_splits(paths, *, families=(), registry=()):
+    """A :class:`Split` for one path, a :class:`SplitSet` for several."""
+    paths = [paths] if isinstance(paths, (str, os.PathLike)) else list(paths)
+    splits = [Split(p, families=families, registry=registry) for p in paths]
+    return splits[0] if len(splits) == 1 else SplitSet(splits)
 
 
 def open_sealed(split: Split | None, digest: str, store, campaign: str, *, again=False,

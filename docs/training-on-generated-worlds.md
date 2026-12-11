@@ -113,6 +113,19 @@ grl-snam train --worlds split.json --role train --validation-role validation \
   `count`), each world's family and digest, the grid's spacing, the pair distances and the arrival
   radius. Each step record names its world (`"world": "<short id>"`), and each checkpoint record has
   the validation worlds' own numbers (`per_world`).
+- **Several splits** (`--worlds A.split.json --worlds B.split.json ...`, one a family) are read as
+  one role (`worlds.SplitSet`): the training role is each split's in turn, `--val-worlds` is drawn
+  from each split's validation role, and a world's spec comes from its own family's split. The
+  history's `split` and `family` are then lists. `arms-eval --worlds` takes several the same way.
+- `--train-worlds N` trains on the first `N` worlds of each split's role: a fixed pool, made once,
+  that the steps draw from.
+- The validation worlds drive in one batch: each world's rows sample its own field
+  (`sdf_nav.StackedSDFField`) and go through the net in a call of their own (`sdf_nav.RowBlocks`),
+  so each pair drives as on its world alone, bit for bit.
+- `--init-bias A,B,G` starts the net's output bias there (default (1, 3, 4)); `--state-inputs`
+  adds the drive's state to its inputs (progress, speed, progress rate, time on the leg:
+  `sdf_nav.STATE_FEATS`). A state net drives only in torch: it has no `.cvcnav`, so `sim_world`
+  cannot score it. The checkpoint's `meta["coef"]` records the layout and the start bias.
 - `--val-frac` is refused with `--worlds`: these runs are held out by world, never by block.
 - `SDF_NPZ` and `--worlds` are one or the other. Training on one npz is unchanged, bit for bit.
 
@@ -166,5 +179,6 @@ check compares field by field as before and says what differs.
 
 This is the plumbing. The headroom per family is measured: on five families (in
 `experiments/families/`) the best fixed constant is the same for all of them, and a constant per
-family adds nothing over it ([learning-validation.md](learning-validation.md) §12). Still to run:
-the power on Austin, and multi-world training against that constant.
+family adds nothing over it ([learning-validation.md](learning-validation.md) §12). The power on
+Austin is §11. Multi-world training against that constant, with a net that reads the drive's
+state, is §13 (B2).

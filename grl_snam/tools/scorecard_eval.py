@@ -39,6 +39,9 @@ def load_model(checkpoint: str | None):
     if checkpoint:
         ck = torch.load(checkpoint, map_location="cpu")
         sd = ck["model_state_dict"] if isinstance(ck, dict) and "model_state_dict" in ck else ck
+        coef = (ck.get("meta") or {}).get("coef") if isinstance(ck, dict) else None
+        if coef:  # its layout (a state net, or another start bias: the buffer loads below)
+            m = sdf_nav.CoefMLP(in_dim=int(coef["in_dim"]), use_state=bool(coef["use_state"]))
         m.load_state_dict(sd)
     m.eval()
     return m

@@ -1,0 +1,54 @@
+FAIL  loss:checkpoint.fitness: held-out fitness is higher at the last evaluation than at the first  -0.1334 [-0.1409, -0.1203] n=5
+FAIL  loss:checkpoint.heldout.obj_loss: held-out obj_loss is lower at the last evaluation than at the first  +0.004284 [-0.01131, +0.02989] n=5
+PASS  loss:checkpoint.heldout.obj_goal: held-out obj_goal is lower at the last evaluation than at the first  +0.1132 [+0.07447, +0.1519] n=5
+FAIL  loss:checkpoint.heldout.obj_col: held-out obj_col is lower at the last evaluation than at the first  -0.02557 [-0.04132, -0.0126] n=5
+FAIL  loss:checkpoint.heldout.obj_reg: held-out obj_reg is lower at the last evaluation than at the first  -0.3221 [-0.3661, -0.2767] n=5
+PASS  selection:heldout: each run picked its checkpoint on held-out data
+FAIL  selection:not-untrained: each run's pick comes after its first evaluation (the untrained policy)
+FAIL  task:worlds:clean_reach:trained-vs-untrained: worlds clean_reach is higher for trained than for untrained (paired pairs, by world, 95% CI)  +0 [+0, +0] n=160000 over 5 runs
+      family 49b137652a68: +0 [+0, +0] n=32000 in 100 worlds
+      family 67f5a9bb3c55: +0 [+0, +0] n=32000 in 100 worlds
+      family 6a839d32dde1: +0 [+0, +0] n=32000 in 100 worlds
+      family 915595cdd548: +0 [+0, +0] n=32000 in 100 worlds
+      family 982f53fa0f99: +0 [+0, +0] n=32000 in 100 worlds
+FAIL  task:worlds:clean_reach:trained-vs-constant: worlds clean_reach is higher for trained than for constant (paired pairs, by world, 95% CI)  -0.001275 [-0.004075, +0.001488] n=160000 over 5 runs
+      family 49b137652a68: -0.002875 [-0.006938, +0.001] n=32000 in 100 worlds
+      family 67f5a9bb3c55: +0 [-0.002812, +0.00275] n=32000 in 100 worlds
+      family 6a839d32dde1: -0.0009687 [-0.006031, +0.004031] n=32000 in 100 worlds
+      family 915595cdd548: -0.002375 [-0.007031, +0.002219] n=32000 in 100 worlds
+      family 982f53fa0f99: -0.0001563 [-0.003687, +0.003344] n=32000 in 100 worlds
+FAIL  task:worlds:clean_reach:trained-vs-best: worlds clean_reach is higher for trained than for best (paired pairs, by world, 95% CI)  -0.001806 [-0.005625, +0.002012] n=160000 over 5 runs
+      family 49b137652a68: +0.00075 [-0.005875, +0.007469] n=32000 in 100 worlds
+      family 67f5a9bb3c55: -0.001844 [-0.00625, +0.002469] n=32000 in 100 worlds
+      family 6a839d32dde1: +0.002469 [-0.004531, +0.009625] n=32000 in 100 worlds
+      family 915595cdd548: -0.006344 [-0.01287, -0.000125] n=32000 in 100 worlds
+      family 982f53fa0f99: -0.004063 [-0.009, +0.0008437] n=32000 in 100 worlds
+FAIL  task:worlds:reach:trained-vs-untrained: worlds reach is higher for trained than for untrained (paired pairs, by world, 95% CI)  +0 [+0, +0] n=160000 over 5 runs
+      family 49b137652a68: +0 [+0, +0] n=32000 in 100 worlds
+      family 67f5a9bb3c55: +0 [+0, +0] n=32000 in 100 worlds
+      family 6a839d32dde1: +0 [+0, +0] n=32000 in 100 worlds
+      family 915595cdd548: +0 [+0, +0] n=32000 in 100 worlds
+      family 982f53fa0f99: +0 [+0, +0] n=32000 in 100 worlds
+FAIL  task:worlds:reach:trained-vs-constant: worlds reach is higher for trained than for constant (paired pairs, by world, 95% CI)  -0.001275 [-0.004075, +0.001556] n=160000 over 5 runs
+      family 49b137652a68: -0.002875 [-0.006844, +0.001] n=32000 in 100 worlds
+      family 67f5a9bb3c55: +0 [-0.002719, +0.002844] n=32000 in 100 worlds
+      family 6a839d32dde1: -0.0009687 [-0.005906, +0.003969] n=32000 in 100 worlds
+      family 915595cdd548: -0.002375 [-0.007125, +0.002063] n=32000 in 100 worlds
+      family 982f53fa0f99: -0.0001563 [-0.003719, +0.003375] n=32000 in 100 worlds
+FAIL  task:worlds:reach:trained-vs-best: worlds reach is higher for trained than for best (paired pairs, by world, 95% CI)  -0.001806 [-0.005706, +0.002025] n=160000 over 5 runs
+      family 49b137652a68: +0.00075 [-0.005906, +0.007469] n=32000 in 100 worlds
+      family 67f5a9bb3c55: -0.001844 [-0.006281, +0.002437] n=32000 in 100 worlds
+      family 6a839d32dde1: +0.002469 [-0.004812, +0.00975] n=32000 in 100 worlds
+      family 915595cdd548: -0.006344 [-0.01269, -0.0001875] n=32000 in 100 worlds
+      family 982f53fa0f99: -0.004063 [-0.008812, +0.0005625] n=32000 in 100 worlds
+
+2 pass, 11 fail
+untested: checkpoint.heldout.reach: no training twin: a metric, not a loss term
+untested: checkpoint.heldout.clean_reach: no training twin: a metric, not a loss term
+untested: checkpoint.heldout.pen_frac: no training twin: a metric, not a loss term
+untested: checkpoint.heldout.pen_ticks: no training twin: a metric, not a loss term
+untested: checkpoint.heldout.path_m: no training twin: a metric, not a loss term
+untested: checkpoint.heldout.min_clear_m: no training twin: a metric, not a loss term
+untested: checkpoint.heldout.gap_m: no training twin: a metric, not a loss term
+untested: checkpoint.heldout.time_to_goal_s: no training twin: a metric, not a loss term
+wrote /home/joe/src/cvc/GRL-SNAM-b2/docs/learning-validation/b2/learn_report_base_seek.json
