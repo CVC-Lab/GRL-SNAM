@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 SCRIPT = Path(__file__).resolve().parents[1] / "experiments/learning_proof/b3_leg_objective.py"
 
@@ -63,3 +64,36 @@ def test_the_gate_fails_an_ordering_against_reach(tmp_path):
     assert g["passes"]  # the leg term follows reach whatever order the constants are in
     # The reg term ranks by distance from the centre: with reach reversed, the loss disagrees.
     assert g["rho_loss"] < g["rho_leg"]
+
+
+def test_merge_joins_the_arms_of_one_chunk_and_refuses_other_pairs(tmp_path):
+    mod = _module()
+    meta = {"scorer": "seek", "worlds": [{"id": "w"}], "pairs": 3, "arms": {}, "verified": []}
+
+    def chunk(d, arms, starts):
+        d.mkdir(exist_ok=True)
+        m = dict(meta, arms={a: f"const:{i}" for i, a in enumerate(arms)}, verified=[arms[0]])
+        z = {"meta": json.dumps(m), "pair_world": np.zeros(3, np.int32), "starts_m": starts}
+        z.update({f"arm.{a}.clean": np.ones(3) * i for i, a in enumerate(arms)})
+        np.savez(d / "0.npz", **z)
+
+    s = np.zeros((3, 2), np.float32)
+    chunk(tmp_path / "a", ["best", "state.trained.0"], s)
+    chunk(tmp_path / "b", ["base.trained.0"], s)
+    assert mod.main(["merge", str(tmp_path / "a"), str(tmp_path / "b"), "--out",
+                     str(tmp_path / "m")]) == 0  # fmt: skip
+    z = np.load(tmp_path / "m" / "0.npz")
+    assert {k for k in z.files if k.startswith("arm.")} == {
+        "arm.best.clean",
+        "arm.state.trained.0.clean",
+        "arm.base.trained.0.clean",
+    }
+    m = json.loads(str(z["meta"]))
+    assert set(m["arms"]) == {"best", "state.trained.0", "base.trained.0"}
+    assert m["verified"] == [["best", "base.trained.0"]]
+    chunk(tmp_path / "c", ["bias"], s + 1)  # other pairs
+    with pytest.raises(SystemExit, match="starts_m differs"):
+        mod.main(["merge", str(tmp_path / "a"), str(tmp_path / "c"), "--out", str(tmp_path / "n")])
+    chunk(tmp_path / "d", ["best"], s)  # an arm twice
+    with pytest.raises(SystemExit, match="in two inputs"):
+        mod.main(["merge", str(tmp_path / "a"), str(tmp_path / "d"), "--out", str(tmp_path / "o")])

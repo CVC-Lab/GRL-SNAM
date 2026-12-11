@@ -8,6 +8,10 @@ Subcommands:
   drive), each constant's leg term and loss (:mod:`grl_snam.tools.train_leg`), and Spearman's rho
   against its clean reach. Beside it, the task objective's (§9) held-out terms for the same
   constants, from rest on the pairs (``--task``: 28 ticks a pair, one batch a world).
+- ``merge``: score chunks of the same worlds and pairs, each with some of the arms (the state
+  runs finish hours before the base runs), into one chunk with all of them. Every key that is not
+  an arm's must agree (for world chunks: the worlds, the pairs and the drive; for Austin's: the
+  test seed and the pairs), and no arm may be in two inputs.
 - ``pilot``: the evolution-strategies signal on training worlds only. A net at the best constant,
   ``--pairs`` fixed directions, each driven at ``+sigma`` and ``-sigma`` on two independent sets of
   training-world pairs. For each ``sigma``, how well the two sets agree on which way each
@@ -250,6 +254,52 @@ def pilot_cmd(args) -> int:
     return 0
 
 
+# --------------------------------------------------------------------------- merge
+
+
+def merge_cmd(args) -> int:
+    import glob
+
+    names = sorted(
+        {os.path.basename(p) for d in args.dirs for p in glob.glob(os.path.join(d, "*.npz"))}
+    )
+    os.makedirs(args.out, exist_ok=True)
+    for name in names:
+        paths = [os.path.join(d, name) for d in args.dirs]
+        missing = [p for p in paths if not os.path.isfile(p)]
+        if missing:
+            raise SystemExit(f"{name}: not in {', '.join(os.path.dirname(p) for p in missing)}")
+        zs = [dict(np.load(p, allow_pickle=False)) for p in paths]
+        out = {}
+        metas = []
+        for p, z in zip(paths, zs, strict=True):
+            for k, v in z.items():
+                if k == "meta":
+                    metas.append(json.loads(str(v)))
+                elif k.startswith("arm."):
+                    if k in out:
+                        raise SystemExit(f"{name}: {k} is in two inputs")
+                    out[k] = v
+                elif k in out:
+                    if not np.array_equal(out[k], v):
+                        raise SystemExit(f"{name}: {k} differs in {p}")
+                else:
+                    out[k] = v
+        if metas:
+            m0 = metas[0]
+            for p, m in zip(paths[1:], metas[1:], strict=True):
+                for k in m0:
+                    if k not in ("arms", "verified") and m.get(k) != m0[k]:
+                        raise SystemExit(f"{name}: meta {k!r} differs in {p}")
+            m0["arms"] = {a: sp for m in metas for a, sp in m["arms"].items()}
+            m0["verified"] = [list(v) for v in zip(*(m["verified"] for m in metas), strict=True)]
+            m0["merged"] = [os.path.abspath(p) for p in paths]
+            out["meta"] = json.dumps(m0)
+        np.savez_compressed(os.path.join(args.out, name), **out)
+    print(f"merged {len(names)} chunks of {len(args.dirs)} inputs into {args.out}")
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -257,11 +307,18 @@ def main(argv=None) -> int:
     g.add_argument("sweep", help="B0's b0_sweep.npz")
     g.add_argument("--task", action="store_true", help="the task objective's terms too (drives)")
     g.add_argument("--cache", help="--task: the world cache")
-    g.add_argument("--split", action="append", help="--task: the families' splits (to make a "
-                   "world the cache lacks)")
+    g.add_argument(
+        "--split",
+        action="append",
+        help="--task: the families' splits (to make a " "world the cache lacks)",
+    )
     g.add_argument("--threads", type=int, default=4)
     g.add_argument("--json")
     g.set_defaults(func=gate_cmd)
+    m = sub.add_parser("merge", help="score chunks with some arms each into chunks with all")
+    m.add_argument("dirs", nargs="+", help="chunk directories, the same chunk names in each")
+    m.add_argument("--out", required=True)
+    m.set_defaults(func=merge_cmd)
     p = sub.add_parser("pilot", help="the evolution-strategies signal on training worlds")
     p.add_argument("--split", action="append", required=True)
     p.add_argument("--train-worlds", type=int, default=200)
