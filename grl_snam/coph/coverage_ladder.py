@@ -34,7 +34,6 @@ import math
 import time
 from pathlib import Path
 
-
 from . import coverage_demo as C
 from . import coverage_reference as R
 from .floor import COLS, FLOORS, LADDER, ROWS, layout, topology

@@ -72,7 +72,7 @@ def test_walls_cut_the_lanes_they_cross_and_no_others():
     assert up == [6]  # the east rooms' doorway
     aisles = F.layout("aisles")
     for i, j in aisles["edges"]:
-        (x0, y0), (x1, y1) = aisles["nodes"][i], aisles["nodes"][j]
+        (x0, y0), (_, y1) = aisles["nodes"][i], aisles["nodes"][j]
         assert y0 == y1 or x0 < 2  # north lanes only in the hall
     assert len(aisles["edges"]) == len(F.EDGES) - 5 * 6
 
