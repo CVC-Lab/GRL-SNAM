@@ -1309,7 +1309,9 @@ def separation(samples):
 
 
 #: Why a robot stalled, from its navigation at the stall's start: its router found no way on
-#: (``unsafe_connector``: it is closer to a wall or the floor's edge than the router's clearance;
+#: (``unsafe_connector``: no clear straight line to its waypoint. Beside a wall's end the router's
+#: snap of the waypoint to its 0.1 m grid can pull that line within its 0.17 m clearance, and a
+#: robot that has stopped gets the same answer every step: the ladder's run of 2026-12-11.
 #: ``maze_no_route``: no lane to its goal), or the other robot held it (its safety layer had the
 #: other's disc in it), or something else (the controller's own reason).
 STALL_REASONS = ("unsafe_connector", "maze_no_route", "held by the other robot", "other")

@@ -596,6 +596,27 @@ at 0.31 m/s.
 `python -m grl_snam.coph.coverage_ladder --out DIR` runs it and writes `DIR/LADDER.md`; `--floors`,
 `--arms` and `--seeds` narrow it. `grl-snam coph coverage --floor rooms` runs one floor alone.
 
+**The first run** (2026-12-11, 200 episodes) is in [`coph-ladder/`](coph-ladder/README.md), with the
+tables, the data and a drawing of each floor.
+- In 200 episodes the robots never touched and never hit a wall. Every failure was the 300 s
+  horizon.
+- Episodes done with coverage messages, out of 10:
+
+  | open | island | islands | rooms | aisles |
+  |---|---|---|---|---|
+  | 10 | 10 | 9 | 5 | 1 |
+- Coverage messages cut the time to full coverage by 42-48 s on the open, island and islands
+  floors. With them, the robots took 1.20-1.36 times as long as the shortest routes there.
+- Freezing CoPH's learners changed nothing measurable within an episode: every paired interval
+  includes zero.
+- Field packets cost 53-81 times the bytes of coverage messages, and did not speed coverage.
+- Most failures on the walled floors come from one step of the vendored router: 48 of the 63
+  timeouts.
+  - The router snaps its waypoint to a 0.1 m grid. Beside a wall's end, the line to the snapped
+    waypoint can pass inside the router's 0.17 m clearance when the waypoint itself was clear.
+  - The router then reports no way on, and a robot that has stopped gets that answer for good.
+  - Fixing it changes CoPH-Stagewise's router, which step 1 leaves as vendored.
+
 ### On the screen
 
 The window is demo 2a's, with three floors. Left to right they are `off`, `coverage` and

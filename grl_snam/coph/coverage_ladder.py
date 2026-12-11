@@ -218,11 +218,16 @@ def summarize(out, floors, arms, refs):
     return result
 
 
+def _finite(x):
+    return x is not None and math.isfinite(x)
+
+
 def _f(s, digits=1, pct=False):
-    if not s or not s["n"]:
+    """A mean ± its interval; ``ladder.json`` stores a missing value as null."""
+    if not s or not s["n"] or not _finite(s["mean"]):
         return "-"
     k = 100.0 if pct else 1.0
-    ci = "" if not math.isfinite(s["ci"]) else f" ± {k * s['ci']:.{digits}f}"
+    ci = f" ± {k * s['ci']:.{digits}f}" if _finite(s["ci"]) else ""
     return f"{k * s['mean']:.{digits}f}{ci}"
 
 
@@ -258,19 +263,21 @@ def report(result):
         "",
         "## Coverage, per floor and arm",
         "",
-        "Time and distance to full coverage are over the episodes that covered the whole floor; "
-        '"× shortest" divides by the shortest routes\' (1.0 would match them). Distance is the '
-        "longer robot's path when the floor was covered.",
+        "Time and distance to full coverage are over the episodes that covered the whole floor "
+        "(covered), and task time over those that were done; with one episode there is no "
+        'interval. "× shortest" divides by the shortest routes\' (1.0 would match them). Distance '
+        "is the longer robot's path when the floor was covered.",
         "",
-        "| floor | arm | done | time to cover (s) | × shortest | distance to cover (m) | × shortest "
-        "| covered by 60 s (%) | by 120 s (%) | task time (s) | bytes per episode |",
-        "|---|---|---|---|---|---|---|---|---|---|---|",
+        "| floor | arm | done | covered | time to cover (s) | × shortest | distance to cover (m) "
+        "| × shortest | covered by 60 s (%) | by 120 s (%) | task time (s) | bytes per episode |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for floor, f in result["floors"].items():
         for arm, a in f["arms"].items():
             st = a["stats"]
             lines.append(
-                f"| {floor} | {arm} | {a['outcomes']['done']}/{a['n']} | {_f(st['time_to_cover'])} | "
+                f"| {floor} | {arm} | {a['outcomes']['done']}/{a['n']} | "
+                f"{st['time_to_cover']['n']}/{a['n']} | {_f(st['time_to_cover'])} | "
                 f"{_f(st['cover_vs_tsp'], 2)} | {_f(st['cover_distance'])} | "
                 f"{_f(st['distance_vs_tsp'], 2)} | {_f(st['covered_60'], 0, True)} | "
                 f"{_f(st['covered_120'], 0, True)} | {_f(st['task_time'])} | {_f(st['bytes'], 0)} |"
@@ -282,7 +289,8 @@ def report(result):
         "Each episode ends one way: done (floor covered, every spill cleaned), robots touched, a "
         "wall hit, or the 300 s horizon with work left (the floor, a spill, or both). Stalled: a "
         f"robot stuck (under {C.STUCK[0]} m/s with work to do) for {C.STUCK[1]:.0f} s or more, "
-        "with why at its start: no way on (the router's clearance from a wall or the floor's edge), "
+        "with why at its start: no way on (the router found no clear straight line to its "
+        "waypoint), "
         "no route, or held by the other robot. "
         "Spills unseen: spills the cleaner never knew of. Gate: updates CoPH's validation gate "
         "rejected, of those it judged (none are judged with learning off). Closest to a wall: the "
@@ -314,11 +322,13 @@ def report(result):
         "",
         "## Learning and communication, paired by seed",
         "",
-        "Arm minus arm on the same seeds (negative times are faster).",
+        "Arm minus arm on the same seeds (negative times are faster). Time and distance pair only "
+        "the seeds both arms covered (both covered), and task time only those both finished; the "
+        "other columns pair every seed. Learning on - off is coverage - coverage_frozen.",
         "",
-        "| floor | comparison | seeds | time to cover (s) | distance (m) | covered by 60 s "
-        "(points) | task time (s) | avoider on wet floor (s) | bytes |",
-        "|---|---|---|---|---|---|---|---|---|",
+        "| floor | comparison | seeds | both covered | time to cover (s) | distance (m) "
+        "| covered by 60 s (points) | task time (s) | avoider on wet floor (s) | bytes |",
+        "|---|---|---|---|---|---|---|---|---|---|",
     ]
     for floor, f in result["floors"].items():
         for kind, label in comparisons:
@@ -327,7 +337,8 @@ def report(result):
                 continue
             st = d["stats"]
             lines.append(
-                f"| {floor} | {label} | {d['n']} | {_f(st['time_to_cover'])} | "
+                f"| {floor} | {label} | {d['n']} | {st['time_to_cover']['n']} | "
+                f"{_f(st['time_to_cover'])} | "
                 f"{_f(st['cover_distance'])} | {_f(st['covered_60'], 0, True)} | "
                 f"{_f(st['task_time'])} | {_f(st['wet'])} | {_f(st['bytes'], 0)} |"
             )
