@@ -93,7 +93,8 @@ def test_one_grid_sample_gives_each_world_what_its_own_field_does(worlds):
     for k, w in enumerate(worlds):
         p1, n1 = w.field.sample(s[k])
         assert torch.equal(phi[k * 37 : (k + 1) * 37], p1)
-        assert torch.equal(nrm[k * 37 : (k + 1) * 37], n1)
+        # normalizing the normal rounds by the batch's length on some CPUs (vector widths)
+        torch.testing.assert_close(nrm[k * 37 : (k + 1) * 37], n1, rtol=0, atol=1e-6)
 
 
 def test_fields_on_different_grids_are_refused(worlds):

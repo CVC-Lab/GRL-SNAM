@@ -226,9 +226,9 @@ def train_sdf(
     if leg_ticks is None:
         leg_ticks = 1000 if objective in ("task", "leg") else 0
     if leg_ticks > 0 and objective not in ("task", "leg"):
-        raise ValueError("leg_ticks is the task and leg objectives'")
+        raise ValueError("leg_ticks is the task objective's (and the leg objective's)")
     if reg_centre is not None and objective not in ("task", "leg"):
-        raise ValueError("reg_centre is the task and leg objectives'")
+        raise ValueError("reg_centre is the task objective's (and the leg objective's)")
     held_blocks, held_pool = None, None
     if worlds is None:
         d = np.load(sdf_npz)

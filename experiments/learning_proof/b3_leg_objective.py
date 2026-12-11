@@ -48,10 +48,18 @@ REACH_M = 15.0
 # --------------------------------------------------------------------------- gate
 
 
-def spearman(a, b) -> float:
-    from scipy.stats import spearmanr
+def _ranks(x) -> np.ndarray:
+    """Ranks from 0, ties given their mean rank."""
+    x = np.asarray(x, np.float64)
+    r = np.empty(len(x))
+    r[np.argsort(x, kind="stable")] = np.arange(len(x))
+    _, inv, counts = np.unique(x, return_inverse=True, return_counts=True)
+    return (np.bincount(inv, weights=r) / counts)[inv]
 
-    return float(spearmanr(a, b).statistic)
+
+def spearman(a, b) -> float:
+    """Spearman's rho: Pearson's r of the ranks (scipy's ``spearmanr``, without scipy)."""
+    return float(np.corrcoef(_ranks(a), _ranks(b))[0, 1])
 
 
 def gate_cmd(args) -> int:

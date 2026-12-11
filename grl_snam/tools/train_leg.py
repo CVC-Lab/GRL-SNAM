@@ -96,8 +96,9 @@ def leg_terms(d: dict, starts, goals, *, scale: float, reach_m: float) -> dict:
 class SameGridField:
     """Several worlds' fields on one grid (the same shape, bounds, centre and scale: every family
     world's is), sampled in one ``grid_sample``. Rows are world-major: the first ``n / K`` rows
-    sample ``fields[0]``, and so on. Each row gets what :meth:`sdf_nav.SDFField.sample` gives it
-    on its own world."""
+    sample ``fields[0]``, and so on. Each row gets the φ :meth:`sdf_nav.SDFField.sample` gives it
+    on its own world, and the normal to float precision (its normalization can round by the
+    batch's length)."""
 
     def __init__(self, fields, device=None):
         if not fields:
