@@ -58,6 +58,11 @@ COMPARISONS = (
     ("untrained-best", "untrained", "best"),
     ("ownmean-best", "ownmean", "best"),
 )
+#: Descriptive, not pre-registered: the run's last net (step 4000), what training made of it.
+EXTRA = (
+    ("final-best", "final", "best"),
+    ("final-untrained", "final", "untrained"),
+)
 NETS = ("state", "base")
 
 
@@ -513,7 +518,7 @@ def report_cmd(args) -> int:
         if not seeds:
             continue
         rows = {}
-        for name, a, b in COMPARISONS:
+        for name, a, b in COMPARISONS + EXTRA:
             have = all(k in sc.arms or sc.seeds(net, k) for k in (a, b))
             if not have:
                 continue
