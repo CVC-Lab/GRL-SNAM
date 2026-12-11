@@ -103,8 +103,8 @@ step 2, and Aditya's call.
      clearance. The check of the lanes passed every time.
   4. So the router reports no way on and the controller brakes. A robot that has stopped gets the
      same answer at every step, until its goal changes.
-- **What it means.** The robots were never too close to a wall: the stop is in the router, not in
-  the geometry. So the rooms' and aisles' completion rates mostly measure this step, not coverage
+- **What it means.** At each stall's start the robot was outside every clearance: the stop is in
+  the router, not in where the robot was. So the rooms' and aisles' completion rates mostly measure this step, not coverage
   strategy. The other 15 timeouts, 11 of them on the aisles, had other causes, which this run
   doesn't separate.
 - **The fix is outside step 1.** It is a change to CoPH-Stagewise's router: for example, keeping the
