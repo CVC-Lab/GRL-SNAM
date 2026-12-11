@@ -653,6 +653,14 @@ def report_cmd(args) -> int:
             a: int((keep & clean["seek"] & ~clean[a]).sum()) for a in arms if a != "seek"
         }
         nobody = miss & routed & ~np.any([clean[a] for a in arms], 0)
+        # The ceiling: a route at 3 m, and A*'s (string-pulled, about the shortest) no longer
+        # than the drive covers at full speed in its time. What each arm leaves under it.
+        in_time = keep & routed & (route_m > 0) & (route_m <= budget_m)
+        row["routed"] = float((keep & routed).sum() / keep.sum())
+        row["routed_in_time"] = float(in_time.sum() / keep.sum())
+        row["left_under_ceiling"] = {
+            a: float((in_time & ~clean[a]).sum() / keep.sum()) for a in arms
+        }
         row["routed_missed_by_all"] = int(nobody.sum())
         row["routed_missed_by_all_too_long"] = int((nobody & (route_m > budget_m)).sum())
         row["routed_missed_by_all_route_m"] = (
@@ -668,7 +676,10 @@ def report_cmd(args) -> int:
             + f", oracle {100 * row['oracle']:.1f}%; missed {row['missed']} "
             + str(row["missed_classes"]) + "; reached of them " + "; ".join(
                 f"{a} {sum(v.values())} {v}" for a, v in row["missed_reached"].items())
-            + f"; lost {row['lost']}; routed and missed by all {row['routed_missed_by_all']} "
+            + f"; lost {row['lost']}; ceiling {100 * row['routed_in_time']:.1f}% (routed "
+            + f"{100 * row['routed']:.1f}%), left under it " + ", ".join(
+                f"{a} {100 * v:.1f}" for a, v in row["left_under_ceiling"].items())
+            + f"; routed and missed by all {row['routed_missed_by_all']} "
             f"(longer than {budget_m:.0f} m: {row['routed_missed_by_all_too_long']})")  # fmt: skip
     for a in arms:
         if a == "seek":
