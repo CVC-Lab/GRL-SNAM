@@ -520,6 +520,9 @@ def _graph_ticks(tick, done, ticks: int) -> None:
             break
         g.replay()
     torch.cuda.synchronize()
+    # A graph's memory pool is its own; give it back, or every drive's pool stays reserved.
+    del g
+    torch.cuda.empty_cache()
 
 
 def clean_reach(d: dict) -> np.ndarray:

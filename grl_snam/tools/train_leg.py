@@ -262,11 +262,14 @@ def train_es(model, tasks, monitor, *, steps: int, seed: int, lr: float, es: EsC
                                "clean_reach_mean": float(clean[1:].mean())},
             })  # fmt: skip
         if it % log_every == 0:
+            mem = ""
+            if torch.device(es.device).type == "cuda":
+                mem = " cuda peak %.0f MB" % (torch.cuda.max_memory_reserved() / 2**20)
             log("it=%d/%d loss=%.4f leg=%.4f reg=%.5f clean=%.3f pop %.4f±%.4f |g|=%.3f "
-                "al=%.3f be=%.3f ga=%.5f (%.0fs)" % (
+                "al=%.3f be=%.3f ga=%.5f (%.0fs)%s" % (
                     it, steps, loss[0], leg[0].mean(), d["reg"][0].mean(), clean[0].mean(),
                     loss[1:].mean(), loss[1:].std(), float(g.norm()), d["alpha"][0].mean(),
-                    d["beta"][0].mean(), d["gamma"][0].mean(), time.time() - t0))  # fmt: skip
+                    d["beta"][0].mean(), d["gamma"][0].mean(), time.time() - t0, mem))  # fmt: skip
 
 
 def drive_for_leg(kw: dict, *, ticks: int, nsub: int, reach_m: float, scale: float,
