@@ -14,8 +14,8 @@ graded hazards. The copy is kept in sync with upstream by re-vendoring and by th
 
 The copied files keep upstream's formatting and names, so that re-syncing is a mechanical diff.
 black and ruff skip them (`pyproject.toml` lists them). `__init__.py`, `results.py`, `feed.py`,
-`timeline.py`, `runfile.py`, `allocation.py`, `coverage_demo.py` and `floor.py` are GRL-SNAM's own
-code and are linted.
+`timeline.py`, `runfile.py`, `allocation.py`, `coverage_demo.py`, `coverage_reference.py`,
+`coverage_ladder.py` and `floor.py` are GRL-SNAM's own code and are linted.
 
 ## What was copied
 
@@ -70,6 +70,14 @@ and update cadence, and adds goals that change, a spill field that changes and c
 `floor.py` holds the floor's cells and spills without torch, so that the viewer's page counts
 coverage as the runner does. `feed.py` and `timeline.py` carry its goals, spills, cleanings and
 coverage messages. None of this changes a vendored module. `grl-snam coph coverage` runs it.
+
+**Demo 2c's topology ladder** (GRL-SNAM code; libcvc workstream, Dr. Bajaj's ask of 2026-12-03 and
+Yi Wang's answers of 2026-12-09): `floor.py` adds four floors with walls, as slabs, the world's own
+obstacle kind (`shapes.py`), which the robots sense and their safety layer keeps clear of as it does
+the crossing demo's doors. `coverage_demo.py` takes the floor (`--floor`) and adds `coverage_frozen`,
+whose learners run in the vendored `Learner`'s existing `mode="frozen"`. `coverage_reference.py`
+plans full-knowledge coverage (greedy, and the min-max two-route travelling-salesman problem), and
+`coverage_ladder.py` runs every floor and reports. None of this changes a vendored module.
 
 This is 25 of upstream's 120 modules. It is more than the roadmap's estimate of about 15 because
 the demos call into `staggered_demo`, `cooperative_evaluation`, `maze_family`, `terrain_warning`,

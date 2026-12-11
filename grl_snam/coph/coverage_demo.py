@@ -74,6 +74,20 @@ other off for good. So the cleaner has right of way. When either robot has been 
 own that is farthest from the cleaner's line of travel, and waits there until the cleaner is out of
 sensor range or :data:`GIVE_WAY_HOLD` has passed, then takes up its own goal again.
 
+**Floors** (``--floor``, :data:`grl_snam.coph.floor.FLOORS`). The open floor is the demo's own.
+The others are the topology ladder (Yi Wang, 2026-12-09: "obstacles with different topology"): one
+island, two islands, three rooms joined by doorways, and dead-end aisles off a hall. Their walls
+are obstacles of the world's own kind (slabs), which each robot senses within its sensor range and
+its safety layer keeps clear of, as it does the crossing demo's doors. No lane crosses a wall, and
+a blocked block has no floor to cover. :mod:`grl_snam.coph.coverage_ladder` runs every floor and
+compares the episodes with :mod:`grl_snam.coph.coverage_reference`'s full-knowledge planners.
+
+**Learning off** (:data:`FROZEN`). ``coverage_frozen`` is ``coverage`` with each robot's CoPH learner
+in its frozen mode (the vendored ``Learner``'s ``mode="frozen"``): no field fit, no damping fit, no
+replay, so the field and the policy stay as they start. The coverage layer, its messages and the
+safety layer are unchanged. Comparing it with ``coverage`` measures what CoPH's online learning
+gives the team.
+
 The runner (:func:`execute`) follows ``staggered_demo.execute``: the same boundaries, sensing,
 packet protocol (status query and reply, payload, acknowledgement) and update cadence. It adds
 goals that change, a spill field that changes, coverage messages and the other robot. It ends
@@ -99,11 +113,13 @@ from .floor import (
     BRUSH,
     CELL,
     COLS,
-    EDGES,
+    FLOORS,
     NODES,
     ROWS,
     block_cells,
+    floor_mask,
     grid,
+    layout,
     spill_risk,
     swept,
 )
@@ -147,7 +163,10 @@ ARMS = {
     "vtask_off": ("vtask", ()),
     "vtask_coverage": ("vtask", ("coverage",)),
     "vtask_coverage_field": ("vtask", ("coverage", "field")),
+    "coverage_frozen": ("layer", ("coverage",)),
 }
+#: Arms whose robots' CoPH learners are frozen: no online learning (the docstring's "Learning off").
+FROZEN = ("coverage_frozen",)
 DEFAULT_ARMS = ("off", "coverage", "coverage_field")
 VTASK_ARMS = ("vtask_off", "vtask_coverage", "vtask_coverage_field")
 
@@ -155,13 +174,14 @@ VTASK_ARMS = ("vtask_off", "vtask_coverage", "vtask_coverage_field")
 # ── the floor ──────────────────────────────────────────────────────────────────────────────────
 
 
-def draw_spills(seed):
+def draw_spills(seed, nodes=NODES):
     """The seed's spills: :data:`SPILL_COUNT` of them, appearing at uniform times in
-    :data:`SPILL_WINDOW`, each at a node at least :data:`SPILL_CLEARANCE` from both starts and
-    from the others, moved by up to :data:`SPILL_JITTER` on each axis."""
+    :data:`SPILL_WINDOW`, each at a node (of ``nodes``, the floor's) at least
+    :data:`SPILL_CLEARANCE` from both starts and from the others, moved by up to
+    :data:`SPILL_JITTER` on each axis."""
     rng = np.random.default_rng(np.random.SeedSequence([int(seed), 2026, 12]))
     times = np.sort(rng.uniform(*SPILL_WINDOW, SPILL_COUNT))
-    pool = [n for n in NODES if min(math.dist(n, s) for s in STARTS) >= SPILL_CLEARANCE[0]]
+    pool = [tuple(n) for n in nodes if min(math.dist(n, s) for s in STARTS) >= SPILL_CLEARANCE[0]]
     chosen = []
     for _ in range(SPILL_COUNT):
         free = [n for n in pool if all(math.dist(n, c) >= SPILL_CLEARANCE[1] for c in chosen)]
@@ -180,9 +200,12 @@ def draw_spills(seed):
     ]
 
 
-def specification(seed, steps=STEPS):
+def specification(seed, steps=STEPS, floor="open"):
+    """Episode ``seed`` on floor ``floor`` (:data:`grl_snam.coph.floor.FLOORS`)."""
+    lay = layout(floor)
     return dict(
         name="coverage_spills",
+        floor=floor,
         seed=seed,
         initials=[[*s, 0.0, 0.0] for s in STARTS],
         goals=[list(s) for s in STARTS],
@@ -191,16 +214,17 @@ def specification(seed, steps=STEPS):
         start_seconds=[0.0, 0.0],
         steps=steps,
         damping=0.85,
-        obstacles=[],
+        obstacles=[list(o) for o in lay["obstacles"]],
+        walls=[list(w) for w in lay["walls"]],
         patches=[],
-        spills=draw_spills(seed),
+        spills=draw_spills(seed, lay["nodes"]),
         risk_weights=list(WEIGHTS),
         unknown_risk=UNKNOWN_RISK,
         roles=list(ROLES),
         cleaner=CLEANER,
         dynamic=False,
-        network_nodes=[list(n) for n in NODES],
-        network_edges=[list(e) for e in EDGES],
+        network_nodes=[list(n) for n in lay["nodes"]],
+        network_edges=[list(e) for e in lay["edges"]],
         corridor_radius=CORRIDOR_RADIUS,
         coverage=dict(x0=-0.5, y0=-0.5, cell=CELL, cols=2 * COLS, rows=2 * ROWS, brush=BRUSH),
         clean_radius=CLEAN_RADIUS,
@@ -292,11 +316,13 @@ def communication(byte_budget=None):
     )
 
 
-def learner(spec, agent, cfg, x, comm):
+def learner(spec, agent, cfg, x, comm, mode="full"):
+    """Robot ``agent``'s CoPH learner; ``mode`` "frozen" learns nothing (:data:`FROZEN`)."""
     return FloorLearner(
         cfg,
         x,
         tuple(spec["goals"][agent]),
+        mode=mode,
         agent_id=str(agent),
         communication=comm,
         network=(
@@ -367,6 +393,9 @@ class Planner:
         for i, j in spec["network_edges"]:
             self.neighbours[i].append(j)
             self.neighbours[j].append(i)
+        #: node index by lattice position (column, row): a floor with blocked blocks leaves some out
+        self.index = {(int(round(x)), int(round(y))): k for k, (x, y) in enumerate(self.nodes)}
+        self.walls = tuple(tuple(o) for o in spec.get("obstacles", ()))
         self.cleaner = agent == spec["cleaner"]
         n = len(self.centres)
         self.visits = np.full(n, -np.inf)
@@ -534,10 +563,14 @@ class Planner:
             ctx.get("risk_weight", 1.0),
             ctx.get("unknown_risk", 1.0),
         )
+        from .maze_geometry import obstacle_clear
+
         q = np.asarray(q, float)[:2]
         dist = np.full(len(self.nodes), np.inf)
         heap = []
         for k in np.flatnonzero(np.linalg.norm(self.nodes - q, axis=1) <= 1.0 + 1e-9):
+            if self.walls and not obstacle_clear(q, self.nodes[k], self.walls, margin=0.0):
+                continue  # across a wall: reached by the lanes, not straight
             dist[k] = float(np.linalg.norm(self.nodes[k] - q))
             heapq.heappush(heap, (dist[k], int(k)))
         while heap:
@@ -749,11 +782,11 @@ class Planner:
             for step in (-1, 1):
                 n = int(start)
                 while True:
-                    c, r = n % COLS, n // COLS
-                    c, r = (c + step, r) if axis == 0 else (c, r + step)
-                    if not (0 <= c < COLS and 0 <= r < ROWS) or not ok[r * COLS + c]:
-                        break
-                    n = r * COLS + c
+                    c, r = (int(round(v)) for v in self.nodes[n])
+                    m = self.index.get((c + step, r) if axis == 0 else (c, r + step))
+                    if m is None or m not in self.neighbours[n] or not ok[m]:
+                        break  # the floor's edge, a blocked block, a wall, or no work there
+                    n = m
                     line = line + [n] if step == 1 else [n] + line
             runs.append(line)
         run = max(runs, key=len)
@@ -861,9 +894,10 @@ def execute(
         )
         w.seed = spec["seed"] * 2 + i
         worlds.append(w)
-        agents.append(learner(spec, i, cfg, x[i], comm))
+        agents.append(learner(spec, i, cfg, x[i], comm, "frozen" if arm in FROZEN else "full"))
         planners.append(Planner(spec, i, approach, cfg.sensor_radius))
     centres = grid(spec)
+    floor = floor_mask(spec)  # the cells to cover: every one but a blocked block's
     brush = spec["coverage"]["brush"]
     first = np.full((2, len(centres)), np.inf)
     pending, done, hits = [None, None], [False, False], [False, False]
@@ -1005,7 +1039,7 @@ def execute(
                 )
             )
             done = [True, True]
-        complete = bool(np.all(np.isfinite(first).any(axis=0)) and spills.done(now))
+        complete = bool(np.all(np.isfinite(first).any(axis=0)[floor]) and spills.done(now))
         if boundary_callback is not None:
             boundary_callback(
                 dict(
@@ -1199,6 +1233,7 @@ def execute(
         arm=arm,
         approach=approach,
         shares=list(shares),
+        learning="frozen" if arm in FROZEN else "full",
         agents=outcomes,
         trajectories=records,
         samples=samples,
@@ -1216,7 +1251,7 @@ def execute(
         complete=complete,
         wall_seconds=time.perf_counter() - began,
         semantics="both robots start at 0 s; exports each .96 s; delivery at the receiver's next "
-        "control boundary; the episode ends when every cell is covered and every spill cleaned, "
+        "control boundary; the episode ends when every floor cell is covered and every spill cleaned, "
         "at a wall hit or a contact (centres under 0.6 m), or at the horizon; each robot's safety "
         "layer avoids the other once sensed (1.25 m); no contact dynamics",
     )
@@ -1225,6 +1260,17 @@ def execute(
 
 
 # ── what an episode measured ───────────────────────────────────────────────────────────────────
+
+
+#: Yi Wang's "limited time with coverage rate": the share of the floor covered by these times (s).
+COVERAGE_TIMES = (60.0, 120.0, 180.0)
+#: A robot is stuck while slower than this (m/s) with work to do (covering, cleaning, starting);
+#: an episode counts as stalled when a robot was stuck this long (s) in one stretch.
+STUCK = (0.05, 10.0)
+WORKING = ("start", "cover", "clean")
+#: Each episode's outcome, one of these: done; robots touched; a wall (or the floor's edge) hit;
+#: the horizon reached with work left.
+OUTCOMES = ("done", "contact", "wall", "timeout")
 
 
 def _cover_time(first):
@@ -1262,9 +1308,32 @@ def separation(samples):
     return np.array([math.dist(a[t], b[t]) for t in sorted(set(a) & set(b))], float)
 
 
+def _stuck(trajectory, dt):
+    """The longest stretch (s) a robot was slower than :data:`STUCK` with work to do."""
+    longest = run = 0.0
+    for step in trajectory:
+        v = step["x"][2:4]
+        if step.get("mode") in WORKING and math.hypot(v[0], v[1]) < STUCK[0]:
+            run += dt
+            longest = max(longest, run)
+        else:
+            run = 0.0
+    return longest
+
+
+def _distance_by(samples, t):
+    """How far a robot had driven (m) by time ``t``."""
+    q = np.array([s["x"][:2] for s in samples if s["time"] <= t + 1e-9], float)
+    return float(np.sum(np.linalg.norm(np.diff(q, axis=0), axis=1))) if len(q) > 1 else 0.0
+
+
 def _metrics(record):
     spec = record["spec"]
     first = np.array([[math.inf if v is None else v for v in f] for f in record["first_cover"]])
+    floor = floor_mask(spec)
+    blocks = block_cells(spec)
+    team_all = np.min(first, axis=0)
+    first = first[:, floor]  # the floor's cells only: a blocked block has none to cover
     each = np.isfinite(first)
     union = each.any(axis=0)
     both = each.all(axis=0)
@@ -1280,7 +1349,7 @@ def _metrics(record):
             for e in cleaner_events
             if e["kind"] == "wet"
             and e["time"] >= s["time"] - 1e-9
-            and math.dist(NODES[e["node"]], (s["x"], s["y"])) <= 1.0
+            and math.dist(spec["network_nodes"][e["node"]], (s["x"], s["y"])) <= 1.0
         ]
         detect.append(min(known) - s["time"] if known else math.nan)
     appeared = [s for s in spec["spills"] if s["time"] <= end + 1e-9]
@@ -1315,15 +1384,54 @@ def _metrics(record):
             (e["time"] for e in skips if e["sender"] == i and e["message"] in kinds), default=None
         )
 
+    success = bool(
+        record["complete"]
+        and not any(a["collision"] or a.get("contact", False) for a in record["agents"])
+    )
+    team = np.min(first, axis=0)
+    dt = record["config"]["dt"]
+    stuck = [_stuck(tr, dt) for tr in record["trajectories"]]
+    rejected, judged = [], []
+    for ups in record["updates"]:
+        reasons = [u["diagnostic"]["reason"] for u in ups if u["diagnostic"]["reason"] != "frozen"]
+        judged.append(len(reasons))
+        rejected.append(sum(r != "accepted" for r in reasons))
+    if success:
+        outcome = "done"
+    elif any(a.get("contact", False) for a in record["agents"]):
+        outcome = "contact"
+    elif any(a["collision"] for a in record["agents"]):
+        outcome = "wall"
+    else:
+        outcome = "timeout"
     out = dict(
         arm=record["arm"],
         seed=spec["seed"],
-        success=bool(
-            record["complete"]
-            and not any(a["collision"] or a.get("contact", False) for a in record["agents"])
-        ),
+        floor=spec.get("floor", "open"),
+        learning=record.get("learning", "full"),
+        success=success,
+        outcome=outcome,
         end=end,
         time_to_cover=cover,
+        cover_distance=(
+            max(_distance_by(s, cover) for s in record["samples"])
+            if math.isfinite(cover)
+            else math.nan
+        ),
+        coverage_at={f"{t:g}": float(np.mean(team <= t + 1e-9)) for t in COVERAGE_TIMES},
+        blocks_left=int(np.sum(~np.all(np.isfinite(team_all)[blocks], axis=1))),
+        spills_left=len(appeared) - len(cleaned),
+        spills_unseen=int(
+            sum(
+                not np.isfinite(d)
+                for s, d in zip(spec["spills"], detect)
+                if s["time"] <= end + 1e-9
+            )
+        ),
+        stuck=stuck,
+        stalled=bool(max(stuck) >= STUCK[1]),
+        updates_judged=judged,
+        updates_rejected=rejected,
         time_to_clean=clean_time,
         covered=float(union.mean()),
         overlap=float(both.sum() / n),
@@ -1373,13 +1481,14 @@ def _metrics(record):
 
 
 def run(job):
-    """One episode (``(seed, arm, root, steps, byte_budget)``, the budget None for none), written
-    to ``root/episodes``; its metrics."""
+    """One episode (``(seed, arm, root, steps, byte_budget[, floor])``, the budget None for none,
+    the floor "open" if not given), written to ``root/episodes``; its metrics."""
     import torch
 
-    seed, arm, root, steps, byte_budget = job
+    seed, arm, root, steps, byte_budget, *rest = job
+    floor = rest[0] if rest else "open"
     torch.set_num_threads(1)
-    r = execute(specification(seed, steps), arm, communication(byte_budget))
+    r = execute(specification(seed, steps, floor), arm, communication(byte_budget))
     path = Path(root) / "episodes" / f"{seed}_{arm}.json.gz"
     part = path.with_name(path.name + ".part")  # whole files only: a resumed run trusts these
     _dump_gz(part, r)
@@ -1395,11 +1504,30 @@ def _dump_gz(path, data):
         json.dump(data, f, allow_nan=False)
 
 
+def manifest(seeds, steps, arms, floor="open", byte_budget=None):
+    """A run's ``manifest.json``: its episodes' specs, its arms and what they are, the
+    configuration, the channel and the sources' hashes."""
+    from .cli import source_hashes
+
+    return dict(
+        specs=[specification(s, steps, floor) for s in seeds],
+        arms=list(arms),
+        arm_definitions={
+            k: dict(approach=v[0], shares=list(v[1]), learning="frozen" if k in FROZEN else "full")
+            for k, v in ARMS.items()
+        },
+        config=asdict(configuration(steps)),
+        communication=asdict(communication(byte_budget)),
+        source_hashes=source_hashes(),
+        animation_seed=seeds[0],
+    )
+
+
 def main(argv=None):
     from concurrent.futures import ProcessPoolExecutor, as_completed
     from multiprocessing import get_context
 
-    from .cli import archive_sources, source_hashes
+    from .cli import archive_sources
     from .evaluation import dump
 
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
@@ -1407,7 +1535,12 @@ def main(argv=None):
     ap.add_argument("--steps", type=int, default=STEPS)
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--seeds", type=int, nargs="+", default=list(SEEDS))
-    ap.add_argument("--arms", nargs="+", default=list(ARMS), choices=list(ARMS))
+    ap.add_argument(
+        "--arms", nargs="+", default=[a for a in ARMS if a not in FROZEN], choices=list(ARMS)
+    )
+    ap.add_argument(
+        "--floor", default="open", choices=list(FLOORS), help="the floor (default open)"
+    )
     ap.add_argument(
         "--byte-budget",
         type=int,
@@ -1421,21 +1554,11 @@ def main(argv=None):
         (args.out / "episodes").mkdir(exist_ok=True)
         dump(
             args.out / "manifest.json",
-            dict(
-                specs=[specification(s, args.steps) for s in args.seeds],
-                arms=list(args.arms),
-                arm_definitions={
-                    k: dict(approach=v[0], shares=list(v[1])) for k, v in ARMS.items()
-                },
-                config=asdict(configuration(args.steps)),
-                communication=asdict(communication(args.byte_budget)),
-                source_hashes=source_hashes(),
-                animation_seed=args.seeds[0],
-            ),
+            manifest(args.seeds, args.steps, args.arms, args.floor, args.byte_budget),
         )
         archive_sources(args.out)
         jobs = [
-            (s, a, str(args.out), args.steps, args.byte_budget)
+            (s, a, str(args.out), args.steps, args.byte_budget, args.floor)
             for s in args.seeds
             for a in args.arms
             if not (args.out / "episodes" / f"{s}_{a}.json.gz").exists()
@@ -1470,6 +1593,13 @@ def main(argv=None):
 COLUMNS = (
     ("success", "success", lambda m: float(m["success"])),
     ("time_to_cover", "time to cover (s)", lambda m: number(m["time_to_cover"])),
+    (
+        "cover_distance",
+        "distance to cover (m, the longer robot)",
+        lambda m: number(m.get("cover_distance")),
+    ),
+    ("covered_60", "covered by 60 s", lambda m: number(m.get("coverage_at", {}).get("60"))),
+    ("covered_120", "covered by 120 s", lambda m: number(m.get("coverage_at", {}).get("120"))),
     ("time_to_clean", "time to clean (s)", lambda m: number(m["time_to_clean"])),
     ("end", "task time (s)", lambda m: m["end"] if m["success"] else math.nan),
     ("overlap", "overlap (floor share)", lambda m: m["overlap"]),
@@ -1487,7 +1617,15 @@ COLUMNS = (
     ("bytes_field", "field bytes", lambda m: float(m["bytes_field"])),
 )
 
-PRECISE = ("overlap", "efficiency", "success", "contacts", "closest")  # shown to 3 places
+PRECISE = (
+    "overlap",
+    "efficiency",
+    "success",
+    "contacts",
+    "closest",
+    "covered_60",
+    "covered_120",
+)  # 3 places
 
 
 def _nanmean(values):
@@ -1556,6 +1694,7 @@ def summarize(root):
         ("off", "vtask_off"),
         ("coverage", "vtask_coverage"),
         ("coverage_field", "vtask_coverage_field"),
+        ("coverage_frozen", "coverage"),
     ]
     paired = {}
     for a, b in pairs:
