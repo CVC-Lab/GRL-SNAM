@@ -2975,10 +2975,12 @@ initialisation, which shows what chaos alone flips (§12.5):
 | a route, and neither reaches it | 60.0% | **23.4%** | 8.3% | 13.9% | 8.3% |
 
 - The picks also miss some pairs the constant reaches: `state` 5.2% of them and `base` 6.2%.
-- Beyond what chaos flips, the state net reaches about a third more of the pairs the escape
-  reaches (+32 points). It also reaches 15 points more of the pairs §13.10 gave to the planner.
+- Beyond what chaos flips, the state net reaches 32 points more of the pairs the escape reaches
+  (66.5% against 34.3%). It also reaches 15 points more of the pairs §13.10 gave to the planner
+  (23.4% against 8.3%).
 - Nothing reaches the pairs with no route.
-- The city is where the most is reached: 82.5% of the escape's misses, 68.0% of the rest.
+- In the city the `state` picks reach 82.5% of the escape's pairs and 68.0% of the rest (step 0:
+  58.1% and 43.1%).
 
 ### 14.11 `sim_world` and Austin
 
@@ -3033,11 +3035,11 @@ bin; γ stays at 0.0001–0.001 in every bin:
 
 The bins hold about a quarter of the ticks stalled or backing, a fifth slow, and half cruising.
 
-- **Cruising, it pulls softly.** β is 0.16–0.31, below the constant's 0.375, and α is about 1. A
-  softer pull carries less speed into what lies ahead.
-- **Stalled, it pulls hard and pushes less.** β rises to 0.40–0.48 and α falls to 0.72–0.86. The
-  goal force then beats the barrier, and the agent slides along the wall and out of the trap
-  where the constant sits still.
+- **Cruising, it pulls softly.** β is 0.16–0.31, below the constant's 0.375, and α is about 1.
+- **Stalled, it pulls hard and pushes less.** β rises to 0.40–0.48 and α falls to 0.72–0.86.
+- *Our reading, not tested here:* a softer pull carries less speed into what lies ahead. When
+  stuck, the goal force outweighs the barrier, so the agent presses past the obstacle's edge
+  rather than settling in front of it.
 - **Late in a leg it does the same** (500–1000 ticks: β 0.41–0.49). Agents still driving then are
   mostly the stuck ones.
 - **Clearance matters less to it** than progress and time, and the seeds disagree on which way.
@@ -3059,8 +3061,9 @@ gains +5.6.
   The math is the pre-registration's.
 - **The runs ran at nice 0, not B2's nice 19.** Under a load of 140–200, a nice-19 run got 4% of
   a core. The runs are GPU-bound and light on the CPU. Nothing in the results depends on it.
-- **The training drives run on the GPU, the pick and the scoring on the CPU.**
-  - The members' drive rounds otherwise than the net's own forward and the CPU.
+- **Training and the pick ran on the GPU, the scoring on the CPU.**
+  - The members' drive rounds otherwise than the net's own forward, and the GPU otherwise than the
+    CPU.
   - The pick drives the net on the GPU (B2's `RowBlocks` drive, a tick a CUDA graph).
   - The scoring is §13.4's, on the CPU, with each world's alone-check passing.
 - **The state net is torch-only.** libcvc's C++ drive does not compute its state inputs, so
