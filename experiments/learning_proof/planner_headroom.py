@@ -33,6 +33,15 @@ The carrot on a route (:class:`RouteCarrot`, :class:`FieldCarrot`):
 - Never more than 36 m away; within 36 m of route from the goal, the goal (the seek carrot).
 - A pair with no route (start and goal in different regions of the grid) drives the seek carrot.
 
+On libcvc's ``sim_world`` (``--scorer native``: B2's deployed navigator, the carrot state machine
+with its wall-follow escape on nav's kinematic bicycle, 3000 ticks), the route arms are libcvc's
+``route_follower`` on the same routes (resampled every 2 m, each pose headed along the route, its
+default options: the carrot 3 arrival radii along the route, the farthest the agent can see).
+``seek`` there is B2's native ``best`` and must give it pair for pair; ``field`` has no native
+arm (``route_follower`` takes a route, not a field). Arrival is at the pair's own goal: the
+follower moves the sim's goal along the route, and nav_stats counts arrival at whichever goal the
+sim had.
+
 Subcommands:
 
 - ``score``: every arm on one chunk of B2's test worlds (world ``k`` of ``pairs.npz`` is in chunk
@@ -62,8 +71,9 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-#: The arms, in their row order in a drive.
+#: The arms, in their row order in a drive, and those ``sim_world`` drives.
 ARMS = ("seek", "astar", "clearance", "field", "hybrid")
+NATIVE_ARMS = ("seek", "astar", "clearance", "hybrid")
 #: The planners' grid: free where the SDF clears the robot (m), as ``b2_family_training routes``.
 CLEAR_M = 3.0
 #: ``clearance``'s standoff (m) and its price a cell (``route.plan_clearance_route``).
@@ -398,6 +408,96 @@ def carrots(arms, grid, ws, s, g, routes, scale, rr):
     return fns
 
 
+def native_drive(cvcnav, ws, grid, s, g, route, drive, ticks: int) -> dict:
+    """The pairs on libcvc's ``sim_world`` as B2 drives them (``b2_family_training.native_drive``),
+    with ``route_follower`` on ``route[i]`` (world metres) for each pair that has one (``route``
+    ``None``: none). Arrival is within ``reach_tol`` of the pair's own goal at any tick.
+    Per pair: reached, penetration ticks (nav_stats', the whole run), the gap left, path,
+    closest clearance, the tick it arrived."""
+    import pycvc
+
+    from grl_snam import nav_native
+    from grl_snam.nav import SdfNavigator
+
+    scene = ws.scene
+    occ = np.ascontiguousarray(scene.phi < 0.0, np.uint8)
+    rows, cols = occ.shape
+    mnx, mny, mxx, mxy = scene.bounds
+    v = SdfNavigator.VEHICLE_DEFAULTS
+    o = np.ascontiguousarray(s.cpu().numpy(), np.float32)
+    gn = np.ascontiguousarray(g.cpu().numpy(), np.float32)
+    n = o.shape[0]
+    h = pycvc.nav_sim_world_create(
+        occ, occ, cvcnav, o, gn, np.ones((n, 3), np.float32), rows, cols, mnx, mny, mxx, mxy,
+        scene.center[0], scene.center[1], scene.scale, 60.0, 240, 2 * np.pi,
+        drive["rr"], drive["d_hat"], drive["dt"], drive["vmax"], v["L"], v["delta_max"],
+        v["a_max"], v["a_lat_max"], v["k_steer"], int(drive["nsub"]),
+        int(bool(v["allow_reverse"])), drive["reach_tol"], 4, 1, 2.2, -1.4, 8.0, 1, 0.5, 0.15,
+        4.0,
+    )  # fmt: skip
+    world = nav_native.NativeSimWorld(h, n)
+    world.set_plant(None)
+    world.begin_nav_stats(scene_id=ws.world.short, seed=0, checkpoint="arm")
+    follow = None
+    if route is not None:
+        follow = pycvc.nav_route_follower_create(h, {})
+        for i, r in enumerate(route):
+            if r is None:
+                continue
+            d = resample(r, ROUTE_STEP_M)
+            head = np.arctan2(np.diff(d[:, 1]), np.diff(d[:, 0]))
+            poses = np.column_stack([d, np.append(head, head[-1]), np.zeros(len(d))])
+            pycvc.nav_route_follower_set(follow, i, poses)
+    gw = grid.to_world(gn.astype(np.float64))
+    reach_m = drive["reach_tol"] / float(scene.scale)
+    arrived = np.zeros(n, bool)
+    t_goal = np.full(n, ticks)
+    for t in range(int(ticks)):
+        if follow is not None:
+            pycvc.nav_route_follower_apply(follow)
+        world.step(1)  # one thread, as B2 (the same outcomes as a pool, without one a tick)
+        pos = world.snapshot()[0]
+        now = np.hypot(pos[:, 0] - gw[:, 0], pos[:, 1] - gw[:, 1]) <= reach_m
+        t_goal = np.where(now & ~arrived, t + 1, t_goal)
+        arrived |= now
+        if arrived.all():
+            break
+    pos = world.snapshot()[0]
+    veh = world.nav_stats()["per_vehicle"]
+    out = {"reached": arrived, "ticks_to_goal": t_goal,
+           "gap_m": np.hypot(pos[:, 0] - gw[:, 0], pos[:, 1] - gw[:, 1])}  # fmt: skip
+    for key, src in (("pen_ticks", "penetration_steps"), ("path_m", "total_path_m"),
+                     ("min_clear_m", "min_clearance_m")):  # fmt: skip
+        out[key] = np.array([float(r.get(src, np.nan)) for r in veh])
+    return out
+
+
+def seek_arms(arms, model, grid, ws, s, g, routes, drive, scale, rec, meta, verified) -> list:
+    """Every arm on one world's pairs in one seek drive, each arm's carrot on its own block of
+    rows. One arm, drawn per world, is driven alone again and must give the same, bit for bit
+    (its name goes on ``verified``). Per arm the drive's arrays."""
+    import torch
+
+    from grl_snam.tools import sdf_eval
+
+    n, K, rr = len(s), len(arms), drive["rr"]
+    fns = carrots(arms, grid, ws, s, g, routes, scale, rr)
+    with torch.no_grad():
+        d = sdf_eval.seek_drive(model, ws.scene, s.repeat(K, 1), g.repeat(K, 1),
+                                carrot_fn=Blocks(fns, n, drive["carrot"]), **drive)  # fmt: skip
+    got = [{k: np.asarray(v)[a * n : (a + 1) * n] for k, v in d.items()} for a in range(K)]
+    rng = np.random.default_rng([int(meta["pair_seed"]), int(rec["id"][:8], 16)])
+    k = int(rng.integers(0, K))
+    fn = carrots([arms[k]], grid, ws, s, g, routes, scale, rr)[0]
+    with torch.no_grad():
+        e = sdf_eval.seek_drive(model, ws.scene, s, g, carrot_fn=fn, **drive)
+    for key in ("reached", "gap_m", "pen_ticks", "path_m"):
+        if not np.array_equal(np.asarray(e[key]), got[k][key]):
+            raise RuntimeError(f"world {rec['id'][:12]}: arm {arms[k]} batched and alone differ")
+    verified.append(arms[k])
+    return got
+
+
 def score_cmd(args) -> int:
     import b2_family_training as B
     import torch
@@ -409,17 +509,26 @@ def score_cmd(args) -> int:
     t0 = time.time()
     z = np.load(args.pairs_npz, allow_pickle=False)
     meta = json.loads(str(z["meta"]))
-    b2_best = z["seek_clean"][list(z["seek_arms"]).index("best")]
+    native = args.scorer == "native"
+    b2_best = z[f"{args.scorer}_clean"][list(z[f"{args.scorer}_arms"]).index("best")]
     split, test, names = B.role_worlds(args.split, args.role)
     by_id = {w.id: w for w in test.worlds}
     scale = 1.0 / 20.0
-    ticks = int(args.ticks)
-    drive = B.drive_settings(scale, ticks)
+    ticks = int(args.ticks or (3000 if native else 1000))
+    drive = B.drive_settings(scale, 1000 if native else ticks)
     rr = drive["rr"]
     scenes = W.WorldScenes(split, metres_per_unit=20.0, rr=rr, cache=args.cache, keep=2,
                            log=lambda *a: None)  # fmt: skip
     model = B.load_arm(BEST)
-    arms = list(ARMS)
+    arms = list(NATIVE_ARMS if native else ARMS)
+    if native:
+        import tempfile
+
+        from grl_snam.tools.coef_export import write_coef_mlp
+
+        cvcnav = os.path.join(tempfile.mkdtemp(prefix="planner-native-"), "best.cvcnav")
+        write_coef_mlp(model, cvcnav)
+    b2_ticks = 3000 if native else 1000
     keys = ("reached", "clean", "pen_ticks", "gap_m", "min_clear_m", "path_m", "ticks_to_goal",
             "routed", "route_m")  # fmt: skip
     vals = {a: {k: [] for k in keys} for a in arms}
@@ -445,37 +554,22 @@ def score_cmd(args) -> int:
         routes = {a: plan_routes(grid, s_w, g_w, a) for a in ("astar", "clearance", "hybrid")}
         routed = grid.routed(s_w, g_w)
         n = len(idx)
-        fns = carrots(arms, grid, ws, s, g, routes, scale, rr)
-        with torch.no_grad():
-            d = sdf_eval.seek_drive(model, ws.scene, s.repeat(len(arms), 1), g.repeat(len(arms), 1),
-                                    carrot_fn=Blocks(fns, n, drive["carrot"]), **drive)  # fmt: skip
-        got = [
-            {k: np.asarray(v)[a * n : (a + 1) * n] for k, v in d.items()} for a in range(len(arms))
-        ]
-        # One arm, drawn per world, driven alone again: the batch must be it, bit for bit.
-        rng = np.random.default_rng([int(meta["pair_seed"]), int(rec["id"][:8], 16)])
-        k = int(rng.integers(0, len(arms)))
-        fn = carrots([arms[k]], grid, ws, s, g, routes, scale, rr)[0]
-        with torch.no_grad():
-            e = sdf_eval.seek_drive(model, ws.scene, s, g, carrot_fn=fn, **drive)
-        for key in ("reached", "gap_m", "pen_ticks", "path_m"):
-            if not np.array_equal(np.asarray(e[key]), got[k][key]):
-                raise RuntimeError(
-                    f"world {rec['id'][:12]}: arm {arms[k]} batched and alone differ"
-                )
-        verified.append(arms[k])
+        if native:
+            got = [native_drive(cvcnav, ws, grid, s, g, routes.get(a), drive, ticks) for a in arms]
+        else:
+            got = seek_arms(arms, model, grid, ws, s, g, routes, drive, scale, rec, meta, verified)
         for a, arm in enumerate(arms):
             dd = got[a]
             dd["clean"] = sdf_eval.clean_reach(dd)
-            if arm == "seek" and ticks == 1000 and not np.array_equal(
+            if arm == "seek" and ticks == b2_ticks and not np.array_equal(
                     dd["clean"].astype(np.uint8), b2_best[idx]):  # fmt: skip
-                raise RuntimeError(f"world {rec['id'][:12]}: seek is not B2's best")
+                raise RuntimeError(f"world {rec['id'][:12]}: seek is not B2's {args.scorer} best")
             if arm in routes:
                 dd["routed"] = np.array([r is not None for r in routes[arm]])
                 dd["route_m"] = np.array([0.0 if r is None else float(
                     np.linalg.norm(np.diff(r, axis=0), axis=1).sum()) for r in routes[arm]])  # fmt: skip
             else:
-                dd["routed"] = routed if arm == "field" else np.ones(n, bool)
+                dd["routed"] = routed  # b2_family_training routes' test
                 dd["route_m"] = np.zeros(n)
             for key in keys:
                 vals[arm][key].append(np.asarray(dd[key], np.float64))
@@ -488,7 +582,7 @@ def score_cmd(args) -> int:
               + ", ".join(f"{a} {vals[a]['clean'][-1].mean():.2f}" for a in arms)
               + f" ({time.time() - t0:.0f}s)", flush=True)  # fmt: skip
     out = {"meta": json.dumps({
-        "scorer": f"planner{ticks}", "ticks": ticks, "role": args.role, "chunk": args.chunk,
+        "scorer": f"{args.scorer}{ticks}", "ticks": ticks, "role": args.role, "chunk": args.chunk,
         "chunks": args.chunks, "pairs_npz": args.pairs_npz, "pair_seed": meta["pair_seed"],
         "splits": {B.family_name(p): {"path": p} for p in args.split},
         "worlds": recs, "arms": {a: BEST for a in arms}, "metres_per_unit": 20.0,
@@ -525,10 +619,13 @@ def report_cmd(args) -> int:
     b2 = z["seek_clean"][list(z["seek_arms"]).index("best")][pidx] > 0
     arms = [a for a in ARMS if a in sc.arms]
     clean = {a: sc.get(a, "clean") > 0 for a in arms}
-    if not np.array_equal(clean["seek"], b2) and sc.metas[0]["ticks"] == 1000:
-        raise SystemExit("seek is not B2's best")
-    routed = sc.get("field", "routed") > 0
     ticks = int(sc.metas[0]["ticks"])
+    native = sc.metas[0]["scorer"].startswith("native")
+    if ticks == (3000 if native else 1000) and not np.array_equal(
+        clean["seek"], nat if native else b2
+    ):
+        raise SystemExit("seek is not B2's best")
+    routed = sc.get("field" if "field" in arms else "seek", "routed") > 0
     drive = sc.metas[0]["drive"]
     mpu = float(sc.metas[0]["metres_per_unit"])
     budget_m = drive["vmax"] * mpu * drive["dt"] * ticks  # metres at full speed in the time
@@ -536,7 +633,7 @@ def report_cmd(args) -> int:
     fam_of = sc.world_family[sc.pair_world]
     out = {"pairs": sc.N, "worlds": len(sc.worlds), "ticks": ticks, "budget_m": budget_m,
            "planner": sc.metas[0]["planner"], "families": {}, "vs_seek": {}}  # fmt: skip
-    lines = [f"planner arms, {sc.N} pairs on {len(sc.worlds)} worlds, {ticks} ticks "
+    lines = [f"{sc.metas[0]['scorer']}: {sc.N} pairs on {len(sc.worlds)} worlds, {ticks} ticks "
              f"(full speed covers {budget_m:.0f} m)"]  # fmt: skip
     for f, fam in enumerate([None, *sc.families]):
         keep = np.ones(sc.N, bool) if fam is None else fam_of == f - 1
@@ -604,7 +701,8 @@ def main(argv=None) -> int:
     s.add_argument("--split", action="append", required=True)
     s.add_argument("--role", default="test")
     s.add_argument("--pairs-npz", default=PAIRS_NPZ)
-    s.add_argument("--ticks", type=int, default=1000)
+    s.add_argument("--scorer", choices=("seek", "native"), default="seek")
+    s.add_argument("--ticks", type=int, help="seek 1000, native 3000 (default, B2's)")
     s.add_argument("--chunk", type=int, required=True)
     s.add_argument("--chunks", type=int, required=True)
     s.add_argument("--max-worlds", type=int, default=0, help="only the first N of the chunk")
