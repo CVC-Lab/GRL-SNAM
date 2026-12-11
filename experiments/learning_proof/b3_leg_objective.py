@@ -102,16 +102,28 @@ def gate_cmd(args) -> int:
     return 0
 
 
+class ConstTable:
+    """Constant coefficients over contiguous blocks of rows: rows ``[k n, (k + 1) n)`` get
+    ``abg[k]``, whatever they read."""
+
+    use_state = False
+
+    def __init__(self, abg, n: int):
+        import torch
+
+        self.c = torch.as_tensor(np.repeat(np.asarray(abg, np.float32), n, axis=0))
+
+    def __call__(self, feat):
+        return self.c[:, 0], self.c[:, 1], self.c[:, 2]
+
+
 def task_terms(z, abg, args) -> dict:
     """The task objective's (§9) held-out terms, from rest on every pair (28 ticks), for every
     constant: per constant the mean over the pairs of ``goal``, ``col``, ``reg`` and ``loss``,
-    with the reg centre at the best constant. One batch a world: every constant's rows, each
-    through its own net (``sdf_nav.RowBlocks``)."""
+    with the reg centre at the best constant. One batch a world, a block of rows a constant."""
     import torch
 
-    import grl_snam.sdf_nav as sdf_nav
     from grl_snam import worlds as W
-    from grl_snam.learning.arms import constant_coef_mlp
     from grl_snam.learning.objective import SDF_DEFAULTS as D
     from grl_snam.tools import sdf_eval
 
@@ -125,11 +137,10 @@ def task_terms(z, abg, args) -> dict:
     split = W.read_splits(args.split) if args.split else None
     scenes = W.WorldScenes(split, metres_per_unit=20.0, rr=rr, cache=args.cache, keep=2,
                            log=lambda *a: None)  # fmt: skip
-    nets = [constant_coef_mlp(tuple(float(x) for x in c)) for c in abg]
     kw = dict(rr=rr, d_hat=D["d_hat"], dt=D["dt"], vmax=D["vmax"], horizon=D["horizon"])
     obj = dict(kind="task", carrot_m=36.0, col_margin_m=0.4, col_temp_m=0.4, reach_tol_m=REACH_M,
                reg_centre=list(BEST), window=7, col_grad=True)  # fmt: skip
-    K = len(nets)
+    K = len(abg)
     sums = {k: np.zeros(K) for k in ("goal", "col", "reg", "loss")}
     n_all = 0
     t0 = time.time()
@@ -142,10 +153,9 @@ def task_terms(z, abg, args) -> dict:
         s = torch.from_numpy(((starts_m[sel] - [cx, cy]) * scale).astype(np.float32))
         g = torch.from_numpy(((goals_m[sel] - [cx, cy]) * scale).astype(np.float32))
         n = len(sel)
-        model = sdf_nav.RowBlocks(nets, [n] * K)
         with torch.no_grad():
-            t, _ = sdf_eval.loss_terms(model, ws.scene.field, s.repeat(K, 1), g.repeat(K, 1),
-                                       per_pair=True, **kw, **obj)  # fmt: skip
+            t, _ = sdf_eval.loss_terms(ConstTable(abg, n), ws.scene.field, s.repeat(K, 1),
+                                       g.repeat(K, 1), per_pair=True, **kw, **obj)  # fmt: skip
         for k in sums:
             sums[k] += t[k].reshape(K, n).sum(1).numpy()
         n_all += n

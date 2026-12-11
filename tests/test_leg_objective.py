@@ -178,3 +178,36 @@ def test_the_estimate_points_up_the_loss():
 def test_the_net_must_be_three_linear_layers_of_coefficients():
     with pytest.raises(ValueError, match="alpha, beta, gamma"):
         train_leg.Population(sdf_nav.CoefMLP(use_lam=True), torch.zeros(1, 10), 1)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA")
+@pytest.mark.parametrize("state", [False, True])
+def test_a_drive_captured_as_a_cuda_graph_is_the_eager_drive(worlds, state):
+    net = _net(state).cuda()
+    fields = [sdf_nav.SDFField(w.phi, *_normals(w), w.bounds, w.center, w.scale, device="cuda")
+              for w in worlds]  # fmt: skip
+    scenes = [sdf_eval.SdfScene(f, w.phi, w.bounds, w.center, w.scale, w.region)
+              for f, w in zip(fields, worlds, strict=True)]  # fmt: skip
+    m = 9
+    pr = [_pairs(w, m, 31 + i) for i, w in enumerate(worlds)]
+    s = torch.stack([p[0] for p in pr]).cuda()
+    g = torch.stack([p[1] for p in pr]).cuda()
+    sc = sdf_eval.SdfScene(sdf_nav.StackedSDFField(fields, [m] * 3), None, worlds[0].bounds,
+                           worlds[0].center, worlds[0].scale, worlds[0].region)  # fmt: skip
+    blocks = sdf_nav.RowBlocks([net] * 3, [m] * 3)
+    drive = dict(DRIVE, ticks=400)
+    eager = sdf_eval.seek_drive(blocks, sc, s.reshape(-1, 2), g.reshape(-1, 2), **drive,
+                                reg_centre=CENTRE)  # fmt: skip
+    graph = sdf_eval.seek_drive(blocks, sc, s.reshape(-1, 2), g.reshape(-1, 2), **drive,
+                                reg_centre=CENTRE, graph=True)  # fmt: skip
+    for k, v in eager.items():
+        np.testing.assert_array_equal(graph[k], v, err_msg=k)
+    theta = torch.nn.utils.parameters_to_vector(net.parameters()).detach()
+    thetas = torch.stack([theta, theta + 0.05 * torch.randn_like(theta)])
+    d = train_leg.population_drive(net, thetas, scenes, s, g, drive, reg_centre=CENTRE)
+    assert d["reached"].shape == (2, 3 * m)
+
+
+def _normals(scene):
+    f = scene.field.field[0].cpu().numpy()
+    return f[1], f[2]

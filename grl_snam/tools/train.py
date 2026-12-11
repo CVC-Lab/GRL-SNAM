@@ -750,7 +750,8 @@ def _world_monitor(out, meta, tasks: _WorldTasks, kw, **o):
                     sums[k] = sums.get(k, 0.0) + v * n
                 n_all += n
             blocks = sdf_nav.RowBlocks([model] * len(val), [len(v[1]) for v in val])
-            dkw = dict(reg_centre=o["objective"]["reg_centre"]) if leg else {}
+            # The leg objective's pick drives on its trainer's device, a tick a CUDA graph there.
+            dkw = dict(reg_centre=o["objective"]["reg_centre"], graph=True) if leg else {}
             pooled = sdf_eval.seek_drive(blocks, stacked, all_s, all_g, **drive, **dkw)
             for (ws, hs, _), a, b in zip(val, cuts, cuts[1:], strict=False):
                 d = {k: v[a:b] for k, v in pooled.items()}

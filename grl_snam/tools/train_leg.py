@@ -31,9 +31,10 @@ reinforcement learning"):
 
 The members drive in one batch (:func:`population_drive`): every world's rows sample its field in
 one ``grid_sample`` (:class:`SameGridField`, the family worlds share a grid), and every member's
-rows go through its weights in one batched matmul a layer (:class:`Population`). The batch rounds
-differently from the net's own forward, so the centre member is not the net bit for bit; the
-held-out pick drives the net itself (``train._world_monitor``), as B2's did.
+rows go through its weights in one batched matmul a layer (:class:`Population`). On CUDA a tick is
+one replayed graph (``sdf_eval.seek_drive``'s ``graph``). The batch rounds differently from the
+net's own forward, so the centre member is not the net bit for bit; the held-out pick drives the
+net itself (``train._world_monitor``), as B2's did.
 """
 
 from __future__ import annotations
@@ -193,7 +194,7 @@ def population_drive(model, thetas, scenes, starts, goals, drive: dict, *, reg_c
     pop = Population(model, thetas.to(dev), K)
     with torch.no_grad():
         d = sdf_eval.seek_drive(pop, scene, rows(starts), rows(goals), **drive,
-                                reg_centre=reg_centre)  # fmt: skip
+                                reg_centre=reg_centre, graph=True)  # fmt: skip
     return {k: np.asarray(v).reshape(K, P, m).transpose(1, 0, 2).reshape(P, K * m)
             for k, v in d.items()}  # fmt: skip
 
