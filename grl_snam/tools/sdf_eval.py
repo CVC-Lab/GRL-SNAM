@@ -392,13 +392,16 @@ def seek_drive(
     ticks=200,
     reach_tol=0.05,
     carrot=1.8,
+    reg_centre=None,
 ):
     """Drive every pair with the policy (see the module docstring) and return per-pair numpy
     arrays: ``reached``, ``ticks_to_goal`` (``ticks`` when not reached), ``path_m``,
     ``min_clear_m``, ``pen_ticks``, ``gap_m`` (the distance left at the end), and the
     coefficients' per-pair means ``alpha``/``beta``/``gamma`` over the ticks driven. An agent stops at arrival; its numbers are those up to it.
     A state net (``sdf_nav.CoefMLP(use_state=True)``) reads each pair's drive from its start
-    (``sdf_nav.DriveState``).
+    (``sdf_nav.DriveState``). With ``reg_centre`` ``(a, b, c)``, also ``reg``: per pair the mean
+    over the ticks driven of ``(alpha-a)^2 + (beta-b)^2 + (gamma-c)^2`` (the ``reg`` term of
+    :func:`loss_terms`, along the drive).
     """
     from grl_snam.tools.coef_eval import pen_threshold
 
@@ -414,6 +417,7 @@ def seek_drive(
     pen = torch.zeros(n, dtype=torch.int64, device=dev)
     sums = torch.zeros(3, n, device=dev)
     driven = torch.zeros(n, device=dev)
+    reg = None if reg_centre is None else torch.zeros(n, device=dev)
     pen_at = pen_threshold(rr)
     ds = sdf_nav.DriveState(o, goals, vmax=vmax, dt=dt) if sdf_nav.wants_state(model) else None
     for t in range(ticks):
@@ -435,6 +439,9 @@ def seek_drive(
         lf = live.float()
         sums += torch.stack([al, be, ga]) * lf
         driven += lf
+        if reg is not None:
+            ca, cb, cg = (float(x) for x in reg_centre)
+            reg += ((al - ca) ** 2 + (be - cb) ** 2 + (ga - cg) ** 2) * lf
         phi, _ = field.sample(o)
         clr = phi - rr
         worst = torch.where(live, torch.minimum(worst, clr), worst)
@@ -444,7 +451,7 @@ def seek_drive(
         done |= arrived
     means = (sums / driven.clamp_min(1.0)).cpu().numpy()
     S = scene.scale
-    return {
+    out = {
         "reached": done.cpu().numpy(),
         "ticks_to_goal": t_goal.cpu().numpy(),
         "path_m": (path / S).cpu().numpy(),
@@ -455,6 +462,9 @@ def seek_drive(
         "beta": means[1],
         "gamma": means[2],
     }
+    if reg is not None:
+        out["reg"] = (reg / driven.clamp_min(1.0)).cpu().numpy()
+    return out
 
 
 def clean_reach(d: dict) -> np.ndarray:

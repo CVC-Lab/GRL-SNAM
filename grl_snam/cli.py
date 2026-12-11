@@ -425,11 +425,13 @@ def _default_world_cache() -> str:
 )
 @click.option(
     "--objective",
-    type=click.Choice(["task", "end-distance"]),
+    type=click.Choice(["task", "end-distance", "leg"]),
     default="task",
     show_default=True,
     help="task: the seek drive's carrot, progress toward arrival, the collision margin in metres; "
-    "end-distance: the objective before (squared end distance, 0.02-unit margin)",
+    "end-distance: the objective before (squared end distance, 0.02-unit margin); leg (--worlds "
+    "only): each pair's whole seek drive, a clean arrival or the distance left, trained by "
+    "evolution strategies (docs/learning-validation.md §14)",
 )
 @click.option("--col-margin-m", default=0.4, show_default=True, help="--objective task, metres")
 @click.option("--col-temp-m", default=0.4, show_default=True, help="--objective task, metres")
@@ -465,6 +467,16 @@ def _default_world_cache() -> str:
     default=None,
     help="ALPHA,BETA,GAMMA the net's output bias starts at (default 1,3,4)",
 )
+@click.option("--es-pairs", default=48, show_default=True,
+              help="--objective leg: antithetic pairs of directions a step")
+@click.option("--es-sigma", default=0.05, show_default=True,
+              help="--objective leg: the perturbation's scale in the net's weights")
+@click.option("--es-worlds", default=16, show_default=True,
+              help="--objective leg: training worlds a step")
+@click.option("--es-legs", default=16, show_default=True,
+              help="--objective leg: pairs on each world a step")
+@click.option("--es-device", default=None,
+              help="--objective leg: where the members drive (default: cuda when there is one)")
 def train(
     sdf_npz: str | None,
     worlds_split,
@@ -507,6 +519,11 @@ def train(
     leg_ticks,
     state_inputs,
     init_bias,
+    es_pairs,
+    es_sigma,
+    es_worlds,
+    es_legs,
+    es_device,
 ) -> None:
     """Self-supervised training of the SDF navigation coefficients from a nav_sdf.npz.
     `--metres-per-unit 0 --objective end-distance --bptt-window 0 --no-col-grad` is the trainer
@@ -548,7 +565,21 @@ def train(
         objective=objective, col_margin_m=col_margin_m, col_temp_m=col_temp_m, pick=pick,
         leg_ticks=leg_ticks, reg_centre=_floats3(reg_centre, "--reg-centre"), worlds=worlds,
         state_inputs=state_inputs, init_bias=_floats3(init_bias, "--init-bias"),
+        es=_es_cfg(objective, es_pairs, es_sigma, es_worlds, es_legs, es_device),
     )  # fmt: skip
+
+
+def _es_cfg(objective, pairs, sigma, worlds, legs, device):
+    """``--objective leg``'s evolution-strategies settings (None for the other objectives)."""
+    if objective != "leg":
+        return None
+    import torch
+
+    from .tools.train_leg import EsCfg
+
+    if device is None:
+        device = "cuda" if torch.cuda.is_available() else "cpu"
+    return EsCfg(pairs=pairs, sigma=sigma, worlds=worlds, legs=legs, device=device)
 
 
 @main.command(

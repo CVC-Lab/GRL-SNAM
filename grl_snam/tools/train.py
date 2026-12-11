@@ -106,7 +106,10 @@ import grl_snam.sdf_nav as sdf_nav
 
 from .. import worlds as worlds_mod
 from ..learning_history import CoefTrainMonitor, CoefTrainMonitorCfg, coef_heads
-from . import sdf_eval
+from . import sdf_eval, train_leg
+
+#: ``train_sdf``'s objectives: :data:`sdf_eval.OBJECTIVES`, and ``leg`` (:mod:`.train_leg`).
+OBJECTIVES = (*sdf_eval.OBJECTIVES, "leg")
 
 
 @dataclass
@@ -132,6 +135,9 @@ class WorldsCfg:
     #: Each drawn world is trained on for this many consecutive steps (1: a world a step). With
     #: ``leg_ticks``, about ``leg_ticks / horizon`` lets each row drive a whole leg on it.
     world_steps: int = 1
+    #: Worlds a step draws, without replacement (the leg objective's ``EsCfg.worlds``; 1 for the
+    #: task objective).
+    step_worlds: int = 1
 
 
 class _Task:
@@ -190,6 +196,7 @@ def train_sdf(
     worlds: WorldsCfg | None = None,
     state_inputs: bool = False,
     init_bias: tuple[float, float, float] | None = None,
+    es: train_leg.EsCfg | None = None,
 ) -> str:
     """Train the SDF coefficient net on ``sdf_npz``, or on a split's worlds (``worlds``, with
     ``sdf_npz`` None), and save a checkpoint ``.pt`` (state dict + physics ``meta``) plus a
@@ -202,18 +209,26 @@ def train_sdf(
     torch.manual_seed(seed)
     np.random.seed(seed)
 
-    if objective not in sdf_eval.OBJECTIVES:
-        raise ValueError(f"unknown objective {objective!r} ({', '.join(sdf_eval.OBJECTIVES)})")
+    if objective not in OBJECTIVES:
+        raise ValueError(f"unknown objective {objective!r} ({', '.join(OBJECTIVES)})")
     if pick not in PICKS:
         raise ValueError(f"unknown pick {pick!r} ({', '.join(PICKS)})")
     if (sdf_npz is None) == (worlds is None):
         raise ValueError("train on an sdf_npz or on worlds, one of them")
+    leg = objective == "leg"
+    if leg:
+        if worlds is None:
+            raise ValueError("the leg objective trains on worlds")
+        es = es or train_leg.EsCfg()
+        worlds.step_worlds = int(es.worlds)
+    elif es is not None:
+        raise ValueError("es is the leg objective's")
     if leg_ticks is None:
-        leg_ticks = 1000 if objective == "task" else 0
-    if leg_ticks > 0 and objective != "task":
-        raise ValueError("leg_ticks is the task objective's")
-    if reg_centre is not None and objective != "task":
-        raise ValueError("reg_centre is the task objective's")
+        leg_ticks = 1000 if objective in ("task", "leg") else 0
+    if leg_ticks > 0 and objective not in ("task", "leg"):
+        raise ValueError("leg_ticks is the task and leg objectives'")
+    if reg_centre is not None and objective not in ("task", "leg"):
+        raise ValueError("reg_centre is the task and leg objectives'")
     held_blocks, held_pool = None, None
     if worlds is None:
         d = np.load(sdf_npz)
@@ -289,8 +304,8 @@ def train_sdf(
                 use_state=bool(state_inputs))  # fmt: skip
     if init_bias is not None:
         coef["bias"] = tuple(float(x) for x in init_bias)
-    if state_inputs and objective != "task":
-        raise ValueError("a state net trains on the task objective")
+    if state_inputs and objective not in ("task", "leg"):
+        raise ValueError("a state net trains on the task or leg objective")
     model = sdf_nav.CoefMLP(**coef).to(dev)
     opt = torch.optim.Adam(model.parameters(), lr=lr)
     kw = dict(rr=rr, d_hat=d_hat, dt=dt, vmax=vmax)
@@ -302,6 +317,12 @@ def train_sdf(
         )  # fmt: skip
         if reg_centre is not None:  # absent: the bias regime (1, 3, 4), as before
             obj["reg_centre"] = [float(x) for x in reg_centre]
+    elif leg:
+        obj = dict(kind="leg", ticks=leg_ticks, nsub=nsub_infer, carrot_m=36.0,
+                   reach_tol_m=reach_tol_m, leg_floor=train_leg.LEG_FLOOR,
+                   reg_weight=train_leg.REG_WEIGHT,
+                   reg_centre=[float(x) for x in (reg_centre or (1.0, 3.0, 4.0))],
+                   es=dict(vars(es)))  # fmt: skip
     meta = {
         "scale": scale,
         "center": center,
@@ -343,7 +364,15 @@ def train_sdf(
         monitor.begin(model, probe)
 
     t0 = time.time()
-    for it in range(steps):
+    if leg:
+        train_leg.train_es(
+            model, tasks, monitor, steps=steps, seed=seed, lr=lr, es=es,
+            drive=train_leg.drive_for_leg(kw, ticks=leg_ticks, nsub=nsub_infer,
+                                          reach_m=reach_tol_m, scale=scale),
+            reg_centre=obj["reg_centre"], reach_m=reach_tol_m, scale=scale,
+            log_every=max(1, log_every // 12),
+        )  # fmt: skip
+    for it in range(0 if leg else steps):
         task = tasks.task(it)
         field = task.field
         if leg_ticks > 0 and task.legs is None:  # each row drives one leg across steps
@@ -441,7 +470,7 @@ class _WorldTasks:
 
     def __init__(self, cfg: WorldsCfg, *, steps, seed, val_seed, scale, rr, device, log=print):
         self.cfg = cfg
-        self.scale, self.rr = scale, rr
+        self.scale, self.rr, self.seed = scale, rr, int(seed)
         self.split = worlds_mod.read_splits(cfg.split, families=cfg.families,
                                             registry=cfg.registry)  # fmt: skip
         parts = getattr(self.split, "splits", [self.split])
@@ -476,12 +505,21 @@ class _WorldTasks:
         k = int(cfg.world_steps)
         if k < 1:
             raise ValueError("world_steps: at least 1")
-        if k == 1:
+        kw = int(cfg.step_worlds)
+        if kw < 1 or kw > len(self.train.worlds):
+            raise ValueError(f"step_worlds: 1 to the pool's {len(self.train.worlds)}")
+        if kw > 1:  # each step its own worlds, distinct within the step
+            if k != 1:
+                raise ValueError("world_steps with step_worlds: one of them")
+            n = len(self.train.worlds)
+            self.order = np.stack([gen.choice(n, size=kw, replace=False)
+                                   for _ in range(max(1, steps))])  # fmt: skip
+        elif k == 1:
             self.order = gen.integers(0, len(self.train.worlds), size=max(1, steps))
         else:  # a world drawn for k steps in a row
             draws = gen.integers(0, len(self.train.worlds), size=max(1, -(-steps // k)))
             self.order = np.repeat(draws, k)[: max(1, steps)]
-        drawn = list(dict.fromkeys(int(i) for i in self.order))
+        drawn = list(dict.fromkeys(int(i) for i in self.order.reshape(-1)))
         self.drawn = [self.train.worlds[i] for i in drawn]
         if len(self.drawn) > cfg.keep and not cfg.cache:
             log(f"{len(self.drawn)} worlds to train on, {cfg.keep} kept in memory and no cache: "
@@ -508,7 +546,26 @@ class _WorldTasks:
             f"{len(self.val_worlds)} worlds")  # fmt: skip
 
     def scene(self, it: int):
-        return self.scenes(self.train.worlds[int(self.order[it % len(self.order)])])
+        i = self.order[it % len(self.order)]
+        return self.scenes(self.train.worlds[int(i if np.ndim(i) == 0 else i[0])])
+
+    def generation(self, it: int, worlds: int, legs: int):
+        """Step ``it``'s worlds (``cfg.step_worlds`` of them) and ``legs`` pairs on each, drawn
+        as held-out pairs are (``worlds.world_pairs``: start and goal free, ``pair_m`` apart) with
+        a seed of the run's and the step's: ``(scenes, starts, goals, names)``, the pairs
+        ``[worlds, legs, 2]`` in the sim frame."""
+        row = np.atleast_1d(self.order[it])
+        if len(row) != worlds:
+            raise ValueError(f"step {it} drew {len(row)} worlds, not {worlds}")
+        seed = (self.seed + 1) * 1_000_000 + int(it)
+        scenes, st, gl = [], [], []
+        for i in row:
+            ws = self.scenes(self.train.worlds[int(i)])
+            s, g = worlds_mod.world_pairs(ws, legs, seed, rr=self.rr, pair_m=self.cfg.pair_m)
+            scenes.append(ws)
+            st.append(s)
+            gl.append(g)
+        return scenes, torch.stack(st), torch.stack(gl), [ws.world.short for ws in scenes]
 
     def task(self, it: int) -> _Task:
         w = self.train.worlds[int(self.order[it])]
@@ -540,6 +597,8 @@ class _WorldTasks:
             rec["train_worlds"] = int(self.cfg.train_worlds)
         if self.cfg.world_steps != 1:
             rec["world_steps"] = int(self.cfg.world_steps)
+        if self.cfg.step_worlds != 1:
+            rec["step_worlds"] = int(self.cfg.step_worlds)
         return rec
 
 
@@ -671,18 +730,28 @@ def _world_monitor(out, meta, tasks: _WorldTasks, kw, **o):
         all_g = torch.cat([v[2] for v in val])
         cuts = stacked.field.offsets
 
+        leg = o["objective"]["kind"] == "leg"
+        # The leg objective's held-out terms come from the pick's own drive; beside them, the
+        # task objective's (§9) at the same centre, for reference (``task_*``).
+        task_obj = o["objective"]
+        if leg:
+            task_obj = dict(kind="task", carrot_m=task_obj["carrot_m"], col_margin_m=0.4,
+                            col_temp_m=0.4, reach_tol_m=task_obj["reach_tol_m"],
+                            reg_centre=task_obj["reg_centre"])  # fmt: skip
+
         def fitness(model):
             sums, n_all, per = {}, 0, {}
             for ws, hs, hg in val:
                 terms = sdf_eval.objective_terms(
-                    model, ws.scene, hs, hg, horizon=meta["horizon"], **kw, **o["objective"]
+                    model, ws.scene, hs, hg, horizon=meta["horizon"], **kw, **task_obj
                 )
                 n = len(hs)
                 for k, v in terms.items():
                     sums[k] = sums.get(k, 0.0) + v * n
                 n_all += n
             blocks = sdf_nav.RowBlocks([model] * len(val), [len(v[1]) for v in val])
-            pooled = sdf_eval.seek_drive(blocks, stacked, all_s, all_g, **drive)
+            dkw = dict(reg_centre=o["objective"]["reg_centre"]) if leg else {}
+            pooled = sdf_eval.seek_drive(blocks, stacked, all_s, all_g, **drive, **dkw)
             for (ws, hs, _), a, b in zip(val, cuts, cuts[1:], strict=False):
                 d = {k: v[a:b] for k, v in pooled.items()}
                 s = sdf_eval.drive_summary(d, kw["dt"])
@@ -691,7 +760,11 @@ def _world_monitor(out, meta, tasks: _WorldTasks, kw, **o):
                     "reach": s["reach"],
                     "pairs": len(hs),
                 }
-            got = {f"obj_{k}": v / n_all for k, v in sums.items()}
+            got = {f"{'task' if leg else 'obj'}_{k}": v / n_all for k, v in sums.items()}
+            if leg:
+                lt = train_leg.leg_terms(pooled, all_s, all_g, scale=tasks.scale,
+                                         reach_m=cfg.reach_m)  # fmt: skip
+                got.update({f"obj_{k}": float(lt[k].mean()) for k in ("loss", "leg", "reg")})
             got.update(sdf_eval.drive_summary(pooled, kw["dt"]))
             got["fitness"] = got[field_key]
             got["per_world"] = per
@@ -711,7 +784,7 @@ def _world_monitor(out, meta, tasks: _WorldTasks, kw, **o):
     monitor = CoefTrainMonitor(mcfg, save=save, fitness=fitness, meta=hdr)
     ws0 = tasks.scene(0)
     po, pg = worlds_mod.world_pairs(ws0, mcfg.probe_agents, mcfg.probe_seed, **pair)
-    if o["objective"]["kind"] == "task":  # the heads where the net is used: at the seek carrot
+    if o["objective"]["kind"] in ("task", "leg"):  # the heads where the net is used: the carrot
         pg = sdf_eval.carrot_of(po, pg, o["objective"]["carrot_m"] * tasks.scale)
     return monitor, lambda m: coef_heads(m, _probe_feats(m, ws0.scene.field, po, pg))
 
