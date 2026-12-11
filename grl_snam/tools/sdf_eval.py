@@ -392,6 +392,7 @@ def seek_drive(
     ticks=200,
     reach_tol=0.05,
     carrot=1.8,
+    carrot_fn=None,
 ):
     """Drive every pair with the policy (see the module docstring) and return per-pair numpy
     arrays: ``reached``, ``ticks_to_goal`` (``ticks`` when not reached), ``path_m``,
@@ -399,6 +400,10 @@ def seek_drive(
     coefficients' per-pair means ``alpha``/``beta``/``gamma`` over the ticks driven. An agent stops at arrival; its numbers are those up to it.
     A state net (``sdf_nav.CoefMLP(use_state=True)``) reads each pair's drive from its start
     (``sdf_nav.DriveState``).
+
+    ``carrot_fn(o, goals)`` (``[B, 2]`` each, normalized) replaces the seek carrot with another
+    steering target every tick, a route follower's (``experiments/learning_proof/
+    planner_headroom.py``). Arrival is still at ``goals``. ``None`` is the seek carrot.
     """
     from grl_snam.tools.coef_eval import pen_threshold
 
@@ -420,7 +425,7 @@ def seek_drive(
         live = ~done
         if not bool(live.any()):
             break
-        c = carrot_of(o, goals, carrot)
+        c = carrot_of(o, goals, carrot) if carrot_fn is None else carrot_fn(o, goals)
         sf = None if ds is None else ds.feats(v)
         al, be, ga = model(sdf_nav.coef_feats(field, o, c, state=sf))
         o2, v2, _ = sdf_nav.sdf_rollout(
