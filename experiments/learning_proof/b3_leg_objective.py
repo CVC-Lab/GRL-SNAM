@@ -12,6 +12,10 @@ Subcommands:
   runs finish hours before the base runs), into one chunk with all of them. Every key that is not
   an arm's must agree (for world chunks: the worlds, the pairs and the drive; for Austin's: the
   test seed and the pairs), and no arm may be in two inputs.
+- ``behaviour``: what a state net does with what it reads (descriptive). Each ``--run``'s pick
+  drives fixed pairs on training-pool worlds (never test worlds), and every tick of every live
+  pair is binned by the drive's state (the progress rate, the clearance, the time on the leg):
+  the mean (alpha, beta, gamma) per bin, beside the constant's outcomes on the same pairs.
 - ``pilot``: the evolution-strategies signal on training worlds only. A net at the best constant,
   ``--pairs`` fixed directions, each driven at ``+sigma`` and ``-sigma`` on two independent sets of
   training-world pairs. For each ``sigma``, how well the two sets agree on which way each
@@ -262,6 +266,124 @@ def pilot_cmd(args) -> int:
     return 0
 
 
+# --------------------------------------------------------------------------- behaviour
+
+#: ``behaviour``'s bins: the progress rate (``sdf_nav.STATE_FEATS``' ``rate``), the clearance
+#: (metres beyond the robot's radius) and the time on the leg (ticks).
+RATE_BINS = (-1.01, 0.1, 0.5, 1.01)
+CLEAR_BINS = (-1e9, 3.0, 10.0, 1e9)
+TICK_BINS = (0, 250, 500, 1001)
+
+
+class _Recorder:
+    """A net that records, for each call, its inputs and outputs (a state net: each live row's
+    ``elapsed`` has moved since the call before, so arrived rows are left out)."""
+
+    def __init__(self, model):
+        self.model, self.use_state, self.in_dim = model, True, model.in_dim
+        self.rows, self._last = [], None
+
+    def __call__(self, feat):
+        al, be, ga = self.model(feat)
+        el = feat[:, 8]
+        live = el > self._last if self._last is not None else el >= 0
+        self._last = el.clone()
+        self.rows.append(np.column_stack([feat[live].numpy(), al[live].numpy(), be[live].numpy(),
+                                          ga[live].numpy()]))  # fmt: skip
+        return al, be, ga
+
+
+def behaviour_cmd(args) -> int:
+    import torch
+    from b2_family_training import drive_settings, role_worlds
+
+    import grl_snam.sdf_nav as sdf_nav
+    from grl_snam import worlds as W
+    from grl_snam.learning.arms import constant_coef_mlp
+    from grl_snam.learning.objective import SDF_DEFAULTS as D
+    from grl_snam.tools import sdf_eval
+    from grl_snam.tools.scorecard_eval import load_model
+
+    torch.set_num_threads(args.threads)
+    scale = 1.0 / 20.0
+    drive = drive_settings(scale, args.ticks)
+    rr_m = D["robot_radius_world"]
+    split, rw, _ = role_worlds(args.split, "train", first=args.train_worlds)
+    scenes = W.WorldScenes(split, metres_per_unit=20.0, rr=drive["rr"], cache=args.cache, keep=2,
+                           log=lambda *a: None)  # fmt: skip
+    pick = np.random.default_rng(args.seed).choice(len(rw.worlds), size=args.worlds, replace=False)
+    ws = [scenes(rw.worlds[int(i)]) for i in sorted(pick)]
+    pairs = [W.world_pairs(w, args.pairs, 9_000_000 + args.seed, rr=drive["rr"]) for w in ws]
+    const = constant_coef_mlp(BEST)
+    out = {"args": {k: v for k, v in vars(args).items() if k != "func"}, "runs": {}}
+    for run in args.run:
+        net = load_model(os.path.join(run, "coef_sdf.best_heldout.pt"))
+        rec = _Recorder(net)
+        res_net, res_const = [], []
+        for w, (s, g) in zip(ws, pairs, strict=True):
+            rec._last = None
+            with torch.no_grad():
+                res_net.append(sdf_eval.seek_drive(rec, w.scene, s, g, **drive))
+                res_const.append(sdf_eval.seek_drive(const, w.scene, s, g, **drive))
+        t = np.concatenate(rec.rows)
+        phi_m = t[:, 0] / scale - rr_m
+        rate, ticks = t[:, 7], t[:, 8] * sdf_nav.STATE_TICKS
+        abg = t[:, -3:]
+
+        def binned(x, edges, labels):
+            got = {}
+            for lo, hi, lab in zip(edges, edges[1:], labels, strict=True):
+                m = (x >= lo) & (x < hi)
+                got[lab] = {
+                    "share": float(m.mean()),
+                    "abg": [float(v) for v in abg[m].mean(0)] if m.any() else None,
+                }
+            return got
+
+        def cat(rs, k):
+            return np.concatenate([np.asarray(r[k]) for r in rs])
+
+        cn, cc = cat(res_net, "reached") & (cat(res_net, "pen_ticks") == 0), cat(
+            res_const, "reached"
+        ) & (cat(res_const, "pen_ticks") == 0)
+        arr = cn & cc
+        out["runs"][run] = {
+            "ticks": int(len(t)),
+            "mean_abg": [float(v) for v in abg.mean(0)],
+            "by_rate": binned(rate, RATE_BINS, ("stalled or backing", "slow", "cruising")),
+            "by_clearance_m": binned(phi_m, CLEAR_BINS, ("< 3 m", "3-10 m", "> 10 m")),
+            "by_ticks": binned(ticks, TICK_BINS, ("0-250", "250-500", "500-1000")),
+            "clean_reach": {"net": float(cn.mean()), "best": float(cc.mean()),
+                            "net_only": float((cn & ~cc).mean()),
+                            "best_only": float((cc & ~cn).mean())},
+            "arrivals_both": {
+                "path_m": [float(cat(res_net, "path_m")[arr].mean()),
+                           float(cat(res_const, "path_m")[arr].mean())],
+                "time_s": [float(cat(res_net, "ticks_to_goal")[arr].mean() * drive["dt"]),
+                           float(cat(res_const, "ticks_to_goal")[arr].mean() * drive["dt"])],
+                "min_clear_m": [float(cat(res_net, "min_clear_m")[arr].mean()),
+                                float(cat(res_const, "min_clear_m")[arr].mean())],
+            },
+        }  # fmt: skip
+        r = out["runs"][run]
+        print(
+            f"{run}: clean reach net {r['clean_reach']['net']:.3f} best "
+            f"{r['clean_reach']['best']:.3f}; mean abg {np.round(r['mean_abg'], 4).tolist()}"
+        )
+        for key in ("by_rate", "by_clearance_m", "by_ticks"):
+            print("  " + key + ": " + "; ".join(
+                f"{lab} {v['share']:.0%} {np.round(v['abg'], 4).tolist()}"
+                for lab, v in r[key].items() if v["abg"] is not None))  # fmt: skip
+        print(
+            f"  arrivals both: path {r['arrivals_both']['path_m']}, time "
+            f"{r['arrivals_both']['time_s']}, min clearance {r['arrivals_both']['min_clear_m']}"
+        )
+    if args.json:
+        with open(args.json, "w") as fh:
+            json.dump(out, fh, indent=1)
+    return 0
+
+
 # --------------------------------------------------------------------------- merge
 
 
@@ -323,6 +445,18 @@ def main(argv=None) -> int:
     g.add_argument("--threads", type=int, default=4)
     g.add_argument("--json")
     g.set_defaults(func=gate_cmd)
+    b = sub.add_parser("behaviour", help="what a state net does with its state (descriptive)")
+    b.add_argument("--split", action="append", required=True)
+    b.add_argument("--train-worlds", type=int, default=200)
+    b.add_argument("--cache", required=True)
+    b.add_argument("--run", action="append", required=True, help="a run dir (its pick is driven)")
+    b.add_argument("--worlds", type=int, default=40)
+    b.add_argument("--pairs", type=int, default=16)
+    b.add_argument("--ticks", type=int, default=1000)
+    b.add_argument("--seed", type=int, default=0)
+    b.add_argument("--threads", type=int, default=1)
+    b.add_argument("--json")
+    b.set_defaults(func=behaviour_cmd)
     m = sub.add_parser("merge", help="score chunks with some arms each into chunks with all")
     m.add_argument("dirs", nargs="+", help="chunk directories, the same chunk names in each")
     m.add_argument("--out", required=True)
