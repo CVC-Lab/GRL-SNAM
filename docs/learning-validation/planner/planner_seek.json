@@ -1,0 +1,768 @@
+{
+ "pairs": 32000,
+ "worlds": 500,
+ "ticks": 1000,
+ "budget_m": 1080.0,
+ "planner": {
+  "clear_m": 3.0,
+  "standoff_m": 12.0,
+  "standoff_gamma": 1.5,
+  "lookahead_m": 36.0,
+  "candidates": 9,
+  "los_points": 16,
+  "window_m": 36.0,
+  "route_step_m": 2.0
+ },
+ "families": {
+  "all": {
+   "pairs": 32000,
+   "levels": {
+    "seek": 0.6596875,
+    "astar": 0.8455625,
+    "clearance": 0.91778125,
+    "field": 0.87559375,
+    "hybrid": 0.8215
+   },
+   "oracle": 0.92478125,
+   "oracle_planners": 0.9246875,
+   "missed": 10890,
+   "missed_classes": {
+    "no_route": 2304,
+    "escape": 2049,
+    "neither": 6537
+   },
+   "missed_reached": {
+    "astar": {
+     "no_route": 18,
+     "escape": 1820,
+     "neither": 5654
+    },
+    "clearance": {
+     "no_route": 19,
+     "escape": 2022,
+     "neither": 6319
+    },
+    "field": {
+     "no_route": 19,
+     "escape": 1896,
+     "neither": 5736
+    },
+    "hybrid": {
+     "no_route": 13,
+     "escape": 1592,
+     "neither": 4501
+    }
+   },
+   "lost": {
+    "astar": 1544,
+    "clearance": 101,
+    "field": 742,
+    "hybrid": 928
+   },
+   "routed": 0.92671875,
+   "routed_in_time": 0.92659375,
+   "left_under_ceiling": {
+    "seek": 0.2681875,
+    "astar": 0.08271875,
+    "clearance": 0.0106875,
+    "field": 0.0528125,
+    "hybrid": 0.10678125
+   },
+   "routed_missed_by_all": 122,
+   "routed_missed_by_all_too_long": 4,
+   "routed_missed_by_all_route_m": [
+    389.4886560402459,
+    569.0253713568197,
+    881.3589614300826
+   ],
+   "routed_reached_route_m": [
+    321.2763620575776,
+    389.02847095331776,
+    508.6093830238262
+   ]
+  },
+  "city": {
+   "pairs": 6400,
+   "levels": {
+    "seek": 0.8771875,
+    "astar": 0.80328125,
+    "clearance": 0.99109375,
+    "field": 0.91203125,
+    "hybrid": 0.8590625
+   },
+   "oracle": 0.99953125,
+   "oracle_planners": 0.99921875,
+   "missed": 786,
+   "missed_classes": {
+    "no_route": 1,
+    "escape": 432,
+    "neither": 353
+   },
+   "missed_reached": {
+    "astar": {
+     "no_route": 1,
+     "escape": 302,
+     "neither": 207
+    },
+    "clearance": {
+     "no_route": 1,
+     "escape": 422,
+     "neither": 349
+    },
+    "field": {
+     "no_route": 1,
+     "escape": 368,
+     "neither": 250
+    },
+    "hybrid": {
+     "no_route": 0,
+     "escape": 247,
+     "neither": 134
+    }
+   },
+   "lost": {
+    "astar": 983,
+    "clearance": 43,
+    "field": 396,
+    "hybrid": 497
+   },
+   "routed": 0.99796875,
+   "routed_in_time": 0.99796875,
+   "left_under_ceiling": {
+    "seek": 0.12265625,
+    "astar": 0.19625,
+    "clearance": 0.00890625,
+    "field": 0.08765625,
+    "hybrid": 0.14078125
+   },
+   "routed_missed_by_all": 3,
+   "routed_missed_by_all_too_long": 0,
+   "routed_missed_by_all_route_m": [
+    376.9674085643723,
+    477.6633938221714,
+    535.5960276225883
+   ],
+   "routed_reached_route_m": [
+    318.4230408541823,
+    376.67583182538436,
+    477.64477941029503
+   ]
+  },
+  "lakes": {
+   "pairs": 6400,
+   "levels": {
+    "seek": 0.3003125,
+    "astar": 0.6165625,
+    "clearance": 0.64078125,
+    "field": 0.60859375,
+    "hybrid": 0.5775
+   },
+   "oracle": 0.64890625,
+   "oracle_planners": 0.64890625,
+   "missed": 4478,
+   "missed_classes": {
+    "no_route": 2180,
+    "escape": 260,
+    "neither": 2038
+   },
+   "missed_reached": {
+    "astar": {
+     "no_route": 4,
+     "escape": 253,
+     "neither": 1786
+    },
+    "clearance": {
+     "no_route": 4,
+     "escape": 258,
+     "neither": 1927
+    },
+    "field": {
+     "no_route": 4,
+     "escape": 250,
+     "neither": 1747
+    },
+    "hybrid": {
+     "no_route": 4,
+     "escape": 232,
+     "neither": 1556
+    }
+   },
+   "lost": {
+    "astar": 19,
+    "clearance": 10,
+    "field": 28,
+    "hybrid": 18
+   },
+   "routed": 0.65921875,
+   "routed_in_time": 0.65859375,
+   "left_under_ceiling": {
+    "seek": 0.3584375,
+    "astar": 0.0428125,
+    "clearance": 0.01859375,
+    "field": 0.05078125,
+    "hybrid": 0.081875
+   },
+   "routed_missed_by_all": 71,
+   "routed_missed_by_all_too_long": 4,
+   "routed_missed_by_all_route_m": [
+    451.45565744172075,
+    694.2893847258331,
+    922.1974976660748
+   ],
+   "routed_reached_route_m": [
+    327.4396503329774,
+    414.24161463880864,
+    584.3479992075241
+   ]
+  },
+  "open": {
+   "pairs": 6400,
+   "levels": {
+    "seek": 0.67484375,
+    "astar": 0.948125,
+    "clearance": 0.9803125,
+    "field": 0.95296875,
+    "hybrid": 0.88375
+   },
+   "oracle": 0.985625,
+   "oracle_planners": 0.98546875,
+   "missed": 2081,
+   "missed_classes": {
+    "no_route": 81,
+    "escape": 444,
+    "neither": 1556
+   },
+   "missed_reached": {
+    "astar": {
+     "no_route": 5,
+     "escape": 420,
+     "neither": 1390
+    },
+    "clearance": {
+     "no_route": 5,
+     "escape": 440,
+     "neither": 1524
+    },
+    "field": {
+     "no_route": 5,
+     "escape": 423,
+     "neither": 1412
+    },
+    "hybrid": {
+     "no_route": 3,
+     "escape": 369,
+     "neither": 1031
+    }
+   },
+   "lost": {
+    "astar": 66,
+    "clearance": 14,
+    "field": 60,
+    "hybrid": 66
+   },
+   "routed": 0.98625,
+   "routed_in_time": 0.98625,
+   "left_under_ceiling": {
+    "seek": 0.3125,
+    "astar": 0.03984375,
+    "clearance": 0.0078125,
+    "field": 0.03515625,
+    "hybrid": 0.1040625
+   },
+   "routed_missed_by_all": 16,
+   "routed_missed_by_all_too_long": 0,
+   "routed_missed_by_all_route_m": [
+    389.0589224361794,
+    511.3124345063686,
+    690.7842178002574
+   ],
+   "routed_reached_route_m": [
+    320.1238309655147,
+    389.75496738743476,
+    509.15759414264255
+   ]
+  },
+  "shore": {
+   "pairs": 6400,
+   "levels": {
+    "seek": 0.72546875,
+    "astar": 0.925625,
+    "clearance": 0.98421875,
+    "field": 0.94953125,
+    "hybrid": 0.88453125
+   },
+   "oracle": 0.99171875,
+   "oracle_planners": 0.99171875,
+   "missed": 1757,
+   "missed_classes": {
+    "no_route": 34,
+    "escape": 444,
+    "neither": 1279
+   },
+   "missed_reached": {
+    "astar": {
+     "no_route": 4,
+     "escape": 408,
+     "neither": 1109
+    },
+    "clearance": {
+     "no_route": 5,
+     "escape": 437,
+     "neither": 1231
+    },
+    "field": {
+     "no_route": 5,
+     "escape": 421,
+     "neither": 1130
+    },
+    "hybrid": {
+     "no_route": 3,
+     "escape": 358,
+     "neither": 839
+    }
+   },
+   "lost": {
+    "astar": 240,
+    "clearance": 17,
+    "field": 122,
+    "hybrid": 182
+   },
+   "routed": 0.99328125,
+   "routed_in_time": 0.99328125,
+   "left_under_ceiling": {
+    "seek": 0.26921875,
+    "astar": 0.0696875,
+    "clearance": 0.01125,
+    "field": 0.0459375,
+    "hybrid": 0.110625
+   },
+   "routed_missed_by_all": 24,
+   "routed_missed_by_all_too_long": 0,
+   "routed_missed_by_all_route_m": [
+    379.73189593501303,
+    437.27811914200015,
+    584.065883534816
+   ],
+   "routed_reached_route_m": [
+    321.90385467730636,
+    387.81871602827005,
+    500.3788283138138
+   ]
+  },
+  "town": {
+   "pairs": 6400,
+   "levels": {
+    "seek": 0.720625,
+    "astar": 0.93421875,
+    "clearance": 0.9925,
+    "field": 0.95484375,
+    "hybrid": 0.90265625
+   },
+   "oracle": 0.998125,
+   "oracle_planners": 0.998125,
+   "missed": 1788,
+   "missed_classes": {
+    "no_route": 8,
+    "escape": 469,
+    "neither": 1311
+   },
+   "missed_reached": {
+    "astar": {
+     "no_route": 4,
+     "escape": 437,
+     "neither": 1162
+    },
+    "clearance": {
+     "no_route": 4,
+     "escape": 465,
+     "neither": 1288
+    },
+    "field": {
+     "no_route": 4,
+     "escape": 434,
+     "neither": 1197
+    },
+    "hybrid": {
+     "no_route": 3,
+     "escape": 386,
+     "neither": 941
+    }
+   },
+   "lost": {
+    "astar": 236,
+    "clearance": 17,
+    "field": 136,
+    "hybrid": 165
+   },
+   "routed": 0.996875,
+   "routed_in_time": 0.996875,
+   "left_under_ceiling": {
+    "seek": 0.278125,
+    "astar": 0.065,
+    "clearance": 0.006875,
+    "field": 0.04453125,
+    "hybrid": 0.0965625
+   },
+   "routed_missed_by_all": 8,
+   "routed_missed_by_all_too_long": 0,
+   "routed_missed_by_all_route_m": [
+    346.4760471670259,
+    432.207298683169,
+    479.56388142563543
+   ],
+   "routed_reached_route_m": [
+    321.2816265419782,
+    387.13965703729025,
+    498.6103745186402
+   ]
+  }
+ },
+ "vs_seek": {
+  "astar": {
+   "mean": 0.185875,
+   "ci": [
+    0.16999765625000002,
+    0.2025640625
+   ],
+   "excludes_zero": true,
+   "per_seed": [
+    0.185875
+   ],
+   "discordant": 0.282375,
+   "by_family": {
+    "city": {
+     "mean": -0.07390625,
+     "ci": [
+      -0.09094140625000001,
+      -0.05640234375000002
+     ],
+     "excludes_zero": true,
+     "per_seed": [
+      -0.07390625
+     ],
+     "discordant": 0.23328125
+    },
+    "lakes": {
+     "mean": 0.31625,
+     "ci": [
+      0.27203125,
+      0.36469140624999996
+     ],
+     "excludes_zero": true,
+     "per_seed": [
+      0.31625
+     ],
+     "discordant": 0.3221875
+    },
+    "open": {
+     "mean": 0.27328125,
+     "ci": [
+      0.23952734375,
+      0.30812890624999995
+     ],
+     "excludes_zero": true,
+     "per_seed": [
+      0.27328125
+     ],
+     "discordant": 0.29390625
+    },
+    "shore": {
+     "mean": 0.20015625,
+     "ci": [
+      0.1679609375,
+      0.233125
+     ],
+     "excludes_zero": true,
+     "per_seed": [
+      0.20015625
+     ],
+     "discordant": 0.27515625
+    },
+    "town": {
+     "mean": 0.21359375,
+     "ci": [
+      0.1806171875,
+      0.24531640624999998
+     ],
+     "excludes_zero": true,
+     "per_seed": [
+      0.21359375
+     ],
+     "discordant": 0.28734375
+    }
+   }
+  },
+  "clearance": {
+   "mean": 0.25809375,
+   "ci": [
+    0.24230703125,
+    0.27466328124999995
+   ],
+   "excludes_zero": true,
+   "per_seed": [
+    0.25809375
+   ],
+   "discordant": 0.26440625,
+   "by_family": {
+    "city": {
+     "mean": 0.11390625,
+     "ci": [
+      0.09968359375,
+      0.12797265624999998
+     ],
+     "excludes_zero": true,
+     "per_seed": [
+      0.11390625
+     ],
+     "discordant": 0.12734375
+    },
+    "lakes": {
+     "mean": 0.34046875,
+     "ci": [
+      0.29312109375,
+      0.39141796874999996
+     ],
+     "excludes_zero": true,
+     "per_seed": [
+      0.34046875
+     ],
+     "discordant": 0.34359375
+    },
+    "open": {
+     "mean": 0.30546875,
+     "ci": [
+      0.2696875,
+      0.34219140624999994
+     ],
+     "excludes_zero": true,
+     "per_seed": [
+      0.30546875
+     ],
+     "discordant": 0.30984375
+    },
+    "shore": {
+     "mean": 0.25875,
+     "ci": [
+      0.22749609375000002,
+      0.29140625
+     ],
+     "excludes_zero": true,
+     "per_seed": [
+      0.25875
+     ],
+     "discordant": 0.2640625
+    },
+    "town": {
+     "mean": 0.271875,
+     "ci": [
+      0.23921484375000002,
+      0.30359375
+     ],
+     "excludes_zero": true,
+     "per_seed": [
+      0.271875
+     ],
+     "discordant": 0.2771875
+    }
+   }
+  },
+  "field": {
+   "mean": 0.21590625,
+   "ci": [
+    0.20049921875,
+    0.23156328125
+   ],
+   "excludes_zero": true,
+   "per_seed": [
+    0.21590625
+   ],
+   "discordant": 0.26228125,
+   "by_family": {
+    "city": {
+     "mean": 0.03484375,
+     "ci": [
+      0.02,
+      0.04921875
+     ],
+     "excludes_zero": true,
+     "per_seed": [
+      0.03484375
+     ],
+     "discordant": 0.15859375
+    },
+    "lakes": {
+     "mean": 0.30828125,
+     "ci": [
+      0.2646875,
+      0.35484765625
+     ],
+     "excludes_zero": true,
+     "per_seed": [
+      0.30828125
+     ],
+     "discordant": 0.31703125
+    },
+    "open": {
+     "mean": 0.278125,
+     "ci": [
+      0.24374609375,
+      0.31328125
+     ],
+     "excludes_zero": true,
+     "per_seed": [
+      0.278125
+     ],
+     "discordant": 0.296875
+    },
+    "shore": {
+     "mean": 0.2240625,
+     "ci": [
+      0.1925,
+      0.25609765624999997
+     ],
+     "excludes_zero": true,
+     "per_seed": [
+      0.2240625
+     ],
+     "discordant": 0.2621875
+    },
+    "town": {
+     "mean": 0.23421875,
+     "ci": [
+      0.20203125,
+      0.2665625
+     ],
+     "excludes_zero": true,
+     "per_seed": [
+      0.23421875
+     ],
+     "discordant": 0.27671875
+    }
+   }
+  },
+  "hybrid": {
+   "mean": 0.1618125,
+   "ci": [
+    0.14831093750000002,
+    0.17518828125
+   ],
+   "excludes_zero": true,
+   "per_seed": [
+    0.1618125
+   ],
+   "discordant": 0.2198125,
+   "by_family": {
+    "city": {
+     "mean": -0.018125,
+     "ci": [
+      -0.03281640625,
+      -0.003746093750000021
+     ],
+     "excludes_zero": true,
+     "per_seed": [
+      -0.018125
+     ],
+     "discordant": 0.1371875
+    },
+    "lakes": {
+     "mean": 0.2771875,
+     "ci": [
+      0.23671875,
+      0.3221875
+     ],
+     "excludes_zero": true,
+     "per_seed": [
+      0.2771875
+     ],
+     "discordant": 0.2828125
+    },
+    "open": {
+     "mean": 0.20890625,
+     "ci": [
+      0.18218359375,
+      0.23797265625
+     ],
+     "excludes_zero": true,
+     "per_seed": [
+      0.20890625
+     ],
+     "discordant": 0.22953125
+    },
+    "shore": {
+     "mean": 0.1590625,
+     "ci": [
+      0.13171875,
+      0.18734375
+     ],
+     "excludes_zero": true,
+     "per_seed": [
+      0.1590625
+     ],
+     "discordant": 0.2159375
+    },
+    "town": {
+     "mean": 0.18203125,
+     "ci": [
+      0.15203125,
+      0.21078906249999996
+     ],
+     "excludes_zero": true,
+     "per_seed": [
+      0.18203125
+     ],
+     "discordant": 0.23359375
+    }
+   }
+  }
+ },
+ "pairs_compared": {
+  "clearance-astar": {
+   "mean": 0.07221875,
+   "ci": [
+    0.06643671875,
+    0.07790859374999998
+   ],
+   "excludes_zero": true,
+   "per_seed": [
+    0.07221875
+   ],
+   "discordant": 0.08228125
+  },
+  "clearance-field": {
+   "mean": 0.0421875,
+   "ci": [
+    0.037375,
+    0.04712578125
+   ],
+   "excludes_zero": true,
+   "per_seed": [
+    0.0421875
+   ],
+   "discordant": 0.0533125
+  },
+  "clearance-hybrid": {
+   "mean": 0.09628125,
+   "ci": [
+    0.0878125,
+    0.105125
+   ],
+   "excludes_zero": true,
+   "per_seed": [
+    0.09628125
+   ],
+   "discordant": 0.10471875
+  },
+  "field-astar": {
+   "mean": 0.03003125,
+   "ci": [
+    0.02528046875,
+    0.03475
+   ],
+   "excludes_zero": true,
+   "per_seed": [
+    0.03003125
+   ],
+   "discordant": 0.08478125
+  }
+ }
+}

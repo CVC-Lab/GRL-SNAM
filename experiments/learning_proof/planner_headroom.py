@@ -48,6 +48,8 @@ Subcommands:
   ``k % chunks``), each world's pairs drawn again as B2 drew them and checked against
   ``pairs.npz``. Per pair outcomes, the route's length and whether there was one, to an npz in
   B2's chunk layout (``b2_family_training.Scored`` reads it).
+- ``ceiling``: which pairs have a route at all, at each of several clearances (3 m, B2's; 1.5 m,
+  the penetration line).
 - ``report``: the levels, each arm minus ``seek`` with B2's bootstrap (worlds within each family,
   then pairs), and where B2's missed pairs went: by B2's classes (no route, ``sim_world``'s escape
   reaches it, neither), the routes too long for the drive's time, and the oracle over the arms.
@@ -605,6 +607,54 @@ def score_cmd(args) -> int:
     return 0
 
 
+# --------------------------------------------------------------------------- ceiling
+
+
+def ceiling_cmd(args) -> int:
+    """Per pair of ``pairs.npz``: start and goal in one free region of the grid where the SDF
+    clears each of ``--clear`` metres (``b2_family_training routes``' test at 3 m; at 1.5 m, the
+    penetration line, a route no clean drive can beat). Per family, the share routed at each."""
+    import b2_family_training as B
+    from scipy import ndimage
+
+    from grl_snam import worlds as W
+
+    z = np.load(args.pairs_npz, allow_pickle=False)
+    meta = json.loads(str(z["meta"]))
+    split, test, _ = B.role_worlds(args.split, "test")
+    by_id = {w.id: w for w in test.worlds}
+    scenes = W.WorldScenes(split, metres_per_unit=20.0, rr=CLEAR_M / 20.0, cache=args.cache,
+                           keep=1, log=lambda *a: None)  # fmt: skip
+    n = len(z["pair_world"])
+    routed = {c: np.zeros(n, bool) for c in args.clear}
+    fam = np.empty(n, object)
+    for i, rec in enumerate(meta["worlds"]):
+        ws = scenes(by_id[rec["id"]])
+        if ws.digest != rec["digest"]:
+            raise ValueError(f"world {rec['id'][:12]}: digest mismatch")
+        grid = Grid(ws.scene)
+        idx = np.flatnonzero(z["pair_world"] == i)
+        fam[idx] = rec["family_name"]
+        s_c, g_c = grid.cell(z["starts_m"][idx]), grid.cell(z["goals_m"][idx])
+        phi_m = np.asarray(ws.scene.phi) * 20.0
+        for c in args.clear:
+            lab, _ = ndimage.label(phi_m > c)
+            a, b = lab[s_c], lab[g_c]
+            routed[c][idx] = (a > 0) & (a == b)
+    out = {}
+    for f in ["all", *sorted(set(fam))]:
+        keep = np.ones(n, bool) if f == "all" else fam == f
+        out[f] = {f"{c:g}": float(routed[c][keep].mean()) for c in args.clear}
+        print(f"{f}: " + ", ".join(f"routed at {c:g} m {100 * v:.1f}%" for c, v in
+                                   zip(args.clear, out[f].values(), strict=True)))  # fmt: skip
+    if args.json:
+        Path(args.json).write_text(json.dumps(out, indent=1) + "\n", encoding="utf-8")
+    if args.npz:
+        np.savez_compressed(args.npz, clear_m=np.array(args.clear),
+                            routed=np.stack([routed[c] for c in args.clear]).astype(np.uint8))  # fmt: skip
+    return 0
+
+
 # --------------------------------------------------------------------------- report
 
 
@@ -702,6 +752,21 @@ def report_cmd(args) -> int:
     print("\n".join(lines))
     if args.json:
         Path(args.json).write_text(json.dumps(out, indent=1) + "\n", encoding="utf-8")
+    if args.pairs_out:
+        # Per pair, in pairs.npz's order: each arm's clean reach and reach (uint8, [arms, N]),
+        # whether the pair has a route at 3 m, and each planned arm's route length (m, 0 = none).
+        order = np.argsort(pidx)
+        if not np.array_equal(pidx[order], np.arange(len(pidx))):
+            raise SystemExit("the chunks do not cover pairs.npz's pairs once each")
+        exp = {"arms": np.array(arms), "routed": routed[order].astype(np.uint8),
+               "clean": np.stack([clean[a][order] for a in arms]).astype(np.uint8),
+               "reached": np.stack([sc.get(a, "reached")[order] > 0 for a in arms]).astype(np.uint8),
+               "meta": json.dumps({"scorer": sc.metas[0]["scorer"], "ticks": ticks,
+                                   "pairs_npz": args.pairs_npz, "planner": sc.metas[0]["planner"]})}  # fmt: skip
+        for a in arms:
+            if a in ("astar", "clearance", "hybrid"):
+                exp[f"route_m_{a}"] = sc.get(a, "route_m")[order].astype(np.float32)
+        np.savez_compressed(args.pairs_out, **exp)
     return 0
 
 
@@ -727,8 +792,16 @@ def main(argv=None) -> int:
     r.add_argument("--pair", nargs=2, action="append", metavar=("A", "B"),
                    help="also compare arm A with arm B")  # fmt: skip
     r.add_argument("--json")
+    r.add_argument("--pairs-out", help="per pair outcomes, in pairs.npz's order, to this npz")
+    c = sub.add_parser("ceiling", help="which pairs have a route at each clearance")
+    c.add_argument("--split", action="append", required=True)
+    c.add_argument("--pairs-npz", default=PAIRS_NPZ)
+    c.add_argument("--clear", type=float, nargs="+", default=[3.0, 2.0, 1.5], help="metres")
+    c.add_argument("--cache", required=True)
+    c.add_argument("--json")
+    c.add_argument("--npz")
     args = ap.parse_args(argv)
-    return {"score": score_cmd, "report": report_cmd}[args.cmd](args)
+    return {"score": score_cmd, "report": report_cmd, "ceiling": ceiling_cmd}[args.cmd](args)
 
 
 if __name__ == "__main__":

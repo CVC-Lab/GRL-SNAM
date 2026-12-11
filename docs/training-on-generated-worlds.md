@@ -181,4 +181,5 @@ This is the plumbing. The headroom per family is measured: on five families (in
 `experiments/families/`) the best fixed constant is the same for all of them, and a constant per
 family adds nothing over it ([learning-validation.md](learning-validation.md) §12). The power on
 Austin is §11. Multi-world training against that constant, with a net that reads the drive's
-state, is §13 (B2).
+state, is §13 (B2). What a planner adds on B2's test pairs, and the bar a learned one would have to
+pass, is [planner-on-generated-worlds.md](planner-on-generated-worlds.md).
