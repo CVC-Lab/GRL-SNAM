@@ -17,6 +17,10 @@ arrival (15 m) and clean reach:
   12 m standoff (6 cells) at 1.5 a cell, not string-pulled. Planned once.
 - ``field``: the cost to go to the goal over the same grid (Dijkstra from the goal, the same
   moves), walked down from the agent's cell every tick. It replans every tick.
+- ``hybrid``: libcvc's ``plan_vehicle_route`` (Hybrid A* over the pose, the distance field
+  sampled between cells, a comfort cost near walls) on the world's occupancy, for one 3 m disc
+  at nav's bicycle's turning radius, forward only, its default options. Planned once; a route
+  that does not reach the goal is not used.
 
 The carrot on a route (:class:`RouteCarrot`, :class:`FieldCarrot`):
 
@@ -59,7 +63,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 #: The arms, in their row order in a drive.
-ARMS = ("seek", "astar", "clearance", "field")
+ARMS = ("seek", "astar", "clearance", "field", "hybrid")
 #: The planners' grid: free where the SDF clears the robot (m), as ``b2_family_training routes``.
 CLEAR_M = 3.0
 #: ``clearance``'s standoff (m) and its price a cell (``route.plan_clearance_route``).
@@ -352,9 +356,23 @@ def plan_routes(grid: Grid, s_w, g_w, kind):
     out = []
     if kind == "astar":
         bp = planner.BeliefRoutePlanner(grid.bounds, grid.free.shape, inflate_cells=0)
+    if kind == "hybrid":
+        import pycvc
+
+        from grl_snam.nav import SdfNavigator
+
+        v = SdfNavigator.VEHICLE_DEFAULTS
+        wall = np.ascontiguousarray(np.asarray(grid.scene.phi) < 0.0, np.uint8)  # sim_world's occ
+        car = {"min_radius": v["L"] / float(grid.scene.scale) / np.tan(v["delta_max"]),
+               "disc_offsets": [], "disc_radius": CLEAR_M, "reverse": False}  # fmt: skip
     for s, g in zip(s_w, g_w, strict=True):
         if kind == "astar":
             r = bp.plan(grid.occ, tuple(s), tuple(g))
+        elif kind == "hybrid":
+            h = float(np.arctan2(g[1] - s[1], g[0] - s[0]))
+            res = pycvc.nav_plan_vehicle_route(wall, *grid.bounds, float(s[0]), float(s[1]), h,
+                                               float(g[0]), float(g[1]), car, {})  # fmt: skip
+            r = [tuple(p[:2]) for p in np.asarray(res["poses"])] if res["reached"] else None
         else:
             r = route.plan_clearance_route(grid.occ, grid.bounds, [tuple(s), tuple(g)],
                                            close_loop=False, d_safe=STANDOFF_M / grid.cell_m,
@@ -424,7 +442,7 @@ def score_cmd(args) -> int:
         if not (np.allclose(s_w, z["starts_m"][idx], atol=1e-3)
                 and np.allclose(g_w, z["goals_m"][idx], atol=1e-3)):  # fmt: skip
             raise ValueError(f"world {rec['id'][:12]}: the pairs drawn are not B2's")
-        routes = {a: plan_routes(grid, s_w, g_w, a) for a in ("astar", "clearance")}
+        routes = {a: plan_routes(grid, s_w, g_w, a) for a in ("astar", "clearance", "hybrid")}
         routed = grid.routed(s_w, g_w)
         n = len(idx)
         fns = carrots(arms, grid, ws, s, g, routes, scale, rr)
