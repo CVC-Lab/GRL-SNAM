@@ -2215,3 +2215,139 @@ python experiments/learning_proof/family_headroom.py routes b0_sweep.npz --json 
 Python 3.12 with torch 2.13 (CPU), numpy 2.5 and scipy (for `routes`). A world is made in under
 a second and cached by its id (`$XDG_CACHE_HOME/grl-snam/worlds`). The 100 constants and four
 probes drive on a world in about 40 s on one core. The report takes under a minute.
+
+## 13. B2: nets trained on five world families
+
+Pre-registered 2026-12-10, before any net was trained on the families: §13.1–§13.5 were committed
+and pushed first, and the results (§13.6 on) came after. Experiment B2 of the plan for training on
+generated worlds ([training-on-generated-worlds.md](training-on-generated-worlds.md)).
+
+### 13.1 The question
+
+B0 (§12) found one constant, (1, 0.375, 0.0001), best in all five families, and nothing gained by
+choosing a constant per family or per world. So a coefficient net that chooses by the kind of
+world it is in can at best match that constant. What B0 left untested (§12.6) is a net whose
+coefficients change **within an episode**, with what it meets: damping near a wall and coasting
+in the open, or pushing harder when it has stopped making progress. No constant can do that.
+
+B2 asks: does a coefficient net trained on the five families' training worlds, reading its
+clearance and where it is in the leg every tick, beat the best constant on the families' test
+worlds?
+
+### 13.2 The nets
+
+- **`state`**: `sdf_nav.CoefMLP` with its five local inputs and four of the drive's state
+  (`--state-inputs`, `sdf_nav.STATE_FEATS`):
+  - the five local inputs: φ at the agent (its clearance), the carrot's distance, the goal's
+    direction, and the goal direction against the wall normal (`sdf_nav.coef_feats`);
+  - **progress**: the distance left to the goal over the leg's first (1 at the start, 0 at the
+    goal);
+  - **speed**: |v| over `vmax`;
+  - **progress rate**: an exponential average, time constant 17 ticks (1 s), of each tick's
+    progress toward the goal over `vmax · dt`. It is 1 at full speed straight at the goal, 0
+    when stalled, negative when moving away: the drive's stage, cruising or stuck;
+  - **time on the leg**: ticks over 1000.
+  - The torch drives compute these (`sdf_nav.DriveState`): the trainer's task objective and the
+    seek drive. libcvc's C++ drive does not, so a state net has no `.cvcnav` and is not scored on
+    `sim_world`.
+- **`base`**: the same recipe with the five local inputs only, the published layout. `sim_world`
+  can drive it.
+- **Both start at the best constant.** `--init-bias 1,0.375,0.0001` puts the output bias there,
+  and `--reg-centre 1,0.375,0.0001` pulls the `reg` term toward it.
+  - §10's undamped nets started at (1, 3, 4), the old bias. They settled at γ 0.03–0.05 and lost
+    to their centre constant by 13 points on Austin (§10.4, §11).
+  - Starting at the constant makes the step-0 net that constant, give or take a fresh
+    initialisation's small dependence on its inputs (the last layer is not zeroed). A trained net
+    can then beat the constant only by what it does with what it reads.
+
+### 13.3 Training
+
+- **The recipe:** §9's task objective (1000-tick legs, the BPTT window 7, the collision term's
+  gradient), lr 3e-4, batch 128, horizon 28, 4000 steps. The instruments are on: `--history`,
+  `--grad-terms-every 10`, a checkpoint every 200 steps (21 with step 0).
+- **Seeds 0–4** for each net: 10 runs, each on one CPU thread at nice 19.
+- **Worlds:** `--worlds` the five splits, read as one role (`worlds.SplitSet`). `--train-worlds 200`
+  makes the training pool the first 200 members of each family's training role, 1000 worlds.
+  Each step draws one of them by the run's seed. Both nets of a seed draw the same worlds.
+- **The pick:** `--validation-role validation --val-worlds 8 --val-pairs 640`.
+  - 8 of each family's 100 validation worlds, drawn with `--val-seed 0` (40 worlds), 16 pairs each.
+  - The seek drive for 1000 ticks. `best_heldout` is the checkpoint with the most clean reach
+    there.
+  - The 40 worlds drive in one batch: each world's rows sample its own field
+    (`sdf_nav.StackedSDFField`) and go through the net in a call of their own (`sdf_nav.RowBlocks`).
+    So each pair drives as on its world alone, bit for bit (`tests/test_state_net.py`).
+- **The best constant was chosen on validation worlds** (B0's sweep), and the nets are picked on
+  validation worlds. No test world is driven before the scoring below.
+
+### 13.4 Scoring
+
+- **Test worlds:** all 100 test worlds of each family (members 20000–20099), 500 worlds.
+  - 64 pairs on each, drawn as `arms-eval --cases worlds` draws them: `worlds.world_pairs`, pair
+    seed 777, 300–600 m apart, start and goal free.
+  - 32,000 pairs in all.
+- **Arms**, per net and training seed:
+  - `trained`: the pick;
+  - `untrained`: step 0;
+  - `ownmean`: a constant at the pick's own mean (α, β, γ) on its 640 validation pairs: per pair
+    the mean over its ticks, then the mean over the pairs.
+  - Shared by both nets: **`best`**, (1, 0.375, 0.0001), B0's pick on validation worlds; and
+    `bias`, (1, 3, 4), for reference.
+- **Scorers:**
+  - the seek drive, 1000 ticks (60 s), as the pick and `arms-eval --cases worlds` drive it;
+  - libcvc's `sim_world`, 3000 ticks, as in §9.6 and §11: the deployed navigator (the carrot
+    state machine with its wall-follow escape and its park at arrival) on nav's kinematic bicycle,
+    with the map known. Only the `base` net's arms and the constants.
+  - All arms on a world drive the seek drive in one batch (each net on its own rows, the field
+    sampled per row). One arm a world, drawn at random, is driven alone again and must match bit
+    for bit, or the scoring stops.
+- **Austin**, the real-world test, never trained or picked on, scored once: 8,192 fresh pairs.
+  - Test seeds 880000–880007, 1024 each, drawn as §11 drew its pairs (in the 16 held-out blocks
+    of #182's split), so the levels compare with §11's.
+  - The seek drive for 1000 ticks, and `sim_world` for 3000 ticks.
+- **The metric:** clean reach (arrived, and never past the penetration threshold).
+
+### 13.5 The analysis and the pass bar
+
+- **A comparison** a − b is a paired difference per pair. For two arms of a net it is per seed,
+  then averaged over the five seeds; against a constant, each seed's arm minus the constant. The
+  point estimate is the mean over pairs.
+- **The interval:** the 95% percentile interval over 2000 draws of a three-level bootstrap.
+  Each draw resamples the five seeds, then each family's 100 test worlds within that family,
+  then each drawn world's 64 pairs, all with replacement.
+  (`experiments/learning_proof/b2_family_training.py report`.)
+- **The pass bar (primary):** `state` `trained` − `best`, clean reach on the seek drive over the
+  500 test worlds. It passes if the mean is above 0 and the interval's lower end is above 0.
+- **Also reported, with intervals and no bar:**
+  - for each net: `trained` − `untrained`; `trained` − `ownmean` (a gain from what the net reads,
+    or only from where its mean moved); `untrained` − `best` (a control: about 0 if the start is
+    the constant); `ownmean` − `best`;
+  - `base` `trained` − `best`, and `state` `trained` − `base` `trained` (do the state inputs
+    add?);
+  - each of these per family;
+  - on `sim_world`, the `base` net's;
+  - on Austin, the same on both scorers (`state` on the seek drive only);
+  - `grl-snam learn-report` on each run's history, with an arms table per run
+    (`grl_snam.arms/v1`: `trained`, `untrained`, `constant` = the own-mean constant, `best`).
+- **If the bar is not met:** on this drive, a coefficient net that sees its clearance and its
+  progress through the leg does not beat the best constant. Where the next learned part should be
+  is read off the test pairs the best constant does not reach
+  (`b2_family_training.py routes`):
+  - no route at the robot's 3 m clearance (start and goal in different free regions): no
+    navigator can reach them;
+  - a route, and `sim_world`'s navigator reaches them with the best constant: the escape
+    behaviour, and the stage manager that switches to it;
+  - a route, and neither reaches them: the planner.
+
+  The largest of the three, among the pairs with a route, names the next part to learn.
+- **Seen before this was written:**
+  - the families, their grids and B0's results (validation worlds, constants only);
+  - smoke runs, to time and check the code, on training-range members only: members 1–4,
+    9000–9002 and 9100–9101 of each family, in scratch splits;
+  - the 1000 training worlds, the 40 pick worlds and the 500 test worlds were made and cached,
+    not driven.
+
+  No net was trained on the families, and no net drove a validation or test world.
+- **Not run: libcvc's native trainer** (`coef_trainer`, WORLD_IDENTITY WI5). It trains on a split's
+  worlds, but its output bias is fixed at (1, 3, 4), it has no `reg` centre and no task objective,
+  so it cannot start at the best constant or train this recipe. A native arm would test a
+  different learner from a start 14–30 points behind the constant (§12.5).
