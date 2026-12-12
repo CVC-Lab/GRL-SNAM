@@ -1,0 +1,179 @@
+{
+ "pairs": 32000,
+ "families": {
+  "all": {
+   "missed": 10890,
+   "reached": 21110,
+   "categories": {
+    "no route": {
+     "share_of_missed": 0.2115702479338843,
+     "state_reaches": 0.003993055555555555,
+     "state_untrained_reaches": 0.0022569444444444442,
+     "base_reaches": 0.0031249999999999997,
+     "base_untrained_reaches": 0.002170138888888889
+    },
+    "a route; sim_world reaches it": {
+     "share_of_missed": 0.1881542699724518,
+     "state_reaches": 0.6653001464128844,
+     "state_untrained_reaches": 0.3430941922889214,
+     "base_reaches": 0.5292337725719864,
+     "base_untrained_reaches": 0.36808199121522694
+    },
+    "a route; neither reaches it": {
+     "share_of_missed": 0.6002754820936639,
+     "state_reaches": 0.23408291265106315,
+     "state_untrained_reaches": 0.08337157717607466,
+     "base_reaches": 0.13911580235582072,
+     "base_untrained_reaches": 0.08327979195349548
+    }
+   },
+   "state_misses_of_best_reached": 0.05226906679298908,
+   "base_misses_of_best_reached": 0.061506395073424924
+  },
+  "city": {
+   "missed": 786,
+   "reached": 5614,
+   "categories": {
+    "no route": {
+     "share_of_missed": 0.001272264631043257,
+     "state_reaches": 0.6,
+     "state_untrained_reaches": 0.6,
+     "base_reaches": 1.0,
+     "base_untrained_reaches": 0.6
+    },
+    "a route; sim_world reaches it": {
+     "share_of_missed": 0.549618320610687,
+     "state_reaches": 0.8245370370370371,
+     "state_untrained_reaches": 0.5814814814814815,
+     "base_reaches": 0.7277777777777777,
+     "base_untrained_reaches": 0.6166666666666667
+    },
+    "a route; neither reaches it": {
+     "share_of_missed": 0.4491094147582697,
+     "state_reaches": 0.6798866855524078,
+     "state_untrained_reaches": 0.4305949008498583,
+     "base_reaches": 0.513314447592068,
+     "base_untrained_reaches": 0.43399433427762035
+    }
+   },
+   "state_misses_of_best_reached": 0.05080156750979692,
+   "base_misses_of_best_reached": 0.07395796223726399
+  },
+  "lakes": {
+   "missed": 4478,
+   "reached": 1922,
+   "categories": {
+    "no route": {
+     "share_of_missed": 0.4868244752121483,
+     "state_reaches": 0.001559633027522936,
+     "state_untrained_reaches": 0.0007339449541284404,
+     "base_reaches": 0.0011009174311926607,
+     "base_untrained_reaches": 0.0003669724770642202
+    },
+    "a route; sim_world reaches it": {
+     "share_of_missed": 0.058061634658329614,
+     "state_reaches": 0.5446153846153846,
+     "state_untrained_reaches": 0.18923076923076923,
+     "base_reaches": 0.36769230769230765,
+     "base_untrained_reaches": 0.2123076923076923
+    },
+    "a route; neither reaches it": {
+     "share_of_missed": 0.4551138901295221,
+     "state_reaches": 0.14955839057899903,
+     "state_untrained_reaches": 0.0379784102060844,
+     "base_reaches": 0.078900883218842,
+     "base_untrained_reaches": 0.03856722276741904
+    }
+   },
+   "state_misses_of_best_reached": 0.06784599375650366,
+   "base_misses_of_best_reached": 0.06763787721123829
+  },
+  "open": {
+   "missed": 2081,
+   "reached": 4319,
+   "categories": {
+    "no route": {
+     "share_of_missed": 0.038923594425756845,
+     "state_reaches": 0.01728395061728395,
+     "state_untrained_reaches": 0.009876543209876543,
+     "base_reaches": 0.0024691358024691358,
+     "base_untrained_reaches": 0.007407407407407407
+    },
+    "a route; sim_world reaches it": {
+     "share_of_missed": 0.21335896203748198,
+     "state_reaches": 0.6117117117117117,
+     "state_untrained_reaches": 0.22387387387387386,
+     "base_reaches": 0.44504504504504505,
+     "base_untrained_reaches": 0.24369369369369367
+    },
+    "a route; neither reaches it": {
+     "share_of_missed": 0.7477174435367612,
+     "state_reaches": 0.2007712082262211,
+     "state_untrained_reaches": 0.057069408740359893,
+     "base_reaches": 0.10591259640102828,
+     "base_untrained_reaches": 0.05488431876606684
+    }
+   },
+   "state_misses_of_best_reached": 0.04445473489233616,
+   "base_misses_of_best_reached": 0.047881454040287076
+  },
+  "shore": {
+   "missed": 1757,
+   "reached": 4643,
+   "categories": {
+    "no route": {
+     "share_of_missed": 0.01935116676152533,
+     "state_reaches": 0.07058823529411765,
+     "state_untrained_reaches": 0.03529411764705882,
+     "base_reaches": 0.07058823529411765,
+     "base_untrained_reaches": 0.058823529411764705
+    },
+    "a route; sim_world reaches it": {
+     "share_of_missed": 0.2527034718269778,
+     "state_reaches": 0.6630630630630632,
+     "state_untrained_reaches": 0.33738738738738744,
+     "base_reaches": 0.5378378378378378,
+     "base_untrained_reaches": 0.3653153153153153
+    },
+    "a route; neither reaches it": {
+     "share_of_missed": 0.7279453614114969,
+     "state_reaches": 0.24081313526192338,
+     "state_untrained_reaches": 0.07787333854573886,
+     "base_reaches": 0.14010946051602816,
+     "base_untrained_reaches": 0.0763096168881939
+    }
+   },
+   "state_misses_of_best_reached": 0.05423217747146243,
+   "base_misses_of_best_reached": 0.060176609950463054
+  },
+  "town": {
+   "missed": 1788,
+   "reached": 4612,
+   "categories": {
+    "no route": {
+     "share_of_missed": 0.0044742729306487695,
+     "state_reaches": 0.175,
+     "state_untrained_reaches": 0.125,
+     "base_reaches": 0.15,
+     "base_untrained_reaches": 0.125
+    },
+    "a route; sim_world reaches it": {
+     "share_of_missed": 0.26230425055928414,
+     "state_reaches": 0.6383795309168443,
+     "state_untrained_reaches": 0.3270788912579957,
+     "base_reaches": 0.5074626865671641,
+     "base_untrained_reaches": 0.3458422174840085
+    },
+    "a route; neither reaches it": {
+     "share_of_missed": 0.7332214765100671,
+     "state_reaches": 0.2784134248665141,
+     "state_untrained_reaches": 0.09702517162471395,
+     "base_reaches": 0.17040427154843632,
+     "base_untrained_reaches": 0.09885583524027461
+    }
+   },
+   "state_misses_of_best_reached": 0.05290546400693845,
+   "base_misses_of_best_reached": 0.057892454466608845
+  }
+ }
+}
