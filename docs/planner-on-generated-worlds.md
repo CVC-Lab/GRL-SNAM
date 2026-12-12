@@ -14,6 +14,7 @@ could win on these worlds.
 - §4: the bar a learned planner would have to pass, ready to pre-register. **P1** first finds the
   planner's best constant (B0's analogue); **P2**, the learned planner, is then scored against it.
 - §5: libcvc's pieces: what exists, what is missing, and their sizes.
+- §6, **P0 under fog**: the same planner on what the agent has seen, replanned as it sees more.
 
 (B0–B6 name the coefficient net's experiments, so the planner's are P0–P2.)
 
@@ -306,7 +307,71 @@ None of this blocks P1, P2 or §4.3: they run on the torch seek drive, as P0 did
 arrival is the one piece to fix before anyone reports a native arm with a follower from
 nav_stats alone.
 
-## 6. Files and commands
+## 6. P0 under fog
+
+§4.3's measurement: the `clearance` planner on what the agent has seen of the world, not on the
+map. What it leaves under the same planner on the map is the room for "when to replan" and "where
+to look".
+
+### 6.1 The settings (fixed before the run)
+
+Fixed in this commit, before any test pair was driven under fog. Smoke runs that checked and
+timed the script drove 14 validation worlds (64 pairs each, drawn for the smoke), none of the 500
+test worlds. The two descriptive arms below were added after the first nine of them.
+
+Same as P0 (§2.1): the seek drive at the best constant, 1000 ticks, B2's 32,000 test pairs, clean
+reach, the same follower. Only the route changes.
+
+| arm | the route | |
+|---|---|---|
+| `seek` | none (B2's drive) | must give B2's `best`, pair for pair |
+| `clearance` | P0's, on the map: planned once on the true grid | must give P0's `pairs_seek.npz`, pair for pair |
+| **`fog`** | the same planner on the agent's belief, replanned when the route ahead is blocked | **the measurement** |
+| `fog_every10` | as `fog`, and also replanned every 10 ticks (0.6 s) | descriptive: replanning more often |
+| `fog_30m` | as `fog`, with a 30 m sensor | descriptive: seeing less |
+
+`fog` (`planner_headroom.FogCarrot`):
+
+- **The belief.** Each pair has its own: `grl_snam.belief`'s log-odds occupancy (a hit +2.2, a
+  miss −1.4, clamped at ±8), unknown everywhere at the start.
+- **The sensor** is `sim_world`'s own (the one B2's native scorer drives with): 60 m, 240 rays all
+  round, each ray stopped by the first wall, nothing seen behind it (libcvc's `sense_batch`). It
+  senses the true walls (the cells where the SDF is below 0) every tick from where the agent is.
+  Water stops a ray as a wall does.
+- **The planning grid on belief** is P0's test on the believed walls (the belief's occupancy, unknown
+  free): free where they clear 3 m. On the true walls it is P0's grid, checked on every world.
+- **The route** is `route.plan_clearance_route` on that grid (the 12 m standoff at 1.5 a cell),
+  from the agent to the goal. It is planned after the first sense. It is planned again, from where
+  the agent is, whenever a cell of the route ahead of the follower's progress is blocked on the grid
+  of the belief the agent has now. This is `BeliefRoutePlanner.route_valid`'s test on the route's
+  cells. A route is not dropped for a shorter one.
+- **No route on the belief:** the seek carrot, and a new plan every 10 ticks.
+- **What stays the truth:** the drive's SDF (its barrier still feels the walls the agent has not
+  seen), and the follower's line of sight to its carrot, at most 36 m away (inside the 60 m
+  sensor).
+
+**What is reported:**
+
+- The levels per family.
+- Each arm − `seek`, and `fog` − `clearance`, the primary number, with §2.1's interval (each
+  family's worlds, then each world's pairs, 2000 draws).
+- `fog_every10` − `fog` and `fog_30m` − `fog`, descriptive.
+- What each arm leaves under the ceilings: a route at 3 m no longer than the drive covers in its
+  time, and a route at 1.5 m.
+- For the fog arms: the replans per pair; the share of the world seen; on the pairs `clearance`
+  reaches and `fog` misses, the distance left and the distance driven.
+
+**How it is read:**
+
+- `clearance` − `fog` is what not knowing the map costs this planner at this sensor. A learned
+  planner under fog could win that back, plus the 1.5 points that `clearance` leaves under the
+  ceiling (§2.4).
+- If its interval lies above 1 point (§4.2's bar for running P2), fog at 60 m is where P1 and P2
+  are scoped next. If it lies below 1 point, fog at 60 m adds no room worth a learned planner. The
+  descriptive arms then say whether more room is to be found by seeing less (`fog_30m`) or by
+  replanning differently (`fog_every10`). An interval across 1 point is reported as it is.
+
+## 7. Files and commands
 
 | file (`learning-validation/planner/`) | what |
 |---|---|
