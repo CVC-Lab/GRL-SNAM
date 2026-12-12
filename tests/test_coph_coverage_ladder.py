@@ -167,6 +167,78 @@ def test_a_run_never_crosses_a_wall():
         assert b in neighbours[a]
 
 
+# ── the router beside a wall's end (VENDORED.md's local change 11) ─────────────────────────────
+
+#: Where robots stopped for good in the ladder's run of 2026-12-11 (seed, floor, robot's position,
+#: its goal): two aisle mouths and a doorway between the rooms.
+STALLS = (
+    (81001, "aisles", (1.297, 0.347), (4.0, 0.0)),
+    (81004, "aisles", (1.259, 0.629), (3.0, 1.0)),
+    (81005, "rooms", (5.711, 2.351), (4.0, 2.0)),
+)
+
+
+@pytest.mark.parametrize("seed,floor,q,goal", STALLS)
+def test_the_router_finds_a_way_on_beside_a_walls_end(seed, floor, q, goal):
+    """As vendored, the router snaps its clear waypoint to the 0.1 m grid, the line to the snapped
+    one falls within its clearance of the wall's end, and it says there is no way on. Demo 2c's
+    learners take the nearest clear corner of the waypoint's grid cell instead."""
+    pytest.importorskip("torch")
+    import copy
+
+    from grl_snam.coph import coverage_demo as C
+    from grl_snam.coph.maze_learning import maze_route
+    from grl_snam.coph.model import tensor
+    from grl_snam.coph.stage_prediction import FrozenStages
+
+    spec = C.specification(seed, floor=floor)
+    x = np.array([*q, 0.0, 0.0])
+    a = C.learner(spec, 0, C.configuration(spec["steps"]), x, C.communication())
+    a.goal = goal
+    atlas = FrozenStages.freeze(a)
+    walls = [tuple(o) for o in spec["obstacles"]]
+    ways = {}
+    for fallback in (False, True):
+        ctx = copy.deepcopy(a.navigation)
+        ctx["reported_geometry"] = walls
+        if not fallback:
+            del ctx[C.SNAP_FALLBACK]
+        ways[fallback] = maze_route(atlas, tensor(x), ctx, 0)[1]
+    assert ways[False]["no_route"] and ways[False]["route_reason"] == "unsafe_connector"
+    way = ways[True]
+    assert not way["no_route"] and way["route_reason"] == "maze_graph"
+    w = np.asarray(way["waypoint"])
+    assert obstacle_clear(np.asarray(q), w, walls)  # the router's own 0.17 m clearance
+    assert np.allclose(w / 0.1, np.round(w / 0.1), atol=1e-6)  # still on the 0.1 m grid
+    assert np.linalg.norm(w - np.asarray(q)) > 0.3  # a way on, not a step in place
+
+
+def test_only_demo_2cs_learners_turn_on_the_snap_fallback():
+    """The crossing and hazard demos (and the C++ port's parity cases) route as vendored."""
+    pytest.importorskip("torch")
+    from grl_snam.coph import coverage_demo as C
+    from grl_snam.coph.sharing import LedgerFieldLearner
+
+    spec = C.specification(SEED, floor="rooms")
+    cfg, x = C.configuration(spec["steps"]), np.array([0.0, 0.0, 0.0, 0.0])
+    floor = C.learner(spec, 0, cfg, x, C.communication())
+    assert floor.navigation[C.SNAP_FALLBACK] is True
+    assert floor.stages[0].entry_navigation[C.SNAP_FALLBACK] is True  # so replays route alike
+    hazard = LedgerFieldLearner(
+        cfg,
+        x,
+        (7.0, 5.0),
+        agent_id="0",
+        communication=C.communication(),
+        network=(
+            tuple(map(tuple, spec["network_nodes"])),
+            tuple(map(tuple, spec["network_edges"])),
+        ),
+    )
+    assert C.SNAP_FALLBACK not in hazard.navigation
+    assert C.SNAP_FALLBACK not in hazard.stages[0].entry_navigation
+
+
 # ── episodes: learning off, and the measures on a floor with an island ─────────────────────────
 
 

@@ -286,7 +286,23 @@ class FloorWorld(NetworkWorld):
 
 
 class FloorLearner(LedgerFieldLearner):
-    """The hazard demo's ``field`` learner on the floor (a module-level name, so it pickles)."""
+    """The hazard demo's ``field`` learner on the floor (a module-level name, so it pickles).
+
+    Its router falls back to a clear waypoint when snapping its waypoint to the 0.1 m grid makes
+    the line to it unclear (``route_snap_fallback``, VENDORED.md's local change 11). Without that,
+    a robot beside a wall's end braked for good: 48 of the topology ladder's 63 timeouts on
+    2026-12-11. The key sits in the navigation context from the start, so every stage entry, and
+    so every replay and stage prediction, routes the same way as the robot. No packet carries it.
+    """
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.navigation[SNAP_FALLBACK] = True
+        self.stages[0].entry_navigation = copy.deepcopy(self.navigation)
+
+
+#: The navigation-context key that turns on the router's snap fallback (local change 11).
+SNAP_FALLBACK = "route_snap_fallback"
 
 
 def configuration(steps):
