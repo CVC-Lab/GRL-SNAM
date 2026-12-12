@@ -392,6 +392,7 @@ def seek_drive(
     ticks=200,
     reach_tol=0.05,
     carrot=1.8,
+    carrot_fn=None,
     reg_centre=None,
     graph=False,
 ):
@@ -404,10 +405,15 @@ def seek_drive(
     over the ticks driven of ``(alpha-a)^2 + (beta-b)^2 + (gamma-c)^2`` (the ``reg`` term of
     :func:`loss_terms`, along the drive).
 
+    ``carrot_fn(o, goals)`` (``[B, 2]`` each, normalized) replaces the seek carrot with another
+    steering target every tick, a route follower's (``experiments/learning_proof/
+    planner_headroom.py``). Arrival is still at ``goals``. ``None`` is the seek carrot.
+
     ``graph`` (CUDA only; ignored elsewhere): one tick is captured as a CUDA graph and replayed,
     one launch a tick in place of a few hundred. The kernels are the eager drive's, so the numbers
     are too. The drive then checks for every pair having arrived only every
-    :data:`GRAPH_CHECK_TICKS` ticks; a tick after that changes nothing.
+    :data:`GRAPH_CHECK_TICKS` ticks; a tick after that changes nothing. A ``carrot_fn`` must then
+    be tensor operations only, with its state in place (a capture records one call).
     """
     from grl_snam.tools.coef_eval import pen_threshold
 
@@ -440,7 +446,7 @@ def seek_drive(
     def tick():
         o, v, done = st["o"], st["v"], st["done"]
         live = ~done
-        c = carrot_of(o, goals, carrot)
+        c = carrot_of(o, goals, carrot) if carrot_fn is None else carrot_fn(o, goals)
         sf = None if ds is None else ds.feats(v)
         al, be, ga = model(sdf_nav.coef_feats(field, o, c, state=sf))
         o2, v2, _ = sdf_nav.sdf_rollout(
