@@ -1037,9 +1037,13 @@ def report_cmd(args) -> int:
     for a, b in args.pair or []:
         ra, rb = sc.get(a, "clean")[None, :], sc.get(b, "clean")[None, :]
         r = B.compare(sc, ra, rb, n_boot=args.boot, seed=args.boot_seed)
+        r["by_family"] = {fam: B.compare(sc, ra, rb, n_boot=args.boot, seed=args.boot_seed,
+                                         families={f}) for f, fam in enumerate(sc.families)}  # fmt: skip
         out.setdefault("pairs_compared", {})[f"{a}-{b}"] = r
         lines.append(f"{a} - {b}: {100 * r['mean']:+.2f} pts [{100 * r['ci'][0]:+.2f}, "
-                     f"{100 * r['ci'][1]:+.2f}]")  # fmt: skip
+                     f"{100 * r['ci'][1]:+.2f}]; " + ", ".join(
+                         f"{fam} {100 * x['mean']:+.1f} [{100 * x['ci'][0]:+.1f}, "
+                         f"{100 * x['ci'][1]:+.1f}]" for fam, x in r["by_family"].items()))  # fmt: skip
     print("\n".join(lines))
     if args.json:
         Path(args.json).write_text(json.dumps(out, indent=1) + "\n", encoding="utf-8")
@@ -1057,10 +1061,12 @@ def report_cmd(args) -> int:
         for a in arms:
             if a in ("astar", "clearance", "hybrid"):
                 exp[f"route_m_{a}"] = sc.get(a, "route_m")[order].astype(np.float32)
+        # The fog arms' per pair numbers: counts and ticks as uint16, metres and shares as float16.
         for a in arms:
             if a in FOG_VARIANTS:
                 for k in (*FOG_KEYS, "gap_m", "path_m", "ticks_to_goal"):
-                    exp[f"{a}.{k}"] = sc.get(a, k)[order].astype(np.float32)
+                    count = k in ("replans", "retries", "unrouted_ticks", "ticks_to_goal")
+                    exp[f"{a}.{k}"] = sc.get(a, k)[order].astype(np.uint16 if count else np.float16)
         np.savez_compressed(args.pairs_out, **exp)
     return 0
 
