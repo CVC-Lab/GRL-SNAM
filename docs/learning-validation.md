@@ -3137,3 +3137,38 @@ python $X behaviour $SPLITS --cache $CACHE --run runs/state/seed$s --worlds 20 -
 grl-snam learn-report runs/state/seed*/history.jsonl --arms arms/state.seed0.seek.arms.json ... \
   --arms arms/state.seed4.seek.arms.json --json learn_report_state_seek.json
 ```
+
+### 14.15 The test episodes as a run collection
+
+B3's test episodes open in libcvc's run-collection reader and its scrubber
+([training-on-generated-worlds.md](training-on-generated-worlds.md), Run collections). The
+collection is kept outside the repository; these commands rebuild it.
+
+- **Run logs:** 20 worlds, the first 4 of each family's test worlds drawn with seed 0, each driven
+  again with 21 arms: the best constant, the bias, and each net's five picks and own-mean
+  constants. Each world has a `cvc.nav.run_log/v1` of its first 16 pairs, for five arms: the
+  best constant, and seed 0's pick and own-mean constant of each net. That is 169 MB, every tick
+  of 1,600 episodes.
+- **The check:** every number of those 20 worlds' 64 pairs, every arm, is the same bits as §14.6's
+  scoring (`score --check`). So the logs are the episodes the results count.
+- **The index:** `index.jsonl` has the 20 worlds: every pair, both scorers, 32 arms (21 on the seek
+  drive, 11 on `sim_world`): 40,960 episodes, 1,600 with their log, and the 10 trainings. A
+  second index has all 500 test worlds with the best constant and seed 0's arms (256,000
+  episodes, 156 MB).
+- **Read back:** opened with libcvc's RC1 reader, every world resolves to its spec and nothing is
+  unpaired. Seed 0's pick against the best constant over the 500 worlds is +5.37 points
+  [+4.80, +5.96], the reader's own cluster bootstrap. Its mean is §14.10's seed 0 exactly
+  (0.05369).
+
+```bash
+python $Y score $SPLITS --scorer seek --chunk $k --chunks 10 --cache $CACHE --arm ... \
+  --run-log col/logs --log-worlds 4 --log-seed 0 --log-pairs 16 --only-logged --check score/seek \
+  --out col/score/seek/$k.npz
+python $Y runs-index $SPLITS --seek score/seek --native score/base/native --logs col/logs \
+  --runs runs --name b3-test-sample --out col
+python $Y runs-index $SPLITS --seek score/seek --native score/base/native --logs col/logs \
+  --runs runs --arm best --arm '*.trained.0' --arm '*.ownmean.0' --all --name b3-test-all-seed0 \
+  --out col/all
+cvc nav runs contrast col/all --metric metrics.clean_reach --a best --b state.trained.0 \
+  --where "scorer == 'seek'"
+```

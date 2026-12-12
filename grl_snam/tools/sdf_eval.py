@@ -395,6 +395,7 @@ def seek_drive(
     carrot_fn=None,
     reg_centre=None,
     graph=False,
+    on_tick=None,
 ):
     """Drive every pair with the policy (see the module docstring) and return per-pair numpy
     arrays: ``reached``, ``ticks_to_goal`` (``ticks`` when not reached), ``path_m``,
@@ -414,7 +415,16 @@ def seek_drive(
     are too. The drive then checks for every pair having arrived only every
     :data:`GRAPH_CHECK_TICKS` ticks; a tick after that changes nothing. A ``carrot_fn`` must then
     be tensor operations only, with its state in place (a capture records one call).
+
+    ``on_tick(d)`` (eager drives only, not ``graph``) sees each tick after it is driven, for a run
+    log: ``d`` holds the tick's number ``t`` (1 for the first), the pairs' positions ``o`` and
+    velocities ``v`` (normalized), the coefficients the tick drove with (``alpha``, ``beta``,
+    ``gamma``), the clearance after the move (``clear``, normalized), which pairs drove it
+    (``live``) and which have arrived (``done``). They are the drive's own tensors: copy what you
+    keep. It changes nothing the drive computes.
     """
+    if on_tick is not None and graph and starts.device.type == "cuda":
+        raise ValueError("on_tick needs an eager drive: graph replays ticks it cannot see")
     from grl_snam.tools.coef_eval import pen_threshold
 
     field = scene.field
@@ -474,6 +484,9 @@ def seek_drive(
         st["t"] += 1
         st["t_goal"].copy_(torch.where(arrived, st["t"], st["t_goal"]))
         done |= arrived
+        if on_tick is not None:
+            on_tick({"t": int(st["t"]), "o": o, "v": v, "alpha": al, "beta": be, "gamma": ga,
+                     "clear": clr, "live": live, "done": done})  # fmt: skip
 
     if graph and dev.type == "cuda" and ticks > 0:
         _graph_ticks(tick, st["done"], ticks)
