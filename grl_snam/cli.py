@@ -1036,7 +1036,13 @@ def coph_hazard(out, seeds, steps, workers, summary_only) -> None:
     default=None,
     help="bytes each robot may send in an episode, counted as CoPH counts them (default: none)",
 )
-def coph_coverage(out, seeds, steps, workers, summary_only, arms, byte_budget) -> None:
+@click.option(
+    "--floor",
+    default="open",
+    show_default=True,
+    help="the floor: open, island, islands, rooms or aisles (grl_snam.coph.floor.FLOORS)",
+)
+def coph_coverage(out, seeds, steps, workers, summary_only, arms, byte_budget, floor) -> None:
     """Demo 2c (GRL-SNAM's): two robots cover a floor while spills appear; 6 arms per seed.
 
     Unlike crossing and hazard, an existing --out is resumed: episodes already there are kept.
@@ -1055,6 +1061,7 @@ def coph_coverage(out, seeds, steps, workers, summary_only, arms, byte_budget) -
             argv += ["--arms", *(a.strip() for a in arms.split(","))]
         if byte_budget is not None:
             argv += ["--byte-budget", str(byte_budget)]
+        argv += ["--floor", floor]
     r = coverage_demo.main(argv)
     for arm in r["arms"]:
         row = r["table"][arm]
@@ -1063,6 +1070,34 @@ def coph_coverage(out, seeds, steps, workers, summary_only, arms, byte_budget) -
             f"overlap {row['overlap']['mean']:.3f}, spill response {row['response']['mean']:.1f} s"
         )
     click.echo(f"results={Path(out) / 'results.json'}")
+
+
+@coph.command("ladder")
+@_coph_options(default_seeds=10, default_steps=2500, default_workers=8)
+@click.option("--floors", default=None, help="comma-separated floors (default all five)")
+@click.option(
+    "--arms",
+    default=None,
+    help="comma-separated arms (default off, coverage, coverage_field and coverage_frozen)",
+)
+def coph_ladder(out, seeds, steps, workers, summary_only, floors, arms) -> None:
+    """Demo 2c's topology ladder: every floor's episodes against full-knowledge references.
+
+    An existing --out is resumed. Writes LADDER.md and ladder.json in --out.
+    """
+    _coph_threads()
+    from .coph import coverage_demo, coverage_ladder
+
+    argv = ["--out", out]
+    if floors:
+        argv += ["--floors", *(f.strip() for f in floors.split(","))]
+    if arms:
+        argv += ["--arms", *(a.strip() for a in arms.split(","))]
+    first = coverage_demo.SEEDS[0]
+    argv += ["--steps", str(steps), "--seeds", *(str(first + k) for k in range(seeds))]
+    argv += ["--report-only"] if summary_only else ["--workers", str(workers)]
+    coverage_ladder.main(argv)
+    click.echo(f"report={Path(out) / 'LADDER.md'}")
 
 
 # ── the finale ───────────────────────────────────────────────────────────────

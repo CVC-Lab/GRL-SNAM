@@ -14,17 +14,17 @@ graded hazards. The copy is kept in sync with upstream by re-vendoring and by th
 
 The copied files keep upstream's formatting and names, so that re-syncing is a mechanical diff.
 black and ruff skip them (`pyproject.toml` lists them). `__init__.py`, `results.py`, `feed.py`,
-`timeline.py`, `runfile.py`, `allocation.py`, `coverage_demo.py` and `floor.py` are GRL-SNAM's own
-code and are linted.
+`timeline.py`, `runfile.py`, `allocation.py`, `coverage_demo.py`, `coverage_reference.py`,
+`coverage_ladder.py` and `floor.py` are GRL-SNAM's own code and are linted.
 
 ## What was copied
 
-**Verbatim** (byte-identical to upstream): `hazard_oracle`, `learner`, `maze_geometry`,
-`maze_learning`, `model`, `navigation`, `records`, `replay_budget`, `route_oracle`, `scenarios`,
-`shapes`, `sharing`, `stage_prediction`, `terrain_warning`, `world`.
+**Verbatim** (byte-identical to upstream): `hazard_oracle`, `learner`, `maze_geometry`, `model`,
+`records`, `replay_budget`, `route_oracle`, `scenarios`, `shapes`, `sharing`, `stage_prediction`,
+`terrain_warning`, `world`.
 
 **Changed** (whole module, with the local changes below): `cooperative`, `route_field`,
-`crossing_demo`, `hazard_demo`.
+`crossing_demo`, `hazard_demo`, `navigation`, `maze_learning`.
 
 **Trimmed** (a subset of upstream's top-level definitions, each one verbatim, under upstream's
 module name and docstring, with a `# grl_snam.coph: trimmed ...` note and only the imports those
@@ -70,6 +70,14 @@ and update cadence, and adds goals that change, a spill field that changes and c
 `floor.py` holds the floor's cells and spills without torch, so that the viewer's page counts
 coverage as the runner does. `feed.py` and `timeline.py` carry its goals, spills, cleanings and
 coverage messages. None of this changes a vendored module. `grl-snam coph coverage` runs it.
+
+**Demo 2c's topology ladder** (GRL-SNAM code; libcvc workstream, Dr. Bajaj's ask of 2026-12-03 and
+Yi Wang's answers of 2026-12-09): `floor.py` adds four floors with walls, as slabs, the world's own
+obstacle kind (`shapes.py`), which the robots sense and their safety layer keeps clear of as it does
+the crossing demo's doors. `coverage_demo.py` takes the floor (`--floor`) and adds `coverage_frozen`,
+whose learners run in the vendored `Learner`'s existing `mode="frozen"`. `coverage_reference.py`
+plans full-knowledge coverage (greedy, and the min-max two-route travelling-salesman problem), and
+`coverage_ladder.py` runs every floor and reports. None of this changes a vendored module.
 
 This is 25 of upstream's 120 modules. It is more than the roadmap's estimate of about 15 because
 the demos call into `staggered_demo`, `cooperative_evaluation`, `maze_family`, `terrain_warning`,
@@ -163,6 +171,28 @@ Every change carries a `grl_snam.coph:` comment in the code.
     demo, the goldens and the C++ port's parity cases), the function is unchanged:
     `tests/test_coph_coverage.py::test_no_moving_disc_leaves_the_controller_as_it_was`. The C++ port
     in libcvc has no such hook; demo 2c is not one of its parity cases.
+
+11. **`maze_learning.maze_route`: a demo may let the router take a clear waypoint when the snapped
+    one is not.** The router takes a waypoint up to 0.65 m along its route, each one checked clear
+    of the floor's edge and of reported geometry, and snaps it to a 0.1 m grid. It then checks the
+    line to the snapped waypoint again, and if that fails it returns `unsafe_connector` and the
+    controller brakes.
+    - Beside a wall's end, the snap can move a clear waypoint so that the line to it passes within
+      the 0.17 m clearance. A robot that has stopped there gets the same answer at every step.
+    - In demo 2c's topology ladder (2026-12-11), that happened in 62 stalls: 48 of the 63 timeouts.
+      Replaying the router at each one, the unsnapped waypoint was clear every time, and the robot
+      was at least 0.20 m from any wall.
+    - With the optional navigation-context key `route_snap_fallback` set, a failed check tries the
+      four corners of the waypoint's 0.1 m grid cell, nearest first, and then the waypoint itself.
+      It takes the first one that passes both checks. If none does, the router still returns
+      `unsafe_connector`.
+    - `coverage_demo.FloorLearner` sets the key when it is built, so its stage entries (and so its
+      replays and stage predictions) route the same way as the robot. The key is in no packet.
+    - With the key unset (every other demo, the goldens and the C++ port's parity cases), the
+      router is unchanged: it runs the same checks and returns the same result. Tests:
+      `tests/test_coph_coverage_ladder.py::test_the_router_finds_a_way_on_beside_a_walls_end` and
+      `::test_only_demo_2cs_learners_turn_on_the_snap_fallback`. The C++ port in libcvc snaps the
+      same way.
 
 The entry point is `grl-snam coph crossing|hazard --out DIR [--seeds N] [--steps N] [--workers N]
 [--summary-only]` in `grl_snam/cli.py`. `--seeds N` runs the first N seeds counted from the
