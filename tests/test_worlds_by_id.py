@@ -177,6 +177,44 @@ def test_no_validation_world_is_drawn_for_training(toy, trained):
 
 
 @needs_worlds
+def test_the_leg_objective_trains_by_evolution_strategies(toy, tmp_path):
+    """``objective="leg"`` (docs/learning-validation.md §14): each step draws its own worlds from
+    the training role, drives a population of perturbed nets on the same pairs there, and the
+    held-out record carries the leg objective's terms beside the task objective's."""
+    import torch
+
+    from grl_snam.tools.train import WorldsCfg, train_sdf
+    from grl_snam.tools.train_leg import EsCfg
+
+    cfg = WorldsCfg(toy["split"], validation_role="validation", cache=str(tmp_path / "cache"),
+                    **TOY)  # fmt: skip
+    out = tmp_path / "leg.pt"
+    train_sdf(None, str(out), worlds=cfg, history=str(tmp_path / "h.jsonl"), checkpoint_every=2,
+              val_pairs=8, val_ticks=40, objective="leg", leg_ticks=60, state_inputs=True,
+              es=EsCfg(pairs=2, sigma=0.05, worlds=2, legs=3, device="cpu"),
+              init_bias=(1.0, 0.375, 0.0001), reg_centre=(1.0, 0.375, 0.0001), steps=3,
+              threads=1, device="cpu", log_every=1000, seed=0)  # fmt: skip
+    meta = torch.load(out, weights_only=False)["meta"]
+    obj = meta["objective"]
+    assert obj["kind"] == "leg" and obj["ticks"] == 60 and obj["es"]["pairs"] == 2
+    assert obj["reg_centre"] == [1.0, 0.375, 0.0001] and meta["worlds"]["step_worlds"] == 2
+    recs = _records(tmp_path / "h.jsonl")
+    steps = [r for r in recs if r["kind"] == "step"]
+    train_ids = {W.short(i) for i in toy["train"]}
+    assert len(steps) == 3
+    assert all(len(set(r["worlds"])) == 2 and set(r["worlds"]) <= train_ids for r in steps)
+    assert all(set(r["terms"]) == {"loss", "leg", "reg"} for r in steps)
+    held = [r["heldout"] for r in recs if r["kind"] == "checkpoint"]
+    assert held and all({"obj_loss", "obj_leg", "obj_reg", "task_goal", "clean_reach"} <= set(h)
+                        for h in held)  # fmt: skip
+    first = torch.load(tmp_path / "leg.step000000.pt", weights_only=False)["model_state_dict"]
+    last = torch.load(out, weights_only=False)["model_state_dict"]
+    assert not torch.equal(first["net.0.weight"], last["net.0.weight"])  # it took steps
+    with pytest.raises(ValueError, match="leg objective's"):
+        train_sdf(None, str(tmp_path / "x.pt"), worlds=cfg, es=EsCfg(), steps=1)
+
+
+@needs_worlds
 def test_a_role_cannot_validate_itself(toy, tmp_path):
     from grl_snam.tools.train import WorldsCfg, train_sdf
 

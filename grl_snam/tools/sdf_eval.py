@@ -393,38 +393,59 @@ def seek_drive(
     reach_tol=0.05,
     carrot=1.8,
     carrot_fn=None,
+    reg_centre=None,
+    graph=False,
 ):
     """Drive every pair with the policy (see the module docstring) and return per-pair numpy
     arrays: ``reached``, ``ticks_to_goal`` (``ticks`` when not reached), ``path_m``,
     ``min_clear_m``, ``pen_ticks``, ``gap_m`` (the distance left at the end), and the
     coefficients' per-pair means ``alpha``/``beta``/``gamma`` over the ticks driven. An agent stops at arrival; its numbers are those up to it.
     A state net (``sdf_nav.CoefMLP(use_state=True)``) reads each pair's drive from its start
-    (``sdf_nav.DriveState``).
+    (``sdf_nav.DriveState``). With ``reg_centre`` ``(a, b, c)``, also ``reg``: per pair the mean
+    over the ticks driven of ``(alpha-a)^2 + (beta-b)^2 + (gamma-c)^2`` (the ``reg`` term of
+    :func:`loss_terms`, along the drive).
 
     ``carrot_fn(o, goals)`` (``[B, 2]`` each, normalized) replaces the seek carrot with another
     steering target every tick, a route follower's (``experiments/learning_proof/
     planner_headroom.py``). Arrival is still at ``goals``. ``None`` is the seek carrot.
+
+    ``graph`` (CUDA only; ignored elsewhere): one tick is captured as a CUDA graph and replayed,
+    one launch a tick in place of a few hundred. The kernels are the eager drive's, so the numbers
+    are too. The drive then checks for every pair having arrived only every
+    :data:`GRAPH_CHECK_TICKS` ticks; a tick after that changes nothing. A ``carrot_fn`` must then
+    be tensor operations only, with its state in place (a capture records one call).
     """
     from grl_snam.tools.coef_eval import pen_threshold
 
     field = scene.field
-    o = starts.clone()
-    v = torch.zeros_like(o)
-    n = o.shape[0]
-    dev = o.device
-    done = torch.zeros(n, dtype=torch.bool, device=dev)
-    t_goal = torch.full((n,), ticks, dtype=torch.int64, device=dev)
-    path = torch.zeros(n, device=dev)
-    worst = torch.full((n,), 1e9, device=dev)
-    pen = torch.zeros(n, dtype=torch.int64, device=dev)
-    sums = torch.zeros(3, n, device=dev)
-    driven = torch.zeros(n, device=dev)
+    n = starts.shape[0]
+    dev = starts.device
+    st = {
+        "o": starts.clone(),
+        "v": torch.zeros_like(starts),
+        "done": torch.zeros(n, dtype=torch.bool, device=dev),
+        "t_goal": torch.full((n,), ticks, dtype=torch.int64, device=dev),
+        "path": torch.zeros(n, device=dev),
+        "worst": torch.full((n,), 1e9, device=dev),
+        "pen": torch.zeros(n, dtype=torch.int64, device=dev),
+        "sums": torch.zeros(3, n, device=dev),
+        "driven": torch.zeros(n, device=dev),
+        "t": torch.zeros((), dtype=torch.int64, device=dev),
+    }
+    if reg_centre is not None:
+        st["reg"] = torch.zeros(n, device=dev)
+        ca, cb, cg = (float(x) for x in reg_centre)
     pen_at = pen_threshold(rr)
-    ds = sdf_nav.DriveState(o, goals, vmax=vmax, dt=dt) if sdf_nav.wants_state(model) else None
-    for t in range(ticks):
+    ds = None
+    if sdf_nav.wants_state(model):
+        ds = sdf_nav.DriveState(st["o"], goals, vmax=vmax, dt=dt)
+        ds_keys = ("r", "rate", "age")
+        for k in ds_keys:  # the state's own tensors, updated in place below
+            st["ds_" + k] = getattr(ds, k)
+
+    def tick():
+        o, v, done = st["o"], st["v"], st["done"]
         live = ~done
-        if not bool(live.any()):
-            break
         c = carrot_of(o, goals, carrot) if carrot_fn is None else carrot_fn(o, goals)
         sf = None if ds is None else ds.feats(v)
         al, be, ga = model(sdf_nav.coef_feats(field, o, c, state=sf))
@@ -432,34 +453,82 @@ def seek_drive(
             field, o, v, c, al, be, ga, 1, nsub=nsub, rr=rr, d_hat=d_hat, dt=dt, vmax=vmax
         )
         m = live.unsqueeze(-1)
-        path += torch.where(live, (o2 - o).norm(dim=-1), torch.zeros_like(path))
-        o = torch.where(m, o2, o)
-        v = torch.where(m, v2, v)
+        st["path"] += torch.where(live, (o2 - o).norm(dim=-1), torch.zeros_like(st["path"]))
+        o.copy_(torch.where(m, o2, o))
+        v.copy_(torch.where(m, v2, v))
         if ds is not None:
             ds.advance(o, goals, live)
+            for k in ds_keys:
+                st["ds_" + k].copy_(getattr(ds, k))
+                setattr(ds, k, st["ds_" + k])
         lf = live.float()
-        sums += torch.stack([al, be, ga]) * lf
-        driven += lf
+        st["sums"] += torch.stack([al, be, ga]) * lf
+        st["driven"] += lf
+        if reg_centre is not None:
+            st["reg"] += ((al - ca) ** 2 + (be - cb) ** 2 + (ga - cg) ** 2) * lf
         phi, _ = field.sample(o)
         clr = phi - rr
-        worst = torch.where(live, torch.minimum(worst, clr), worst)
-        pen += (live & (clr < pen_at)).long()
+        st["worst"].copy_(torch.where(live, torch.minimum(st["worst"], clr), st["worst"]))
+        st["pen"] += (live & (clr < pen_at)).long()
         arrived = live & ((goals - o).norm(dim=-1) < reach_tol)
-        t_goal = torch.where(arrived, torch.full_like(t_goal, t + 1), t_goal)
+        st["t"] += 1
+        st["t_goal"].copy_(torch.where(arrived, st["t"], st["t_goal"]))
         done |= arrived
+
+    if graph and dev.type == "cuda" and ticks > 0:
+        _graph_ticks(tick, st["done"], ticks)
+    else:
+        for _ in range(ticks):
+            if not bool((~st["done"]).any()):
+                break
+            tick()
+    sums, driven, o = st["sums"], st["driven"], st["o"]
     means = (sums / driven.clamp_min(1.0)).cpu().numpy()
     S = scene.scale
-    return {
-        "reached": done.cpu().numpy(),
-        "ticks_to_goal": t_goal.cpu().numpy(),
-        "path_m": (path / S).cpu().numpy(),
-        "min_clear_m": (worst / S).cpu().numpy(),
-        "pen_ticks": pen.cpu().numpy(),
+    out = {
+        "reached": st["done"].cpu().numpy(),
+        "ticks_to_goal": st["t_goal"].cpu().numpy(),
+        "path_m": (st["path"] / S).cpu().numpy(),
+        "min_clear_m": (st["worst"] / S).cpu().numpy(),
+        "pen_ticks": st["pen"].cpu().numpy(),
         "gap_m": ((goals - o).norm(dim=-1) / S).cpu().numpy(),
         "alpha": means[0],
         "beta": means[1],
         "gamma": means[2],
     }
+    if reg_centre is not None:
+        out["reg"] = (st["reg"] / driven.clamp_min(1.0)).cpu().numpy()
+    return out
+
+
+#: :func:`seek_drive`'s ``graph``: ticks between its checks that every pair has arrived.
+GRAPH_CHECK_TICKS = 50
+
+
+def _graph_ticks(tick, done, ticks: int) -> None:
+    """Run ``tick`` ``ticks`` times (fewer once ``done`` is all true): the first few eagerly on a
+    side stream (CUDA's warm-up before a capture), then one captured as a CUDA graph and replayed.
+    ``tick`` must update its state in place."""
+    warm = min(3, ticks)
+    side = torch.cuda.Stream()
+    side.wait_stream(torch.cuda.current_stream())
+    with torch.cuda.stream(side):
+        for _ in range(warm):
+            tick()
+    torch.cuda.current_stream().wait_stream(side)
+    if warm >= ticks:
+        return
+    g = torch.cuda.CUDAGraph()
+    with torch.cuda.graph(g):
+        tick()  # recorded, not run
+    for k in range(warm, ticks):
+        if (k - warm) % GRAPH_CHECK_TICKS == 0 and bool(done.all()):
+            break
+        g.replay()
+    torch.cuda.synchronize()
+    # A graph's memory pool is its own; give it back, or every drive's pool stays reserved.
+    del g
+    torch.cuda.empty_cache()
 
 
 def clean_reach(d: dict) -> np.ndarray:
