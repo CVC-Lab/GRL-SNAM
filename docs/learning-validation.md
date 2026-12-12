@@ -2908,6 +2908,19 @@ Held-out numbers are on the 640 validation pairs (40 worlds) at each checkpoint,
   gain +2.2 points on every seed (§14.10): 640 pairs could not resolve it.
 - Each run took about 64 minutes for 300 steps on the GTX 1650, three at a time (each step: 97
   members × 256 legs × 1000 ticks).
+- **`learn-report` says the same** (`b3/learn_report_*.txt`, each net's five runs and arms tables):
+  - `state`, 12 of 14 claims pass:
+    - the held-out fitness, clean reach on the validation pairs, is higher at step 300 than at
+      step 0: +4.25 points [+3.81, +4.88];
+    - the held-out leg term and §9's held-out loss are lower;
+    - `selection:not-untrained` passes, where B2's failed for every run;
+    - the test-world claims match §14.10: trained − best +5.62, trained − own-mean +7.32.
+    - The two that fail are the reg terms, which rise as the net leaves the centre.
+  - `base`, 10 of 14 pass:
+    - the held-out fitness along the run does not (+0.69 [−0.28, +1.69]), nor the held-out loss;
+    - the leg term falls a little (−0.007) and the test-world claims pass (+2.20 against best).
+  - `base` on `sim_world`, 7 of 14: trained − untrained passes (+0.63) and trained − best only
+    just (+0.59 [+0.00, +1.20]); trained − own-mean does not.
 
 ### 14.10 The test worlds
 
@@ -2998,9 +3011,10 @@ cannot drive there):
 
 - `base` trained − best: +0.59 [−0.01, +1.20]. Trained − untrained: +0.63 [+0.11, +1.16]*.
   Trained − own-mean: +0.37 [−0.17, +0.92]. *Final − best: +0.61 [+0.04, +1.20]**.
-- No family's interval excludes 0. On libcvc's navigator, with its wall-follow escape and the
-  bicycle, the base net's +2.2 on the seek drive becomes about +0.6: the escape already does part of
-  what the net learned.
+- No family's interval excludes 0. `learn-report`'s bootstrap of the same pairs puts trained − best
+  at +0.59 [+0.00, +1.20]: at the edge of zero either way.
+- On libcvc's navigator, with its wall-follow escape and the bicycle, the base net's +2.2 on the
+  seek drive becomes about +0.6. The escape already does part of what the net learned.
 
 **Austin**, 8,192 fresh pairs (test seeds 880000–880007; each pair a unit):
 
