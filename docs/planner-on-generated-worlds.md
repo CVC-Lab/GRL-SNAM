@@ -14,6 +14,7 @@ could win on these worlds.
 - §4: the bar a learned planner would have to pass, ready to pre-register. **P1** first finds the
   planner's best constant (B0's analogue); **P2**, the learned planner, is then scored against it.
 - §5: libcvc's pieces: what exists, what is missing, and their sizes.
+- §6, **P0 under fog**: the same planner on what the agent has seen, replanned as it sees more.
 
 (B0–B6 name the coefficient net's experiments, so the planner's are P0–P2.)
 
@@ -24,6 +25,13 @@ planner has at most 1.5 points left to win on these worlds**, the map known. lib
 navigator on the same routes (`route_follower`) gets 90.4% (from 62.3%). The learned planner
 should be tested where a planner that is not learned falls short: first with the map not known
 (§4.3).
+
+**Under fog (§6).** The same planner on what a 60 m sensor has shown the agent, replanned when the
+route ahead is blocked, reaches **87.1%**: not knowing the map costs **4.65 points [4.03, 5.32]**.
+With the 1.5 points the planner leaves on the map, a learned planner has about **6 points** to win
+under fog, four times as many. Replanning more often wins none of them (+0.03). The losses are
+detours into walls the agent had not yet seen, which use up the drive's 60 s. With a 30 m sensor
+the cost doubles (8.7 points).
 
 ## 1. The question
 
@@ -190,8 +198,7 @@ a field. Arrival is at the pair's own goal (§5 says why).
 ### 2.6 Caveats
 
 - **The map is known.** Every planner here plans on the true grid of a static world. Under fog,
-  where the agent plans on what it has seen and replans as it sees more, none of this is measured
-  (§4.3).
+  where the agent plans on what it has seen and replans as it sees more, §6 measures it.
 - **One setting per planner**, chosen before the run: the 3 m planning grid, the 12 m standoff at
   1.5 a cell, the 36 m carrot with its line-of-sight clip. P1 is the sweep. These numbers are
   each planner at one reasonable setting, not at its best.
@@ -213,7 +220,8 @@ what each was worth at one setting, and what is left for learning.
 |---|---|---|---|
 | **cost shaping**: where the route should keep off walls, water's edge, narrow gaps; how much a detour is worth | a fixed surcharge (`clearance_cost`: standoff, γ) or none | the 12 m standoff: +7.2 over plain A*, and it turns the city from a loss (−7.4) into a gain (+11.4); +14.6 on `sim_world` | most of the 1.5 points (§2.4), and only what P1's best standoff and planning clearance do not take: the 131 pairs whose route runs between 1.5 and 3 m need a planner that goes close where it must and keeps off where it can |
 | **waypoint spacing**: how far ahead the carrot goes, per stretch | the follower's fixed 36 m, clipped to what the agent sees | not varied | P1 sweeps it; a learned spacing is what remains after that |
-| **when to replan** | once, or (the field) every tick | every tick: +3.0 over once, on the shortest routes; 4.2 behind the standoff route planned once | with the map known, little: the standoff route planned once leaves 1.1 points at 3 m. Under fog it is the main question (§4.3) |
+| **when to replan** | once, or (the field) every tick | every tick: +3.0 over once, on the shortest routes; 4.2 behind the standoff route planned once | with the map known, little: the standoff route planned once leaves 1.1 points at 3 m. Under fog (§6), replanning every 0.6 s as well as when blocked adds +0.03 [−0.29, +0.33]: little there too |
+| **what to assume about what it has not seen, and where to look** | under fog: unknown is free, so the route runs straight into the unknown | under fog at 60 m (§6): −4.65 points against the same planner on the map; at 30 m, −8.7 | under fog, up to 6.1 points at 60 m (§6.4), most of them detours into walls not yet seen |
 | **which planner, per pair** | one planner for every pair | the best of the five per pair: +0.7 over `clearance` | ≤ 0.7, from choosing among these five |
 
 On these worlds, with the map known, the planner's learnable part is small. A constant setting
@@ -285,6 +293,8 @@ measurement is P0 with the map not known:
 - Size: a belief grid and a replan trigger in `planner_headroom.py` (~150 lines), the same
   scoring. If fog leaves several points, P1 and P2 are run there. If not, the plants come next
   (`sim_world`'s bicycle already leaves 2.5 points; the Humvee is untested).
+- **Measured (§6):** at 60 m fog costs the planner 4.65 points [4.03, 5.32], above §6.1's 1 point.
+  P1 and P2 under fog are next (§6.4).
 
 ## 5. libcvc: what exists, what is missing
 
@@ -306,7 +316,184 @@ None of this blocks P1, P2 or §4.3: they run on the torch seek drive, as P0 did
 arrival is the one piece to fix before anyone reports a native arm with a follower from
 nav_stats alone.
 
-## 6. Files and commands
+## 6. P0 under fog
+
+§4.3's measurement: the `clearance` planner on what the agent has seen of the world, not on the
+map. What it leaves under the same planner on the map is the room for "when to replan" and "where
+to look".
+
+### 6.1 The settings (fixed before the run)
+
+Fixed in 3db6cf6, before any test pair was driven under fog. Smoke runs that checked and timed
+the script drove 10 validation worlds, two a family (64 pairs each, drawn for the smoke), and none
+of the 500 test worlds. 3db6cf6 said 14; the count is corrected here. The two descriptive arms
+below were added after that smoke, and a second smoke drove them on five of the ten.
+
+Same as P0 (§2.1): the seek drive at the best constant, 1000 ticks, B2's 32,000 test pairs, clean
+reach, the same follower. Only the route changes.
+
+| arm | the route | |
+|---|---|---|
+| `seek` | none (B2's drive) | must give B2's `best`, pair for pair |
+| `clearance` | P0's, on the map: planned once on the true grid | must give P0's `pairs_seek.npz`, pair for pair |
+| **`fog`** | the same planner on the agent's belief, replanned when the route ahead is blocked | **the measurement** |
+| `fog_every10` | as `fog`, and also replanned every 10 ticks (0.6 s) | descriptive: replanning more often |
+| `fog_30m` | as `fog`, with a 30 m sensor | descriptive: seeing less |
+
+`fog` (`planner_headroom.FogCarrot`):
+
+- **The belief.** Each pair has its own: `grl_snam.belief`'s log-odds occupancy (a hit +2.2, a
+  miss −1.4, clamped at ±8), unknown everywhere at the start.
+- **The sensor** is `sim_world`'s own (the one B2's native scorer drives with): 60 m, 240 rays all
+  round, each ray stopped by the first wall, nothing seen behind it (libcvc's `sense_batch`). It
+  senses the true walls (the cells where the SDF is below 0) every tick from where the agent is.
+  Water stops a ray as a wall does.
+- **The planning grid on belief** is P0's test on the believed walls (the belief's occupancy, unknown
+  free): free where they clear 3 m. On the true walls it is P0's grid, checked on every world.
+- **The route** is `route.plan_clearance_route` on that grid (the 12 m standoff at 1.5 a cell),
+  from the agent to the goal. It is planned after the first sense. It is planned again, from where
+  the agent is, whenever a cell of the route ahead of the follower's progress is blocked on the grid
+  of the belief the agent has now. This is `BeliefRoutePlanner.route_valid`'s test on the route's
+  cells. A route is not dropped for a shorter one.
+- **No route on the belief:** the seek carrot, and a new plan every 10 ticks.
+- **What stays the truth:** the drive's SDF (its barrier still feels the walls the agent has not
+  seen), and the follower's line of sight to its carrot, at most 36 m away (inside the 60 m
+  sensor).
+
+**What is reported:**
+
+- The levels per family.
+- Each arm − `seek`, and `fog` − `clearance`, the primary number, with §2.1's interval (each
+  family's worlds, then each world's pairs, 2000 draws).
+- `fog_every10` − `fog` and `fog_30m` − `fog`, descriptive.
+- What each arm leaves under the ceilings: a route at 3 m no longer than the drive covers in its
+  time, and a route at 1.5 m.
+- For the fog arms: the replans per pair; the share of the world seen; on the pairs `clearance`
+  reaches and `fog` misses, the distance left and the distance driven.
+
+**How it is read:**
+
+- `clearance` − `fog` is what not knowing the map costs this planner at this sensor. A learned
+  planner under fog could win that back, plus the 1.5 points that `clearance` leaves under the
+  ceiling (§2.4).
+- If its interval lies above 1 point (§4.2's bar for running P2), fog at 60 m is where P1 and P2
+  are scoped next. If it lies below 1 point, fog at 60 m adds no room worth a learned planner. The
+  descriptive arms then say whether more room is to be found by seeing less (`fog_30m`) or by
+  replanning differently (`fog_every10`). An interval across 1 point is reported as it is.
+
+### 6.2 The answer
+
+Run 2026-12-11 from 3db6cf6, pycvc 4.0.15+cvc.1 (libcvc v4.0.15). `seek` gave B2's `best` and
+`clearance` gave P0's `pairs_seek.npz`, pair for pair, on all 32,000 pairs. One arm a world, drawn
+at random, was driven alone again and matched bit for bit.
+
+Clean reach %, the seek drive, 32,000 test pairs:
+
+| arm | all | `city` | `lakes` | `open` | `shore` | `town` |
+|---|---|---|---|---|---|---|
+| `seek` (B2's best constant) | 66.0 | 87.7 | 30.0 | 67.5 | 72.5 | 72.1 |
+| `clearance` on the map (P0) | 91.8 | 99.1 | 64.1 | 98.0 | 98.4 | 99.2 |
+| **`fog`** (60 m) | **87.1** | **95.8** | **55.7** | **93.8** | **94.4** | **95.9** |
+| `fog_every10` | 87.2 | 97.4 | 55.2 | 93.3 | 94.2 | 95.7 |
+| `fog_30m` | 83.0 | 92.2 | 50.2 | 89.8 | 90.7 | 92.3 |
+| a route at 1.5 m (the ceiling, §2.4) | 93.3 | 100.0 | 67.2 | 99.5 | 99.7 | 100.0 |
+
+Differences, points [95% CI]; `*` excludes 0:
+
+| | all | `city` | `lakes` | `open` | `shore` | `town` |
+|---|---|---|---|---|---|---|
+| **`fog` − `clearance`** | **−4.65 [−5.32, −4.03]*** | −3.3 [−4.0, −2.5]* | −8.4 [−10.6, −6.4]* | −4.3 [−5.9, −2.8]* | −4.0 [−5.7, −2.6]* | −3.3 [−4.4, −2.4]* |
+| `fog` − `seek` | +21.2 [+19.8, +22.5]* | +8.1* | +25.7* | +26.3* | +21.9* | +23.9* |
+| `fog_every10` − `fog` | +0.03 [−0.29, +0.33] | +1.5 [+0.7, +2.4]* | −0.5 [−1.2, +0.2] | −0.5 [−1.1, +0.2] | −0.2 [−0.9, +0.5] | −0.2 [−0.9, +0.4] |
+| `fog_30m` − `fog` | −4.09 [−4.61, −3.60]* | −3.7* | −5.5* | −4.0* | −3.7* | −3.6* |
+| `fog_30m` − `clearance` | −8.74 [−9.70, −7.89]* | −6.9* | −13.9* | −8.2* | −7.7* | −6.9* |
+
+What each arm leaves under the ceiling at 1.5 m, points:
+
+| arm | all | `city` | `lakes` | `open` | `shore` | `town` |
+|---|---|---|---|---|---|---|
+| `clearance` on the map | 1.5 | 0.9 | 3.1 | 1.5 | 1.3 | 0.7 |
+| **`fog`** | **6.1** | 4.2 | 11.5 | 5.7 | 5.3 | 4.1 |
+| `fog_every10` | 6.1 | 2.6 | 11.9 | 6.2 | 5.5 | 4.3 |
+| `fog_30m` | 10.2 | 7.8 | 17.0 | 9.7 | 9.0 | 7.7 |
+
+- **Not knowing the map costs the planner 4.65 points.** The interval lies above 1 point, so by
+  §6.1's reading fog at 60 m is where P1 and P2 are scoped next. Under fog a learned planner has
+  up to 6.1 points to win, four times the 1.5 it has on the map.
+- **The planner still earns most of its gain under fog:** +21.2 over `seek`, against +25.8 on the
+  map.
+- **Replanning more often takes none of it overall.** Replanning every 0.6 s as well as when
+  blocked adds +0.03. It helps in the city (+1.5).
+  - A replan prices the standoff with every wall seen so far, so it moves the route off walls seen
+    beside it. The "blocked" trigger ignores those walls.
+  - That is probably the city's gain: routes near walls stall there, as on the map (§2.2).
+  - Elsewhere it changes nothing measurable.
+- **Seeing less costs as much again.** At 30 m the cost doubles, to 8.7 points.
+- **`lakes` costs the most** (−8.4). Its lost pairs were replanned a median 23 times and drove
+  94% of the distance. These are detours along shores the agent finds only by driving to them.
+  - On 13% of the `lakes` pairs, the belief at some point had no route at all (a median 513 ticks
+    without one).
+  - Nearly all of these pairs have no route on the map either (852 of the 862 have none even at
+    1.5 m), and `clearance` reaches none of them. They cost nothing.
+
+### 6.3 How fog loses
+
+`fog` misses 1,638 pairs that `clearance` reaches on the map and reaches 150 that it misses (net
+1,488 pairs, 4.65 points).
+
+- **The lost pairs run out of time; they do not stall.**
+  - 78% of them drove at least 80% of the 1,080 m that full speed covers in 60 s; under 1% drove
+    less than half. On `clearance`'s arrivals the drive averages 97% of full speed (median).
+  - They ended a median 164 m from the goal.
+  - They were replanned a median 19 times, against 4 on the pairs `fog` reaches. The route on belief
+    runs into one unseen wall after another, and each replan is a new detour.
+- **They are the long pairs.** On them `clearance` needed a median 529 ticks, against 395 over all
+  its arrivals, so they have the least slack for a detour.
+- **Where both arrive, the detour is small:** `fog` drives a median 3% farther than `clearance`
+  (90th percentile 38%); `fog_30m` 14% (57%).
+- **The agent sees little of its world.** By the end it has seen a median 15% of it (30 m: 8%). Its
+  first route is close to the straight line (median 398 m; the pairs are 300–600 m apart).
+- **The city is the exception.** Its lost pairs were replanned a median 5 times and drove 79% of
+  the distance, ending 63 m from the goal. That is closer and slower than elsewhere. It fits P0's
+  city loss (routes near walls, §2.2) better than a detour.
+
+### 6.4 What it means for a learned planner
+
+- **Under fog at 60 m there are about 6 points to win** (§6.2). Most are time spent on detours
+  into walls the agent had not seen.
+- **They are not in when to replan.** Replanning when blocked or every 0.6 s gives the same reach.
+  A replan is only as good as the belief it plans on, and the optimistic belief sends the route
+  straight into the unknown every time.
+- **They are in what the planner assumes about the cells it has not seen, and so where it goes to
+  look.** Examples are a price on unknown cells next to water or walls already seen, or a choice
+  between the ways round what it has found.
+  - A learned version is a raster, as in §4.2: the learner prices cells, unknown ones included, and
+    the price goes into `planner.astar`'s `cost`.
+  - The constant to beat is the same raster without learning: a fixed price on unknown cells. Zero,
+    the optimistic belief, is the arm measured here.
+- **Next, to pre-register before it runs:**
+  - **P1 under fog:** §4.1's grid with a constant price on unknown cells added, the sensor at 60 m,
+    picked on validation worlds. Its pick is R under fog.
+  - **P2:** scored against that R, with §4.2's bar.
+  - Neither is run here.
+
+### 6.5 Caveats
+
+- **One sensor model.** Noiseless rays on the 2 m grid, all round. A ray stops at the first wall
+  cell, so every seen cell is exactly the truth; the belief is wrong only where the agent has not
+  looked. Water stops a ray as a wall does, where a camera would see across it.
+- **Only the optimistic belief** (unknown is free) was measured. A pessimistic one, or a constant
+  price on unknown cells, is P1's to measure.
+- **The follower's line of sight is the truth.** Its carrot is at most 36 m away, which is inside
+  the 60 m sensor but 6 m past the 30 m one.
+- **60 s.** The lost pairs ran out of time. With more ticks `fog` would reach more of them; that
+  was not measured.
+- **The seek drive only.** `sim_world` under fog was not measured. libcvc's `route_follower`
+  already checks sight on each agent's own belief plane (§5), so it would need nothing new.
+- **The descriptive arms** (`fog_every10`, `fog_30m`) were added after a smoke on validation
+  worlds, before any test pair was driven (§6.1).
+
+## 7. Files and commands
 
 | file (`learning-validation/planner/`) | what |
 |---|---|
@@ -314,6 +501,8 @@ nav_stats alone.
 | `planner_native.json`, `planner_native.txt` | §2.5, the same on `sim_world` |
 | `pairs_seek.npz`, `pairs_native.npz` | per pair, in `b2/pairs.npz`'s order: each arm's clean reach and reach (`[arms, 32000]`, uint8), whether it has a route at 3 m, and each planned arm's route length (m) |
 | `ceiling.json`, `ceiling.npz` | §2.4: which pairs have a route at 3, 2 and 1.5 m |
+| `planner_fog.json`, `planner_fog.txt` | §6: levels, each arm − `seek`, the fog arms against `clearance` and each other (per family), what each leaves under the ceilings, and the fog arms' replans, sight and losses |
+| `pairs_fog.npz` | §6, per pair in `b2/pairs.npz`'s order: each arm's clean reach and reach (`seek`, `clearance`, `fog`, `fog_every10`, `fog_30m`), and per fog arm its replans, plans without a route, ticks without one, first route (m), share of the world seen, distance left and driven (m), and ticks to the goal |
 
 ```bash
 # pycvc with libcvc v4.0.15 from the cvcpkg catalog, torch (CPU), scipy; B2's world cache
@@ -328,10 +517,19 @@ python $X report seek --pair clearance astar --pair clearance field --pair clear
 python $X report native --pair clearance astar --pair clearance hybrid --json planner_native.json \
   --pairs-out pairs_native.npz
 python $X ceiling $SPLITS --cache $CACHE --json ceiling.json --npz ceiling.npz
+
+# §6, under fog: the same chunks; clearance is checked against P0's pairs_seek.npz
+python $X score $SPLITS --arms seek,clearance,fog,fog_every10,fog_30m --chunk $k --chunks 20 \
+  --cache $CACHE --out fog/$k.npz
+python $X report fog --pair fog clearance --pair fog_every10 fog --pair fog_30m fog \
+  --pair fog_every10 clearance --pair fog_30m clearance \
+  --ceiling docs/learning-validation/planner/ceiling.npz --json planner_fog.json --pairs-out pairs_fog.npz
 ```
 
 A seek chunk drives five arms on 25 worlds in one batch per world (about 50 s a world on an idle
 core); a native chunk drives four `sim_world`s a world on one thread. The scoring took 82 minutes
 (seek) and 45 minutes (native) on 20 processes each, on a box under other load. The routes
 are planned with `nav_native` (libcvc's `grid_nav`) when pycvc has it, and with `planner.py`'s
-numpy otherwise, which gives the same routes more slowly.
+numpy otherwise, which gives the same routes more slowly. The fog run drove five arms a world, the
+three fog arms sensing every tick through libcvc's `sense_batch` (which the fog arms need). It
+took 2 h 37 min on 20 processes on a loaded box, about 6 minutes a world per process.

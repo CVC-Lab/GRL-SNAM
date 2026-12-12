@@ -1,0 +1,2196 @@
+{
+ "pairs": 32000,
+ "worlds": 500,
+ "ticks": 1000,
+ "budget_m": 1080.0,
+ "planner": {
+  "clear_m": 3.0,
+  "standoff_m": 12.0,
+  "standoff_gamma": 1.5,
+  "lookahead_m": 36.0,
+  "candidates": 9,
+  "los_points": 16,
+  "window_m": 36.0,
+  "route_step_m": 2.0,
+  "fog": {
+   "rays": 240,
+   "fov_rad": 6.283185307179586,
+   "retry_ticks": 10,
+   "unknown": "optimistic",
+   "arms": {
+    "fog": {
+     "range_m": 60.0,
+     "every": 0
+    },
+    "fog_every10": {
+     "range_m": 60.0,
+     "every": 10
+    },
+    "fog_30m": {
+     "range_m": 30.0,
+     "every": 0
+    }
+   }
+  }
+ },
+ "families": {
+  "all": {
+   "pairs": 32000,
+   "levels": {
+    "seek": 0.6596875,
+    "clearance": 0.91778125,
+    "fog": 0.87128125,
+    "fog_every10": 0.87153125,
+    "fog_30m": 0.83040625
+   },
+   "oracle": 0.9241875,
+   "oracle_planners": 0.92396875,
+   "missed": 10890,
+   "missed_classes": {
+    "no_route": 2304,
+    "escape": 2049,
+    "neither": 6537
+   },
+   "missed_reached": {
+    "clearance": {
+     "no_route": 19,
+     "escape": 2022,
+     "neither": 6319
+    },
+    "fog": {
+     "no_route": 19,
+     "escape": 1951,
+     "neither": 5240
+    },
+    "fog_every10": {
+     "no_route": 18,
+     "escape": 1964,
+     "neither": 5220
+    },
+    "fog_30m": {
+     "no_route": 15,
+     "escape": 1866,
+     "neither": 4437
+    }
+   },
+   "lost": {
+    "clearance": 101,
+    "fog": 439,
+    "fog_every10": 423,
+    "fog_30m": 855
+   },
+   "routed": 0.92671875,
+   "routed_in_time": 0.92659375,
+   "left_under_ceiling": {
+    "seek": 0.2681875,
+    "clearance": 0.0106875,
+    "fog": 0.057125,
+    "fog_every10": 0.05684375,
+    "fog_30m": 0.09784375
+   },
+   "routed_missed_by_all": 142,
+   "routed_missed_by_all_too_long": 4,
+   "routed_missed_by_all_route_m": [
+    394.8987335205078,
+    663.2806091308594,
+    892.5950561523438
+   ],
+   "routed_reached_route_m": [
+    321.6904052734375,
+    390.2635498046875,
+    510.7646789550781
+   ],
+   "routed_15": 0.9326875,
+   "left_under_15": {
+    "seek": 0.273,
+    "clearance": 0.01490625,
+    "fog": 0.06140625,
+    "fog_every10": 0.06115625,
+    "fog_30m": 0.10228125
+   },
+   "fog": {
+    "fog": {
+     "replans": [
+      0.0,
+      4.0,
+      18.0
+     ],
+     "replans_mean": 6.60034375,
+     "replans_lost": [
+      3.0,
+      19.0,
+      30.0
+     ],
+     "replans_reached": [
+      0.0,
+      4.0,
+      10.0
+     ],
+     "no_route_pairs": 0.02871875,
+     "unrouted_ticks_mean": 14.85890625,
+     "seen": [
+      0.119,
+      0.15,
+      0.196
+     ],
+     "first_route_m": [
+      334.216,
+      397.63,
+      503.055
+     ],
+     "lost": 1638,
+     "gained": 150,
+     "lost_gap_m": [
+      26.656,
+      163.964,
+      336.079
+     ],
+     "lost_path_m": [
+      768.78,
+      977.393,
+      1046.357
+     ],
+     "lost_path_over_budget": [
+      0.712,
+      0.905,
+      0.969
+     ],
+     "both_path_ratio": [
+      0.982,
+      1.032,
+      1.38
+     ],
+     "both_time_ratio": [
+      0.983,
+      1.033,
+      1.443
+     ]
+    },
+    "fog_every10": {
+     "replans": [
+      32.0,
+      47.0,
+      104.0
+     ],
+     "replans_mean": 55.6885,
+     "replans_lost": [
+      102.0,
+      111.0,
+      119.0
+     ],
+     "replans_reached": [
+      32.0,
+      45.0,
+      73.2
+     ],
+     "no_route_pairs": 0.028875,
+     "unrouted_ticks_mean": 14.73875,
+     "seen": [
+      0.12,
+      0.152,
+      0.2
+     ],
+     "first_route_m": [
+      334.216,
+      397.63,
+      503.055
+     ],
+     "lost": 1618,
+     "gained": 138,
+     "lost_gap_m": [
+      25.298,
+      150.873,
+      339.073
+     ],
+     "lost_path_m": [
+      869.435,
+      995.963,
+      1049.718
+     ],
+     "lost_path_over_budget": [
+      0.805,
+      0.922,
+      0.972
+     ],
+     "both_path_ratio": [
+      0.984,
+      1.029,
+      1.407
+     ],
+     "both_time_ratio": [
+      0.984,
+      1.028,
+      1.445
+     ]
+    },
+    "fog_30m": {
+     "replans": [
+      1.0,
+      5.0,
+      21.0
+     ],
+     "replans_mean": 7.7673125,
+     "replans_lost": [
+      4.0,
+      19.0,
+      32.0
+     ],
+     "replans_reached": [
+      0.0,
+      4.0,
+      11.0
+     ],
+     "no_route_pairs": 0.01709375,
+     "unrouted_ticks_mean": 8.55503125,
+     "seen": [
+      0.06,
+      0.078,
+      0.106
+     ],
+     "first_route_m": [
+      332.353,
+      393.928,
+      498.845
+     ],
+     "lost": 2925,
+     "gained": 129,
+     "lost_gap_m": [
+      27.318,
+      152.956,
+      330.48
+     ],
+     "lost_path_m": [
+      786.018,
+      970.332,
+      1035.433
+     ],
+     "lost_path_over_budget": [
+      0.728,
+      0.898,
+      0.959
+     ],
+     "both_path_ratio": [
+      0.997,
+      1.141,
+      1.572
+     ],
+     "both_time_ratio": [
+      0.997,
+      1.166,
+      1.675
+     ]
+    }
+   }
+  },
+  "city": {
+   "pairs": 6400,
+   "levels": {
+    "seek": 0.8771875,
+    "clearance": 0.99109375,
+    "fog": 0.9584375,
+    "fog_every10": 0.97390625,
+    "fog_30m": 0.92171875
+   },
+   "oracle": 0.99984375,
+   "oracle_planners": 0.999375,
+   "missed": 786,
+   "missed_classes": {
+    "no_route": 1,
+    "escape": 432,
+    "neither": 353
+   },
+   "missed_reached": {
+    "clearance": {
+     "no_route": 1,
+     "escape": 422,
+     "neither": 349
+    },
+    "fog": {
+     "no_route": 1,
+     "escape": 399,
+     "neither": 303
+    },
+    "fog_every10": {
+     "no_route": 1,
+     "escape": 415,
+     "neither": 335
+    },
+    "fog_30m": {
+     "no_route": 0,
+     "escape": 369,
+     "neither": 279
+    }
+   },
+   "lost": {
+    "clearance": 43,
+    "fog": 183,
+    "fog_every10": 132,
+    "fog_30m": 363
+   },
+   "routed": 0.99796875,
+   "routed_in_time": 0.99796875,
+   "left_under_ceiling": {
+    "seek": 0.12265625,
+    "clearance": 0.00890625,
+    "fog": 0.04140625,
+    "fog_every10": 0.0259375,
+    "fog_30m": 0.0778125
+   },
+   "routed_missed_by_all": 1,
+   "routed_missed_by_all_too_long": 0,
+   "routed_missed_by_all_route_m": [
+    550.0791625976562,
+    550.0791625976562,
+    550.0791625976562
+   ],
+   "routed_reached_route_m": [
+    319.27715759277345,
+    380.22938537597656,
+    481.24296264648444
+   ],
+   "routed_15": 1.0,
+   "left_under_15": {
+    "seek": 0.1228125,
+    "clearance": 0.00890625,
+    "fog": 0.0415625,
+    "fog_every10": 0.02609375,
+    "fog_30m": 0.07828125
+   },
+   "fog": {
+    "fog": {
+     "replans": [
+      1.0,
+      4.0,
+      8.0
+     ],
+     "replans_mean": 4.13484375,
+     "replans_lost": [
+      0.0,
+      5.0,
+      10.0
+     ],
+     "replans_reached": [
+      1.0,
+      4.0,
+      8.0
+     ],
+     "no_route_pairs": 0.0,
+     "unrouted_ticks_mean": 0.0,
+     "seen": [
+      0.129,
+      0.156,
+      0.195
+     ],
+     "first_route_m": [
+      334.583,
+      398.077,
+      502.085
+     ],
+     "lost": 252,
+     "gained": 43,
+     "lost_gap_m": [
+      20.967,
+      63.318,
+      257.961
+     ],
+     "lost_path_m": [
+      638.236,
+      847.549,
+      947.574
+     ],
+     "lost_path_over_budget": [
+      0.591,
+      0.785,
+      0.877
+     ],
+     "both_path_ratio": [
+      0.944,
+      1.05,
+      1.378
+     ],
+     "both_time_ratio": [
+      0.948,
+      1.058,
+      1.464
+     ]
+    },
+    "fog_every10": {
+     "replans": [
+      33.0,
+      48.0,
+      76.0
+     ],
+     "replans_mean": 51.551875,
+     "replans_lost": [
+      101.0,
+      103.0,
+      108.0
+     ],
+     "replans_reached": [
+      33.0,
+      47.0,
+      72.0
+     ],
+     "no_route_pairs": 0.0,
+     "unrouted_ticks_mean": 0.0,
+     "seen": [
+      0.131,
+      0.161,
+      0.203
+     ],
+     "first_route_m": [
+      334.583,
+      398.077,
+      502.085
+     ],
+     "lost": 149,
+     "gained": 39,
+     "lost_gap_m": [
+      18.5,
+      27.317,
+      184.48
+     ],
+     "lost_path_m": [
+      841.548,
+      937.525,
+      990.842
+     ],
+     "lost_path_over_budget": [
+      0.779,
+      0.868,
+      0.917
+     ],
+     "both_path_ratio": [
+      0.975,
+      1.054,
+      1.417
+     ],
+     "both_time_ratio": [
+      0.974,
+      1.056,
+      1.47
+     ]
+    },
+    "fog_30m": {
+     "replans": [
+      1.0,
+      4.0,
+      9.0
+     ],
+     "replans_mean": 4.505625,
+     "replans_lost": [
+      1.0,
+      6.0,
+      12.0
+     ],
+     "replans_reached": [
+      1.0,
+      4.0,
+      9.0
+     ],
+     "no_route_pairs": 0.0,
+     "unrouted_ticks_mean": 0.0,
+     "seen": [
+      0.061,
+      0.077,
+      0.1
+     ],
+     "first_route_m": [
+      332.718,
+      396.033,
+      499.976
+     ],
+     "lost": 486,
+     "gained": 42,
+     "lost_gap_m": [
+      24.849,
+      83.693,
+      263.078
+     ],
+     "lost_path_m": [
+      666.021,
+      860.979,
+      948.291
+     ],
+     "lost_path_over_budget": [
+      0.617,
+      0.797,
+      0.878
+     ],
+     "both_path_ratio": [
+      0.988,
+      1.162,
+      1.574
+     ],
+     "both_time_ratio": [
+      0.99,
+      1.202,
+      1.737
+     ]
+    }
+   }
+  },
+  "lakes": {
+   "pairs": 6400,
+   "levels": {
+    "seek": 0.3003125,
+    "clearance": 0.64078125,
+    "fog": 0.55703125,
+    "fog_every10": 0.55234375,
+    "fog_30m": 0.501875
+   },
+   "oracle": 0.64609375,
+   "oracle_planners": 0.645625,
+   "missed": 4478,
+   "missed_classes": {
+    "no_route": 2180,
+    "escape": 260,
+    "neither": 2038
+   },
+   "missed_reached": {
+    "clearance": {
+     "no_route": 4,
+     "escape": 258,
+     "neither": 1927
+    },
+    "fog": {
+     "no_route": 5,
+     "escape": 245,
+     "neither": 1445
+    },
+    "fog_every10": {
+     "no_route": 5,
+     "escape": 246,
+     "neither": 1419
+    },
+    "fog_30m": {
+     "no_route": 4,
+     "escape": 236,
+     "neither": 1142
+    }
+   },
+   "lost": {
+    "clearance": 10,
+    "fog": 52,
+    "fog_every10": 57,
+    "fog_30m": 92
+   },
+   "routed": 0.65921875,
+   "routed_in_time": 0.65859375,
+   "left_under_ceiling": {
+    "seek": 0.3584375,
+    "clearance": 0.01859375,
+    "fog": 0.1025,
+    "fog_every10": 0.1071875,
+    "fog_30m": 0.1575
+   },
+   "routed_missed_by_all": 90,
+   "routed_missed_by_all_too_long": 4,
+   "routed_missed_by_all_route_m": [
+    468.4062438964844,
+    712.3034973144531,
+    914.084930419922
+   ],
+   "routed_reached_route_m": [
+    327.83489990234375,
+    416.1914367675781,
+    590.2653198242188
+   ],
+   "routed_15": 0.6715625,
+   "left_under_15": {
+    "seek": 0.37125,
+    "clearance": 0.03078125,
+    "fog": 0.11453125,
+    "fog_every10": 0.11921875,
+    "fog_30m": 0.1696875
+   },
+   "fog": {
+    "fog": {
+     "replans": [
+      1.0,
+      11.0,
+      29.0
+     ],
+     "replans_mean": 13.61421875,
+     "replans_lost": [
+      11.0,
+      23.0,
+      33.0
+     ],
+     "replans_reached": [
+      0.0,
+      5.0,
+      16.0
+     ],
+     "no_route_pairs": 0.1346875,
+     "unrouted_ticks_mean": 69.30109375,
+     "seen": [
+      0.071,
+      0.138,
+      0.196
+     ],
+     "first_route_m": [
+      335.352,
+      401.2,
+      507.137
+     ],
+     "lost": 556,
+     "gained": 20,
+     "lost_gap_m": [
+      58.053,
+      201.062,
+      373.913
+     ],
+     "lost_path_m": [
+      825.804,
+      1012.718,
+      1050.719
+     ],
+     "lost_path_over_budget": [
+      0.765,
+      0.938,
+      0.973
+     ],
+     "both_path_ratio": [
+      0.992,
+      1.042,
+      1.454
+     ],
+     "both_time_ratio": [
+      0.992,
+      1.041,
+      1.503
+     ]
+    },
+    "fog_every10": {
+     "replans": [
+      32.0,
+      66.0,
+      117.0
+     ],
+     "replans_mean": 73.2765625,
+     "replans_lost": [
+      107.0,
+      113.0,
+      120.0
+     ],
+     "replans_reached": [
+      32.0,
+      46.0,
+      87.0
+     ],
+     "no_route_pairs": 0.13515625,
+     "unrouted_ticks_mean": 68.7634375,
+     "seen": [
+      0.072,
+      0.139,
+      0.198
+     ],
+     "first_route_m": [
+      335.352,
+      401.2,
+      507.137
+     ],
+     "lost": 583,
+     "gained": 17,
+     "lost_gap_m": [
+      50.191,
+      192.227,
+      377.367
+     ],
+     "lost_path_m": [
+      875.83,
+      1014.149,
+      1054.203
+     ],
+     "lost_path_over_budget": [
+      0.811,
+      0.939,
+      0.976
+     ],
+     "both_path_ratio": [
+      0.99,
+      1.036,
+      1.477
+     ],
+     "both_time_ratio": [
+      0.99,
+      1.036,
+      1.501
+     ]
+    },
+    "fog_30m": {
+     "replans": [
+      1.0,
+      15.0,
+      32.0
+     ],
+     "replans_mean": 16.014375,
+     "replans_lost": [
+      13.0,
+      24.0,
+      34.0
+     ],
+     "replans_reached": [
+      0.0,
+      5.0,
+      18.0
+     ],
+     "no_route_pairs": 0.0796875,
+     "unrouted_ticks_mean": 38.83921875,
+     "seen": [
+      0.053,
+      0.08,
+      0.113
+     ],
+     "first_route_m": [
+      332.705,
+      393.909,
+      497.533
+     ],
+     "lost": 907,
+     "gained": 18,
+     "lost_gap_m": [
+      61.315,
+      197.357,
+      374.635
+     ],
+     "lost_path_m": [
+      885.551,
+      1000.024,
+      1041.852
+     ],
+     "lost_path_over_budget": [
+      0.82,
+      0.926,
+      0.965
+     ],
+     "both_path_ratio": [
+      1.0,
+      1.159,
+      1.618
+     ],
+     "both_time_ratio": [
+      1.0,
+      1.172,
+      1.677
+     ]
+    }
+   }
+  },
+  "open": {
+   "pairs": 6400,
+   "levels": {
+    "seek": 0.67484375,
+    "clearance": 0.9803125,
+    "fog": 0.93765625,
+    "fog_every10": 0.93265625,
+    "fog_30m": 0.8978125
+   },
+   "oracle": 0.985,
+   "oracle_planners": 0.98484375,
+   "missed": 2081,
+   "missed_classes": {
+    "no_route": 81,
+    "escape": 444,
+    "neither": 1556
+   },
+   "missed_reached": {
+    "clearance": {
+     "no_route": 5,
+     "escape": 440,
+     "neither": 1524
+    },
+    "fog": {
+     "no_route": 5,
+     "escape": 431,
+     "neither": 1284
+    },
+    "fog_every10": {
+     "no_route": 4,
+     "escape": 430,
+     "neither": 1281
+    },
+    "fog_30m": {
+     "no_route": 5,
+     "escape": 418,
+     "neither": 1097
+    }
+   },
+   "lost": {
+    "clearance": 14,
+    "fog": 38,
+    "fog_every10": 65,
+    "fog_30m": 93
+   },
+   "routed": 0.98625,
+   "routed_in_time": 0.98625,
+   "left_under_ceiling": {
+    "seek": 0.3125,
+    "clearance": 0.0078125,
+    "fog": 0.05046875,
+    "fog_every10": 0.0553125,
+    "fog_30m": 0.0903125
+   },
+   "routed_missed_by_all": 20,
+   "routed_missed_by_all_too_long": 0,
+   "routed_missed_by_all_route_m": [
+    393.6136779785156,
+    582.8871459960938,
+    737.2513366699219
+   ],
+   "routed_reached_route_m": [
+    320.54041442871096,
+    391.5458068847656,
+    514.1146423339845
+   ],
+   "routed_15": 0.99484375,
+   "left_under_15": {
+    "seek": 0.32,
+    "clearance": 0.01453125,
+    "fog": 0.0571875,
+    "fog_every10": 0.0621875,
+    "fog_30m": 0.09703125
+   },
+   "fog": {
+    "fog": {
+     "replans": [
+      0.0,
+      3.0,
+      13.0
+     ],
+     "replans_mean": 4.8325,
+     "replans_lost": [
+      5.0,
+      20.0,
+      30.0
+     ],
+     "replans_reached": [
+      0.0,
+      2.0,
+      10.0
+     ],
+     "no_route_pairs": 0.00609375,
+     "unrouted_ticks_mean": 2.6375,
+     "seen": [
+      0.124,
+      0.152,
+      0.198
+     ],
+     "first_route_m": [
+      331.914,
+      395.533,
+      501.681
+     ],
+     "lost": 296,
+     "gained": 23,
+     "lost_gap_m": [
+      30.08,
+      166.077,
+      336.775
+     ],
+     "lost_path_m": [
+      787.161,
+      996.585,
+      1049.649
+     ],
+     "lost_path_over_budget": [
+      0.729,
+      0.923,
+      0.972
+     ],
+     "both_path_ratio": [
+      0.992,
+      1.016,
+      1.319
+     ],
+     "both_time_ratio": [
+      0.992,
+      1.015,
+      1.357
+     ]
+    },
+    "fog_every10": {
+     "replans": [
+      31.0,
+      42.0,
+      87.0
+     ],
+     "replans_mean": 49.7634375,
+     "replans_lost": [
+      102.0,
+      112.0,
+      118.0
+     ],
+     "replans_reached": [
+      30.0,
+      41.0,
+      69.0
+     ],
+     "no_route_pairs": 0.00625,
+     "unrouted_ticks_mean": 2.600625,
+     "seen": [
+      0.125,
+      0.153,
+      0.202
+     ],
+     "first_route_m": [
+      331.914,
+      395.533,
+      501.681
+     ],
+     "lost": 324,
+     "gained": 19,
+     "lost_gap_m": [
+      26.244,
+      153.659,
+      330.652
+     ],
+     "lost_path_m": [
+      884.485,
+      1002.821,
+      1048.99
+     ],
+     "lost_path_over_budget": [
+      0.819,
+      0.929,
+      0.971
+     ],
+     "both_path_ratio": [
+      0.982,
+      1.01,
+      1.32
+     ],
+     "both_time_ratio": [
+      0.983,
+      1.009,
+      1.341
+     ]
+    },
+    "fog_30m": {
+     "replans": [
+      0.0,
+      3.0,
+      16.0
+     ],
+     "replans_mean": 5.92796875,
+     "replans_lost": [
+      5.0,
+      20.5,
+      32.0
+     ],
+     "replans_reached": [
+      0.0,
+      3.0,
+      11.0
+     ],
+     "no_route_pairs": 0.00328125,
+     "unrouted_ticks_mean": 1.7853125,
+     "seen": [
+      0.06,
+      0.077,
+      0.108
+     ],
+     "first_route_m": [
+      330.707,
+      393.299,
+      500.079
+     ],
+     "lost": 544,
+     "gained": 16,
+     "lost_gap_m": [
+      27.312,
+      159.308,
+      339.541
+     ],
+     "lost_path_m": [
+      832.713,
+      992.946,
+      1039.943
+     ],
+     "lost_path_over_budget": [
+      0.771,
+      0.919,
+      0.963
+     ],
+     "both_path_ratio": [
+      0.999,
+      1.09,
+      1.499
+     ],
+     "both_time_ratio": [
+      1.0,
+      1.098,
+      1.554
+     ]
+    }
+   }
+  },
+  "shore": {
+   "pairs": 6400,
+   "levels": {
+    "seek": 0.72546875,
+    "clearance": 0.98421875,
+    "fog": 0.9440625,
+    "fog_every10": 0.94203125,
+    "fog_30m": 0.90734375
+   },
+   "oracle": 0.99140625,
+   "oracle_planners": 0.99140625,
+   "missed": 1757,
+   "missed_classes": {
+    "no_route": 34,
+    "escape": 444,
+    "neither": 1279
+   },
+   "missed_reached": {
+    "clearance": {
+     "no_route": 5,
+     "escape": 437,
+     "neither": 1231
+    },
+    "fog": {
+     "no_route": 4,
+     "escape": 424,
+     "neither": 1050
+    },
+    "fog_every10": {
+     "no_route": 4,
+     "escape": 427,
+     "neither": 1041
+    },
+    "fog_30m": {
+     "no_route": 4,
+     "escape": 410,
+     "neither": 898
+    }
+   },
+   "lost": {
+    "clearance": 17,
+    "fog": 79,
+    "fog_every10": 86,
+    "fog_30m": 148
+   },
+   "routed": 0.99328125,
+   "routed_in_time": 0.99328125,
+   "left_under_ceiling": {
+    "seek": 0.26921875,
+    "clearance": 0.01125,
+    "fog": 0.05109375,
+    "fog_every10": 0.053125,
+    "fog_30m": 0.0878125
+   },
+   "routed_missed_by_all": 26,
+   "routed_missed_by_all_too_long": 0,
+   "routed_missed_by_all_route_m": [
+    360.7012939453125,
+    445.875,
+    689.8271789550781
+   ],
+   "routed_reached_route_m": [
+    322.2703857421875,
+    388.84661865234375,
+    503.62379150390626
+   ],
+   "routed_15": 0.9971875,
+   "left_under_15": {
+    "seek": 0.27171875,
+    "clearance": 0.01296875,
+    "fog": 0.053125,
+    "fog_every10": 0.05515625,
+    "fog_30m": 0.08984375
+   },
+   "fog": {
+    "fog": {
+     "replans": [
+      1.0,
+      4.0,
+      12.0
+     ],
+     "replans_mean": 5.3934375,
+     "replans_lost": [
+      4.0,
+      20.0,
+      32.0
+     ],
+     "replans_reached": [
+      1.0,
+      4.0,
+      10.0
+     ],
+     "no_route_pairs": 0.0025,
+     "unrouted_ticks_mean": 2.28578125,
+     "seen": [
+      0.121,
+      0.149,
+      0.191
+     ],
+     "first_route_m": [
+      334.452,
+      395.99,
+      500.717
+     ],
+     "lost": 291,
+     "gained": 34,
+     "lost_gap_m": [
+      26.914,
+      174.922,
+      338.793
+     ],
+     "lost_path_m": [
+      813.322,
+      984.375,
+      1043.444
+     ],
+     "lost_path_over_budget": [
+      0.753,
+      0.911,
+      0.966
+     ],
+     "both_path_ratio": [
+      0.979,
+      1.036,
+      1.385
+     ],
+     "both_time_ratio": [
+      0.98,
+      1.037,
+      1.448
+     ]
+    },
+    "fog_every10": {
+     "replans": [
+      32.0,
+      46.0,
+      84.0
+     ],
+     "replans_mean": 52.18109375,
+     "replans_lost": [
+      102.0,
+      112.0,
+      118.0
+     ],
+     "replans_reached": [
+      32.0,
+      45.0,
+      72.0
+     ],
+     "no_route_pairs": 0.00265625,
+     "unrouted_ticks_mean": 2.271875,
+     "seen": [
+      0.122,
+      0.151,
+      0.196
+     ],
+     "first_route_m": [
+      334.452,
+      395.99,
+      500.717
+     ],
+     "lost": 304,
+     "gained": 34,
+     "lost_gap_m": [
+      26.24,
+      150.623,
+      334.068
+     ],
+     "lost_path_m": [
+      874.993,
+      1002.462,
+      1050.341
+     ],
+     "lost_path_over_budget": [
+      0.81,
+      0.928,
+      0.973
+     ],
+     "both_path_ratio": [
+      0.986,
+      1.032,
+      1.402
+     ],
+     "both_time_ratio": [
+      0.986,
+      1.031,
+      1.44
+     ]
+    },
+    "fog_30m": {
+     "replans": [
+      1.0,
+      4.0,
+      15.0
+     ],
+     "replans_mean": 6.30515625,
+     "replans_lost": [
+      4.0,
+      19.0,
+      32.2
+     ],
+     "replans_reached": [
+      1.0,
+      4.0,
+      11.0
+     ],
+     "no_route_pairs": 0.0025,
+     "unrouted_ticks_mean": 2.150625,
+     "seen": [
+      0.061,
+      0.077,
+      0.105
+     ],
+     "first_route_m": [
+      332.69,
+      393.051,
+      497.691
+     ],
+     "lost": 519,
+     "gained": 27,
+     "lost_gap_m": [
+      27.084,
+      159.749,
+      321.352
+     ],
+     "lost_path_m": [
+      784.724,
+      972.282,
+      1033.854
+     ],
+     "lost_path_over_budget": [
+      0.727,
+      0.9,
+      0.957
+     ],
+     "both_path_ratio": [
+      0.996,
+      1.148,
+      1.585
+     ],
+     "both_time_ratio": [
+      0.997,
+      1.177,
+      1.692
+     ]
+    }
+   }
+  },
+  "town": {
+   "pairs": 6400,
+   "levels": {
+    "seek": 0.720625,
+    "clearance": 0.9925,
+    "fog": 0.95921875,
+    "fog_every10": 0.95671875,
+    "fog_30m": 0.92328125
+   },
+   "oracle": 0.99859375,
+   "oracle_planners": 0.99859375,
+   "missed": 1788,
+   "missed_classes": {
+    "no_route": 8,
+    "escape": 469,
+    "neither": 1311
+   },
+   "missed_reached": {
+    "clearance": {
+     "no_route": 4,
+     "escape": 465,
+     "neither": 1288
+    },
+    "fog": {
+     "no_route": 4,
+     "escape": 452,
+     "neither": 1158
+    },
+    "fog_every10": {
+     "no_route": 4,
+     "escape": 446,
+     "neither": 1144
+    },
+    "fog_30m": {
+     "no_route": 2,
+     "escape": 433,
+     "neither": 1021
+    }
+   },
+   "lost": {
+    "clearance": 17,
+    "fog": 87,
+    "fog_every10": 83,
+    "fog_30m": 159
+   },
+   "routed": 0.996875,
+   "routed_in_time": 0.996875,
+   "left_under_ceiling": {
+    "seek": 0.278125,
+    "clearance": 0.006875,
+    "fog": 0.04015625,
+    "fog_every10": 0.04265625,
+    "fog_30m": 0.07578125
+   },
+   "routed_missed_by_all": 5,
+   "routed_missed_by_all_too_long": 0,
+   "routed_missed_by_all_route_m": [
+    355.4734680175781,
+    466.5798034667969,
+    594.417138671875
+   ],
+   "routed_reached_route_m": [
+    321.7271423339844,
+    388.38568115234375,
+    501.1470184326172
+   ],
+   "routed_15": 0.99984375,
+   "left_under_15": {
+    "seek": 0.27921875,
+    "clearance": 0.00734375,
+    "fog": 0.040625,
+    "fog_every10": 0.043125,
+    "fog_30m": 0.0765625
+   },
+   "fog": {
+    "fog": {
+     "replans": [
+      1.0,
+      4.0,
+      11.0
+     ],
+     "replans_mean": 5.02671875,
+     "replans_lost": [
+      3.0,
+      16.0,
+      27.0
+     ],
+     "replans_reached": [
+      1.0,
+      4.0,
+      10.0
+     ],
+     "no_route_pairs": 0.0003125,
+     "unrouted_ticks_mean": 0.07015625,
+     "seen": [
+      0.125,
+      0.151,
+      0.196
+     ],
+     "first_route_m": [
+      334.775,
+      396.843,
+      503.275
+     ],
+     "lost": 243,
+     "gained": 30,
+     "lost_gap_m": [
+      24.957,
+      129.086,
+      293.365
+     ],
+     "lost_path_m": [
+      799.35,
+      960.688,
+      1043.55
+     ],
+     "lost_path_over_budget": [
+      0.74,
+      0.89,
+      0.966
+     ],
+     "both_path_ratio": [
+      0.98,
+      1.037,
+      1.389
+     ],
+     "both_time_ratio": [
+      0.981,
+      1.039,
+      1.452
+     ]
+    },
+    "fog_every10": {
+     "replans": [
+      32.0,
+      46.0,
+      81.0
+     ],
+     "replans_mean": 51.66953125,
+     "replans_lost": [
+      102.0,
+      109.0,
+      116.3
+     ],
+     "replans_reached": [
+      32.0,
+      45.0,
+      73.0
+     ],
+     "no_route_pairs": 0.0003125,
+     "unrouted_ticks_mean": 0.0578125,
+     "seen": [
+      0.125,
+      0.154,
+      0.201
+     ],
+     "first_route_m": [
+      334.775,
+      396.843,
+      503.275
+     ],
+     "lost": 258,
+     "gained": 29,
+     "lost_gap_m": [
+      23.645,
+      110.596,
+      280.663
+     ],
+     "lost_path_m": [
+      870.651,
+      969.879,
+      1043.914
+     ],
+     "lost_path_over_budget": [
+      0.806,
+      0.898,
+      0.967
+     ],
+     "both_path_ratio": [
+      0.985,
+      1.037,
+      1.424
+     ],
+     "both_time_ratio": [
+      0.986,
+      1.036,
+      1.459
+     ]
+    },
+    "fog_30m": {
+     "replans": [
+      1.0,
+      4.0,
+      14.0
+     ],
+     "replans_mean": 6.0834375,
+     "replans_lost": [
+      4.0,
+      17.0,
+      29.0
+     ],
+     "replans_reached": [
+      1.0,
+      4.0,
+      12.0
+     ],
+     "no_route_pairs": 0.0,
+     "unrouted_ticks_mean": 0.0,
+     "seen": [
+      0.061,
+      0.078,
+      0.106
+     ],
+     "first_route_m": [
+      332.708,
+      393.565,
+      499.249
+     ],
+     "lost": 469,
+     "gained": 26,
+     "lost_gap_m": [
+      23.561,
+      119.079,
+      290.901
+     ],
+     "lost_path_m": [
+      822.729,
+      960.359,
+      1028.657
+     ],
+     "lost_path_over_budget": [
+      0.762,
+      0.889,
+      0.952
+     ],
+     "both_path_ratio": [
+      0.999,
+      1.154,
+      1.59
+     ],
+     "both_time_ratio": [
+      1.0,
+      1.182,
+      1.684
+     ]
+    }
+   }
+  }
+ },
+ "vs_seek": {
+  "clearance": {
+   "mean": 0.25809375,
+   "ci": [
+    0.24230703125,
+    0.27466328124999995
+   ],
+   "excludes_zero": true,
+   "per_seed": [
+    0.25809375
+   ],
+   "discordant": 0.26440625,
+   "by_family": {
+    "city": {
+     "mean": 0.11390625,
+     "ci": [
+      0.09968359375,
+      0.12797265624999998
+     ],
+     "excludes_zero": true,
+     "per_seed": [
+      0.11390625
+     ],
+     "discordant": 0.12734375
+    },
+    "lakes": {
+     "mean": 0.34046875,
+     "ci": [
+      0.29312109375,
+      0.39141796874999996
+     ],
+     "excludes_zero": true,
+     "per_seed": [
+      0.34046875
+     ],
+     "discordant": 0.34359375
+    },
+    "open": {
+     "mean": 0.30546875,
+     "ci": [
+      0.2696875,
+      0.34219140624999994
+     ],
+     "excludes_zero": true,
+     "per_seed": [
+      0.30546875
+     ],
+     "discordant": 0.30984375
+    },
+    "shore": {
+     "mean": 0.25875,
+     "ci": [
+      0.22749609375000002,
+      0.29140625
+     ],
+     "excludes_zero": true,
+     "per_seed": [
+      0.25875
+     ],
+     "discordant": 0.2640625
+    },
+    "town": {
+     "mean": 0.271875,
+     "ci": [
+      0.23921484375000002,
+      0.30359375
+     ],
+     "excludes_zero": true,
+     "per_seed": [
+      0.271875
+     ],
+     "discordant": 0.2771875
+    }
+   }
+  },
+  "fog": {
+   "mean": 0.21159375,
+   "ci": [
+    0.19825,
+    0.22447578124999995
+   ],
+   "excludes_zero": true,
+   "per_seed": [
+    0.21159375
+   ],
+   "discordant": 0.23903125,
+   "by_family": {
+    "city": {
+     "mean": 0.08125,
+     "ci": [
+      0.066875,
+      0.09531640624999997
+     ],
+     "excludes_zero": true,
+     "per_seed": [
+      0.08125
+     ],
+     "discordant": 0.1384375
+    },
+    "lakes": {
+     "mean": 0.25671875,
+     "ci": [
+      0.21984375,
+      0.29422656249999996
+     ],
+     "excludes_zero": true,
+     "per_seed": [
+      0.25671875
+     ],
+     "discordant": 0.27296875
+    },
+    "open": {
+     "mean": 0.2628125,
+     "ci": [
+      0.23390625,
+      0.2928125
+     ],
+     "excludes_zero": true,
+     "per_seed": [
+      0.2628125
+     ],
+     "discordant": 0.2746875
+    },
+    "shore": {
+     "mean": 0.21859375,
+     "ci": [
+      0.1921875,
+      0.24657421874999993
+     ],
+     "excludes_zero": true,
+     "per_seed": [
+      0.21859375
+     ],
+     "discordant": 0.24328125
+    },
+    "town": {
+     "mean": 0.23859375,
+     "ci": [
+      0.2075,
+      0.2675
+     ],
+     "excludes_zero": true,
+     "per_seed": [
+      0.23859375
+     ],
+     "discordant": 0.26578125
+    }
+   }
+  },
+  "fog_every10": {
+   "mean": 0.21184375,
+   "ci": [
+    0.1986875,
+    0.22496953125
+   ],
+   "excludes_zero": true,
+   "per_seed": [
+    0.21184375
+   ],
+   "discordant": 0.23828125,
+   "by_family": {
+    "city": {
+     "mean": 0.09671875,
+     "ci": [
+      0.08280859374999999,
+      0.1103125
+     ],
+     "excludes_zero": true,
+     "per_seed": [
+      0.09671875
+     ],
+     "discordant": 0.13796875
+    },
+    "lakes": {
+     "mean": 0.25203125,
+     "ci": [
+      0.2159375,
+      0.28875390624999997
+     ],
+     "excludes_zero": true,
+     "per_seed": [
+      0.25203125
+     ],
+     "discordant": 0.26984375
+    },
+    "open": {
+     "mean": 0.2578125,
+     "ci": [
+      0.22780859375,
+      0.2875
+     ],
+     "excludes_zero": true,
+     "per_seed": [
+      0.2578125
+     ],
+     "discordant": 0.278125
+    },
+    "shore": {
+     "mean": 0.2165625,
+     "ci": [
+      0.19,
+      0.24421875
+     ],
+     "excludes_zero": true,
+     "per_seed": [
+      0.2165625
+     ],
+     "discordant": 0.2434375
+    },
+    "town": {
+     "mean": 0.23609375,
+     "ci": [
+      0.20640234375000002,
+      0.26422265624999997
+     ],
+     "excludes_zero": true,
+     "per_seed": [
+      0.23609375
+     ],
+     "discordant": 0.26203125
+    }
+   }
+  },
+  "fog_30m": {
+   "mean": 0.17071875,
+   "ci": [
+    0.15902968750000002,
+    0.18215859375
+   ],
+   "excludes_zero": true,
+   "per_seed": [
+    0.17071875
+   ],
+   "discordant": 0.22415625,
+   "by_family": {
+    "city": {
+     "mean": 0.04453125,
+     "ci": [
+      0.0296875,
+      0.05922265624999998
+     ],
+     "excludes_zero": true,
+     "per_seed": [
+      0.04453125
+     ],
+     "discordant": 0.15796875
+    },
+    "lakes": {
+     "mean": 0.2015625,
+     "ci": [
+      0.17170703125,
+      0.2325
+     ],
+     "excludes_zero": true,
+     "per_seed": [
+      0.2015625
+     ],
+     "discordant": 0.2303125
+    },
+    "open": {
+     "mean": 0.22296875,
+     "ci": [
+      0.19812109375,
+      0.24828515625
+     ],
+     "excludes_zero": true,
+     "per_seed": [
+      0.22296875
+     ],
+     "discordant": 0.25203125
+    },
+    "shore": {
+     "mean": 0.181875,
+     "ci": [
+      0.15982812500000002,
+      0.20578515625
+     ],
+     "excludes_zero": true,
+     "per_seed": [
+      0.181875
+     ],
+     "discordant": 0.228125
+    },
+    "town": {
+     "mean": 0.20265625,
+     "ci": [
+      0.17515234375000002,
+      0.22750781249999996
+     ],
+     "excludes_zero": true,
+     "per_seed": [
+      0.20265625
+     ],
+     "discordant": 0.25234375
+    }
+   }
+  }
+ },
+ "pairs_compared": {
+  "fog-clearance": {
+   "mean": -0.0465,
+   "ci": [
+    -0.0531875,
+    -0.04031093750000001
+   ],
+   "excludes_zero": true,
+   "per_seed": [
+    -0.0465
+   ],
+   "discordant": 0.055875,
+   "by_family": {
+    "city": {
+     "mean": -0.03265625,
+     "ci": [
+      -0.040160156249999995,
+      -0.0253125
+     ],
+     "excludes_zero": true,
+     "per_seed": [
+      -0.03265625
+     ],
+     "discordant": 0.04609375
+    },
+    "lakes": {
+     "mean": -0.08375,
+     "ci": [
+      -0.10609375,
+      -0.06358984375000003
+     ],
+     "excludes_zero": true,
+     "per_seed": [
+      -0.08375
+     ],
+     "discordant": 0.09
+    },
+    "open": {
+     "mean": -0.04265625,
+     "ci": [
+      -0.05921875,
+      -0.028125
+     ],
+     "excludes_zero": true,
+     "per_seed": [
+      -0.04265625
+     ],
+     "discordant": 0.04984375
+    },
+    "shore": {
+     "mean": -0.04015625,
+     "ci": [
+      -0.05734375,
+      -0.0259375
+     ],
+     "excludes_zero": true,
+     "per_seed": [
+      -0.04015625
+     ],
+     "discordant": 0.05078125
+    },
+    "town": {
+     "mean": -0.03328125,
+     "ci": [
+      -0.04359375,
+      -0.02359375
+     ],
+     "excludes_zero": true,
+     "per_seed": [
+      -0.03328125
+     ],
+     "discordant": 0.04265625
+    }
+   }
+  },
+  "fog_every10-fog": {
+   "mean": 0.00025,
+   "ci": [
+    -0.00290703125,
+    0.0032820312499999955
+   ],
+   "excludes_zero": false,
+   "per_seed": [
+    0.00025
+   ],
+   "discordant": 0.042125,
+   "by_family": {
+    "city": {
+     "mean": 0.01546875,
+     "ci": [
+      0.00703125,
+      0.02359375
+     ],
+     "excludes_zero": true,
+     "per_seed": [
+      0.01546875
+     ],
+     "discordant": 0.05703125
+    },
+    "lakes": {
+     "mean": -0.0046875,
+     "ci": [
+      -0.0115625,
+      0.00203125
+     ],
+     "excludes_zero": false,
+     "per_seed": [
+      -0.0046875
+     ],
+     "discordant": 0.0384375
+    },
+    "open": {
+     "mean": -0.005,
+     "ci": [
+      -0.01140625,
+      0.0015664062499999788
+     ],
+     "excludes_zero": false,
+     "per_seed": [
+      -0.005
+     ],
+     "discordant": 0.03375
+    },
+    "shore": {
+     "mean": -0.00203125,
+     "ci": [
+      -0.00890625,
+      0.00515625
+     ],
+     "excludes_zero": false,
+     "per_seed": [
+      -0.00203125
+     ],
+     "discordant": 0.03859375
+    },
+    "town": {
+     "mean": -0.0025,
+     "ci": [
+      -0.00921875,
+      0.003910156249999979
+     ],
+     "excludes_zero": false,
+     "per_seed": [
+      -0.0025
+     ],
+     "discordant": 0.0428125
+    }
+   }
+  },
+  "fog_30m-fog": {
+   "mean": -0.040875,
+   "ci": [
+    -0.04609453125,
+    -0.03596875
+   ],
+   "excludes_zero": true,
+   "per_seed": [
+    -0.040875
+   ],
+   "discordant": 0.076375,
+   "by_family": {
+    "city": {
+     "mean": -0.03671875,
+     "ci": [
+      -0.04875,
+      -0.024996093750000024
+     ],
+     "excludes_zero": true,
+     "per_seed": [
+      -0.03671875
+     ],
+     "discordant": 0.09203125
+    },
+    "lakes": {
+     "mean": -0.05515625,
+     "ci": [
+      -0.0696875,
+      -0.04171875
+     ],
+     "excludes_zero": true,
+     "per_seed": [
+      -0.05515625
+     ],
+     "discordant": 0.09078125
+    },
+    "open": {
+     "mean": -0.03984375,
+     "ci": [
+      -0.05203515625,
+      -0.028746093750000024
+     ],
+     "excludes_zero": true,
+     "per_seed": [
+      -0.03984375
+     ],
+     "discordant": 0.06046875
+    },
+    "shore": {
+     "mean": -0.03671875,
+     "ci": [
+      -0.0475,
+      -0.0265625
+     ],
+     "excludes_zero": true,
+     "per_seed": [
+      -0.03671875
+     ],
+     "discordant": 0.06828125
+    },
+    "town": {
+     "mean": -0.0359375,
+     "ci": [
+      -0.0459375,
+      -0.0259375
+     ],
+     "excludes_zero": true,
+     "per_seed": [
+      -0.0359375
+     ],
+     "discordant": 0.0703125
+    }
+   }
+  },
+  "fog_every10-clearance": {
+   "mean": -0.04625,
+   "ci": [
+    -0.05315625,
+    -0.04009296875
+   ],
+   "excludes_zero": true,
+   "per_seed": [
+    -0.04625
+   ],
+   "discordant": 0.054875,
+   "by_family": {
+    "city": {
+     "mean": -0.0171875,
+     "ci": [
+      -0.023125,
+      -0.01108984375000002
+     ],
+     "excludes_zero": true,
+     "per_seed": [
+      -0.0171875
+     ],
+     "discordant": 0.029375
+    },
+    "lakes": {
+     "mean": -0.0884375,
+     "ci": [
+      -0.1121875,
+      -0.06796875
+     ],
+     "excludes_zero": true,
+     "per_seed": [
+      -0.0884375
+     ],
+     "discordant": 0.09375
+    },
+    "open": {
+     "mean": -0.04765625,
+     "ci": [
+      -0.06375390625,
+      -0.0325
+     ],
+     "excludes_zero": true,
+     "per_seed": [
+      -0.04765625
+     ],
+     "discordant": 0.05359375
+    },
+    "shore": {
+     "mean": -0.0421875,
+     "ci": [
+      -0.05890625,
+      -0.02828125
+     ],
+     "excludes_zero": true,
+     "per_seed": [
+      -0.0421875
+     ],
+     "discordant": 0.0528125
+    },
+    "town": {
+     "mean": -0.03578125,
+     "ci": [
+      -0.0465625,
+      -0.026246093750000022
+     ],
+     "excludes_zero": true,
+     "per_seed": [
+      -0.03578125
+     ],
+     "discordant": 0.04484375
+    }
+   }
+  },
+  "fog_30m-clearance": {
+   "mean": -0.087375,
+   "ci": [
+    -0.09703125,
+    -0.07890390625000002
+   ],
+   "excludes_zero": true,
+   "per_seed": [
+    -0.087375
+   ],
+   "discordant": 0.0954375,
+   "by_family": {
+    "city": {
+     "mean": -0.069375,
+     "ci": [
+      -0.08125,
+      -0.05733984375000002
+     ],
+     "excludes_zero": true,
+     "per_seed": [
+      -0.069375
+     ],
+     "discordant": 0.0825
+    },
+    "lakes": {
+     "mean": -0.13890625,
+     "ci": [
+      -0.17032031250000002,
+      -0.10984375
+     ],
+     "excludes_zero": true,
+     "per_seed": [
+      -0.13890625
+     ],
+     "discordant": 0.14453125
+    },
+    "open": {
+     "mean": -0.0825,
+     "ci": [
+      -0.1034375,
+      -0.06140625
+     ],
+     "excludes_zero": true,
+     "per_seed": [
+      -0.0825
+     ],
+     "discordant": 0.0875
+    },
+    "shore": {
+     "mean": -0.076875,
+     "ci": [
+      -0.09765625,
+      -0.05859375
+     ],
+     "excludes_zero": true,
+     "per_seed": [
+      -0.076875
+     ],
+     "discordant": 0.0853125
+    },
+    "town": {
+     "mean": -0.06921875,
+     "ci": [
+      -0.0846875,
+      -0.05625
+     ],
+     "excludes_zero": true,
+     "per_seed": [
+      -0.06921875
+     ],
+     "discordant": 0.07734375
+    }
+   }
+  }
+ }
+}

@@ -18,7 +18,13 @@ needs_scipy = pytest.mark.skipif(
 )
 
 import grl_snam.sdf_nav as sdf_nav  # noqa: E402
+from grl_snam import nav_native  # noqa: E402
 from grl_snam.tools import sdf_eval  # noqa: E402
+
+#: The fog arm senses through libcvc (pycvc's nav_sense_batch).
+needs_sense = pytest.mark.skipif(
+    not nav_native.HAS_SENSE_BATCH, reason="the fog arm needs pycvc's nav_sense_batch"
+)
 
 HERE = Path(__file__).resolve().parents[1] / "experiments" / "learning_proof"
 MPU = 20.0
@@ -60,7 +66,8 @@ def _drive(H, scene, s, g, arms, ticks=500):
     g_w = grid.to_world(g.numpy().astype(np.float64))
     kinds = [a for a in ("astar", "clearance") if a in arms]
     routes = {a: H.plan_routes(grid, s_w, g_w, a) for a in kinds}
-    fns = H.carrots(arms, grid, type("WS", (), {"scene": scene}), s, g, routes, scale, drive["rr"])
+    fns = H.carrots(arms, grid, type("WS", (), {"scene": scene}), s, g, routes, scale, drive["rr"],
+                    drive["reach_tol"])  # fmt: skip
     model = B.load_arm(H.BEST)
     n = len(s)
     with torch.no_grad():
@@ -70,6 +77,8 @@ def _drive(H, scene, s, g, arms, ticks=500):
     for k, a in enumerate(arms):
         r = {key: np.asarray(v)[k * n : (k + 1) * n] for key, v in d.items()}
         r["clean"] = sdf_eval.clean_reach(r)
+        if isinstance(fns[k], H.FogCarrot):
+            r.update(fns[k].stats())
         out[a] = r
     return out, (model, drive, grid, routes)
 
@@ -92,7 +101,7 @@ def test_a_batched_follower_drives_each_arm_as_it_drives_alone():
     out, (model, drive, grid, routes) = _drive(H, scene, s, g, arms)
     for a in arms:
         fn = H.carrots([a], grid, type("WS", (), {"scene": scene}), s, g, routes, 1.0 / MPU,
-                       drive["rr"])[0]  # fmt: skip
+                       drive["rr"], drive["reach_tol"])[0]  # fmt: skip
         with torch.no_grad():
             e = sdf_eval.seek_drive(model, scene, s, g, carrot_fn=fn, **drive)
         for key in ("reached", "pen_ticks", "gap_m", "path_m"):
@@ -121,3 +130,54 @@ def test_resample_keeps_the_ends_and_the_spacing():
     assert np.allclose(r[0], [0, 0]) and np.allclose(r[-1], [10, 5])
     step = np.linalg.norm(np.diff(r, axis=0), axis=1)
     assert step.max() <= 2.0 + 1e-9 and step.min() > 1.0
+
+
+@needs_scipy
+@needs_sense
+def test_under_fog_the_route_runs_into_the_cup_and_is_planned_again_round_it():
+    """The cup's back is 70 m from the start, past the sensor's 60 m: the first route on belief
+    runs straight through it. Seen on the way in, it blocks the route, and the replan goes round."""
+    H = _mod()
+    scene, s, g = _cup()
+    out, (_, _, grid, _) = _drive(H, scene, s, g, ["seek", "clearance", "fog"])
+    assert not out["seek"]["reached"].any()
+    assert out["clearance"]["clean"].all() and out["fog"]["clean"].all()
+    assert (out["fog"]["replans"] >= 1).all()
+    assert (out["fog"]["path_m"] > out["clearance"]["path_m"]).all()
+    # The first route on belief is about the straight line (140 m); the cup's is longer.
+    assert (out["fog"]["first_route_m"] < 160.0).all()
+    assert (out["fog"]["seen"] > 0).all() and (out["fog"]["seen"] < 1).all()
+
+
+@needs_scipy
+@needs_sense
+def test_a_fog_follower_drives_batched_as_it_drives_alone():
+    H = _mod()
+    scene, s, g = _cup()
+    arms = ["seek", "clearance", "fog"]
+    out, (model, drive, grid, routes) = _drive(H, scene, s, g, arms)
+    fn = H.carrots(["fog"], grid, type("WS", (), {"scene": scene}), s, g, routes, 1.0 / MPU,
+                   drive["rr"], drive["reach_tol"])[0]  # fmt: skip
+    with torch.no_grad():
+        e = sdf_eval.seek_drive(model, scene, s, g, carrot_fn=fn, **drive)
+    for key in ("reached", "pen_ticks", "gap_m", "path_m"):
+        assert np.array_equal(np.asarray(e[key]), out["fog"][key]), key
+    assert np.array_equal(fn.stats()["replans"], out["fog"]["replans"])
+
+
+@needs_scipy
+@needs_sense
+def test_a_belief_that_has_seen_every_wall_plans_p0s_clearance_route():
+    from grl_snam import belief
+
+    H = _mod()
+    scene, s, g = _cup()
+    grid = H.Grid(scene)
+    s_w = grid.to_world(s.numpy().astype(np.float64))
+    g_w = grid.to_world(g.numpy().astype(np.float64))
+    fog = H.FogCarrot(grid, scene.field, s, g, scale=1.0 / MPU, rr=0.15, reach_tol=0.75)
+    fog.lo[:] = np.where(fog.walls > 0, belief.L_OCC, belief.L_FREE).astype(np.float32)
+    fog._plan(range(len(s)), s_w)
+    want = H.plan_routes(grid, s_w, g_w, "clearance")
+    for i in range(len(s)):
+        assert np.allclose(grid.to_world(fog.rc.dense[i]), H.resample(want[i], H.ROUTE_STEP_M))
