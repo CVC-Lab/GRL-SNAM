@@ -15,6 +15,9 @@ could win on these worlds.
   planner's best constant (B0's analogue); **P2**, the learned planner, is then scored against it.
 - §5: libcvc's pieces: what exists, what is missing, and their sizes.
 - §6, **P0 under fog**: the same planner on what the agent has seen, replanned as it sees more.
+- §8, **P1 under fog**, pre-registered and not yet run: the planner's best constant when the map
+  is not known, with a price on the cells the agent has not seen. Its pick is the reference for a
+  learned planner under fog.
 
 (B0–B6 name the coefficient net's experiments, so the planner's are P0–P2.)
 
@@ -242,7 +245,8 @@ Pre-register before it runs:
 
 - **The setting grid** of the `clearance` arm: planning clearance {1.5, 2, 2.5, 3} m × standoff
   {0, 6, 12, 18, 24} m × the carrot {18, 36, 54} m, γ 1.5, planned once: 60 settings. Add the
-  `field` arm at the best standoff if replanning is in question.
+  `field` arm at the best standoff if replanning is in question. (On these worlds 2 and 2.5 m give
+  the same planning grid, §8.1, so 45 of the 60 settings are distinct.)
 - **The pick:** the setting with the most clean reach on the families' validation worlds (the
   validation role, members 10000–10099; 20 a family drawn with seed 0, 64 pairs each, 6,400
   pairs). Ties go to the larger standoff.
@@ -294,7 +298,8 @@ measurement is P0 with the map not known:
   scoring. If fog leaves several points, P1 and P2 are run there. If not, the plants come next
   (`sim_world`'s bicycle already leaves 2.5 points; the Humvee is untested).
 - **Measured (§6):** at 60 m fog costs the planner 4.65 points [4.03, 5.32], above §6.1's 1 point.
-  P1 and P2 under fog are next (§6.4).
+  P1 and P2 under fog are next (§6.4). P1 under fog, and P2's bar under fog, are pre-registered in
+  §8.
 
 ## 5. libcvc: what exists, what is missing
 
@@ -471,10 +476,10 @@ What each arm leaves under the ceiling at 1.5 m, points:
     the price goes into `planner.astar`'s `cost`.
   - The constant to beat is the same raster without learning: a fixed price on unknown cells. Zero,
     the optimistic belief, is the arm measured here.
-- **Next, to pre-register before it runs:**
+- **Next:**
   - **P1 under fog:** §4.1's grid with a constant price on unknown cells added, the sensor at 60 m,
-    picked on validation worlds. Its pick is R under fog.
-  - **P2:** scored against that R, with §4.2's bar.
+    picked on validation worlds. Its pick is R under fog. Pre-registered in §8.
+  - **P2:** scored against that R, with §4.2's bar (§8.5).
   - Neither is run here.
 
 ### 6.5 Caveats
@@ -533,3 +538,181 @@ are planned with `nav_native` (libcvc's `grid_nav`) when pycvc has it, and with 
 numpy otherwise, which gives the same routes more slowly. The fog run drove five arms a world, the
 three fog arms sensing every tick through libcvc's `sense_batch` (which the fog arms need). It
 took 2 h 37 min on 20 processes on a loaded box, about 6 minutes a world per process.
+
+## 8. P1 under fog: the planner's best constant when the map is not known
+
+Pre-registered 2026-12-11. This section was pushed before any of its settings drove a validation
+or a test pair, and nothing is trained. It is §4.1's P1 (not run) under §6's fog.
+
+§6 found that not knowing the map costs `clearance` 4.65 points, and that replanning more often
+wins none of them back. P1 under fog asks how much of them the planner's best constant setting
+wins back. It adds one knob, a constant price on the cells the agent has not seen. Its pick is
+**R under fog** ("R" in this section): the reference a learned planner under fog is scored against
+(§8.5).
+
+### 8.1 The setting grid
+
+Each setting is `fog` (§6.1) with four constants changed:
+
+| knob | values | `fog`'s |
+|---|---|---|
+| planning clearance: the planning grid is free where the believed walls clear it | 1.5, 2, 3 m | 3 m |
+| standoff (`clearance_cost`'s `d_safe`, at γ 1.5 a cell) | 0, 6, 12, 18, 24 m | 12 m |
+| carrot: how far along the route the follower looks | 18, 36, 54 m | 36 m |
+| price on a cell the agent has not seen | 0, 0.5, 1, 2 | 0 |
+
+3 × 5 × 3 × 4 = **180 settings**, and `fog` is one of them. One setting serves all five
+families.
+
+- **Planning clearance.** §4.1 lists 1.5, 2, 2.5 and 3 m. On all 100 validation worlds of §8.2:
+  - the cells that do not clear 1.5 m are the wall cells themselves;
+  - those that do not clear 2 m are the wall cells and their four neighbours, and so are those
+    that do not clear 2.5 m;
+  - 3 m adds the diagonals, the 3 × 3 that §6.1 uses.
+
+  So 2.5 m is the same grid as 2 m, and it is left out. On the belief, the planning grid is the
+  believed walls grown by that neighbourhood: none, the four neighbours, or the 3 × 3. The scorer
+  checks on every world that the true walls give the map's grid at the setting's clearance, as
+  §6.1's does at 3 m, and stops otherwise. The replan trigger (§6.1: a cell of the route ahead is
+  blocked) tests the same grid. The drive does not change. The robot is still 3 m, with the same
+  barrier and the same penetration line (1.5 m). Below 3 m the planner may route through gaps that
+  the drive has to squeeze through.
+- **Standoff:** `d_safe` is the standoff over the 2 m cell: 0, 3, 6, 9, 12 cells. As in P0, it is
+  measured from the planning grid's blocked cells, on the believed walls (unknown free). At 0 the
+  route is plain A*, not string-pulled.
+- **Carrot** (L): the follower's nine candidates at L, 8L/9, …, L/9 along the route, its cap at
+  L, and its seek carrot at L (when the belief has no route, and within L of the goal along the
+  route). 36 m is P0's and §6's. The progress window stays 36 m and the line-of-sight test 16
+  points. At 54 m the carrot is still inside the 60 m sensor.
+- **The price on unseen cells** (p) is the new knob. It is added to `planner.astar`'s cost raster,
+  through `route.plan_clearance_route`, on every cell the row's sensor has not yet seen
+  (`sense_batch`'s `seen` plane), on top of the standoff surcharge.
+  - A move into a seen free cell costs 1 grid step (√2 diagonally); a move into an unseen cell
+    costs 1 + p (√2 + p).
+  - At p = 1, a straight line through what the agent has not seen costs twice as much as the same
+    line through what it has seen; at p = 2, three times.
+  - p = 0 is §6's optimistic belief.
+  - The price never forbids a cell, and the route still runs to the goal through the unknown. A
+    positive price makes the planner prefer ways it has seen to be open over a shorter line into
+    what it has not seen.
+- **Unchanged from §6.1:**
+  - the sensor: `sim_world`'s, 60 m, 240 rays all round;
+  - the belief: log-odds, unknown everywhere at the start;
+  - the replan trigger, and a new plan every 10 ticks while the belief has no route;
+  - the drive: the seek drive at the best constant, 1000 ticks, arrival within 15 m, clean reach;
+  - what stays the truth: the drive's SDF and the follower's line of sight.
+
+### 8.2 The pick
+
+- **Worlds and pairs:** the families' validation role (members 10000–10099). From each family, 20
+  worlds are drawn with seed 0 (`worlds.sample_worlds`). On each world, 64 pairs are drawn with
+  seed 0 (`worlds.world_pairs`, 300–600 m apart, as B2 draws them). That is 100 worlds and 6,400
+  pairs, and every setting drives the same pairs. Each world also drives `seek` and `clearance` on
+  the map as references; they are not candidates.
+- **The pick is the setting with the most clean reach** over the 6,400 pairs. Ties go to the
+  larger standoff, then to the lower price, then to the larger planning clearance, then to the
+  carrot nearer 36 m, then to the shorter carrot. The pick is **R**.
+- **Checks:** a world's settings drive in batches (the beliefs take about 35 MB a setting a
+  world). On each world, one setting drawn at random is driven alone again and must match bit for
+  bit (§2.1).
+- **R is recorded first.** R and every setting's validation reach are committed and pushed before
+  any test pair is driven under P1.
+- **Seen before:**
+  - Validation worlds have been driven before, by B0 (constants) and by B2 (its picks).
+  - Five of these 100 were driven by §6.1's smoke: `3b50fe577e9e` (`open`), `2703e77a460e`
+    (`lakes`), `3f7940a2ec4d` (`town`), `8302769eaaa6` (`city`) and `46b7bcdd77f3` (`shore`). The
+    smoke drew other pairs (seed 4242) and drove `seek`, `clearance` and `fog` on them. The second
+    smoke (the descriptive arms) drove the other five.
+  - No setting here was chosen from those drives.
+  - The first three knobs are §4.1's, written before any fog run. The prices were chosen after
+    §6's test results, which showed where fog loses (§6.3). No price was tried on any pair.
+
+### 8.3 Scored once on the test pairs
+
+On B2's 32,000 test pairs, the seek drive at the best constant, 1000 ticks:
+
+| arm | the route | |
+|---|---|---|
+| `seek` | none (B2's drive) | must give B2's `best`, pair for pair |
+| `clearance` | P0's, on the map | must give P0's `pairs_seek.npz`, pair for pair |
+| `fog` | §6's | must give §6's `pairs_fog.npz`, pair for pair |
+| **R** | P1's pick, under fog | **the measurement** |
+| `R0` | R's clearance, standoff and carrot at price 0; driven only if R's price is not 0 | descriptive: the price's share |
+| `R_map` | R's clearance, standoff and carrot on the true map, planned once | descriptive |
+
+If R is `fog`'s own setting (3 m, 12 m, 36 m, price 0), then R is `fog` and R − `fog` is 0 by
+definition. No test pair is then driven for P1, and P2's bar is against `fog`.
+
+**What is reported:**
+
+- All 180 settings' validation reach, per family, and each knob's values with the other three at
+  R's. The pick's validation reach is the most of 180 on 6,400 pairs, so it overstates R; only
+  the test numbers are results.
+- The test levels, per family.
+- **R − `fog`, the primary number**, with §2.1's interval (each family's 100 worlds, then each
+  drawn world's 64 pairs, 2000 draws, seed 0), and per family.
+- R − `clearance` (on the map) and R − `seek`. Where `R0` was driven, `R0` − `fog` (the planner's
+  setting) and R − `R0` (the price). `R_map` − `clearance` (R's setting with the map known).
+  These are descriptive.
+- What R leaves under §6.1's ceilings: a route at 3 m no longer than the drive covers in its time,
+  and a route at 1.5 m.
+- For R, §6.3's analysis: the replans, the share of the world seen, and on the pairs that
+  `clearance` reaches and R misses, the distance left and the distance driven.
+
+**How it is read:**
+
+- R − `fog` is how much of fog's cost (4.65 points) the planner's best constant wins back. It
+  has no bar. R is the reference whatever it gives.
+- The room left for a learned planner under fog is what R leaves under the route ceiling at
+  1.5 m (`fog` leaves 6.1 points). **If R leaves under 1 point, P2 is not run under fog**: the null
+  would be built in, as in §4.2.
+- If R's price is above 0 and R − `R0` lies above 0, a price on unseen cells is worth something
+  even as one constant. A learned cost raster (§8.5) would set that price cell by cell.
+
+### 8.4 The cost
+
+- **What a fog setting costs.** §6's run took 5.7 minutes a world per process for five arms (the
+  chunks of 25 worlds took 2 h 23 min to 2 h 37 min, on 20 processes, the box loaded). Three of
+  the five were fog arms. P0's five arms without fog took 3.3 minutes a world, about 0.65 an
+  arm. So one fog setting is about 1.5 minutes a world on a loaded box. On a quieter box, §6.1's
+  smoke drove `seek`, `clearance` and `fog` in about 25 s a world.
+- **The validation sweep:** 180 settings × 100 worlds × 1.5 minutes is about **450 CPU-hours**:
+  about 23 hours on 20 processes on a loaded box, or about 6 at the smoke's pace.
+  - The estimate is at price 0. A price above 0 makes A*'s straight-line heuristic looser, so a
+    replan expands more cells. That cost has not been measured.
+- **The test scoring:** at most three fog arms (`fog`, R, `R0`) and three arms without fog, as in
+  §6's run: about 2.5 hours on 20 processes.
+- **The code, before the sweep** (in `planner_headroom.py`, about 150 lines and their tests):
+  - the four knobs on `FogCarrot` and `RouteCarrot`;
+  - the price as an extra cost raster in `route.plan_clearance_route`;
+  - `Grid.blocked_of` at the three clearances, with the per-world check;
+  - `score` on the validation pairs above, the settings in batches;
+  - a pick step that writes R.
+
+  The code is committed and pushed before the sweep, and the sweep runs from that commit.
+
+### 8.5 P2 under fog: the bar
+
+As §4.2, with R under fog as R:
+
+- **The learner** prices cells from what the agent has seen: the believed walls, the cells seen
+  free, the cells not seen, and its pair. Its output goes into `planner.astar`'s cost raster. It
+  uses R's sensor, trigger, retry and follower, and R's clearance and carrot. It may not read the
+  true map; a learner that does is not under fog. Which learner it is, and how it trains, are
+  P2's to pre-register.
+- **Worlds:** trained on the families' training role, picked on P1's validation worlds, never on
+  a test world.
+- **Arms:** `trained`; `untrained` (its initialisation, which must give R pair for pair: for a
+  cost raster, R's standoff surcharge and R's constant price on every unseen cell); R; `fog`;
+  `seek`.
+- **The pass bar (primary): `trained` − R.** Clean reach on the seek drive at the best constant,
+  1000 ticks, under R's fog, on the 32,000 test pairs. The interval is B2's three-level bootstrap
+  (training seeds, then each family's worlds, then each world's pairs). It passes if the
+  interval's lower end is above 0.
+  - Because `untrained` gives R, a pass beats both the untrained arm and the best constant.
+  - A learner that cannot start at R scores its own `untrained` as well. It passes only if both
+    `trained` − R and `trained` − `untrained` have lower ends above 0.
+- **Also reported, no bar:** `trained` − `fog`, per family, and what `trained` leaves under the
+  1.5 m ceiling.
+- **Stated in advance:** `trained` − R cannot exceed what R leaves under the route ceiling at
+  1.5 m (6.1 points at `fog`'s setting).
