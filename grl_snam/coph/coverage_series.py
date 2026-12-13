@@ -460,7 +460,14 @@ def draw_curve(result, key, label, pct, path):
     values = [
         m + d * sgn for pts in series.values() for p in pts if p for m, d in [p] for sgn in (-1, 1)
     ]
-    if not values:
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    if not values:  # still a chart, so the report's links hold
+        Path(path).write_text(
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 60" width="560" height="60" '
+            f'font-family="sans-serif" font-size="12"><text x="8" y="20">{_escape(label)}</text>'
+            '<text x="8" y="44" fill="#6b665e">no episode has a value yet</text></svg>\n',
+            encoding="utf-8",
+        )
         return
     lo, hi = min(values), max(values)
     if hi - lo < 1e-9:
