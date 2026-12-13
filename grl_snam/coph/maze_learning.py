@@ -102,7 +102,17 @@ def maze_route(atlas,x,context,step):
         if np.linalg.norm(p-q)>=.65:break
     if np.linalg.norm(q-nodes[target_node])<1 and corridor_clear(q,nodes[target_node],nodes=layout[0],edges=edges) and obstacle_clear(q,nodes[target_node],obstacles):target=nodes[target_node]
     # Fixed .1 m grid targets preserve state derivatives away from grid switches.
-    target=np.round(np.asarray(target)/.1)*.1
+    raw=np.asarray(target,dtype=float);target=np.round(raw/.1)*.1
+    if not corridor_clear(q,target,nodes=layout[0],edges=edges) or not obstacle_clear(q,target,obstacles):
+        # grl_snam.coph: local change 11 (VENDORED.md). Beside a wall's end the snap can move a clear
+        # waypoint so that the line to it falls within the clearance; with route_snap_fallback set,
+        # the nearest clear corner of the waypoint's .1 m grid cell, then the waypoint itself, is taken.
+        fallback=None
+        if context.get('route_snap_fallback'):
+            corner=np.floor(raw/.1)*.1
+            cells=sorted((corner+np.array(d) for d in ((0.,0.),(.1,0.),(0.,.1),(.1,.1))),key=lambda p:float(np.linalg.norm(p-raw)))
+            fallback=next((p for p in (*cells,raw) if corridor_clear(q,p,nodes=layout[0],edges=edges) and obstacle_clear(q,p,obstacles)),None)
+        if fallback is not None:target=fallback
     if not corridor_clear(q,target,nodes=layout[0],edges=edges) or not obstacle_clear(q,target,obstacles):
         return tensor(q),finish(dict(no_route=True,route_reason='unsafe_connector',route_expansions=expanded,route_changed=True,blocked_edges=list(blocked),route_nodes=ids,waypoint=q.tolist()))
     changed=ids!=context.get('route_nodes') or list(blocked)!=context.get('blocked_edges')

@@ -461,7 +461,7 @@ def episodes(tmp_path_factory):
     """The three default arms at 60 steps with SPILLS: each live through the feed (its messages
     and its episode file), and the run file baked from them."""
     mp = pytest.MonkeyPatch()
-    mp.setattr(C, "draw_spills", lambda seed: [dict(s) for s in SPILLS])
+    mp.setattr(C, "draw_spills", lambda seed, nodes=None: [dict(s) for s in SPILLS])
     root = tmp_path_factory.mktemp("coph-coverage")
     out = {}
     try:
