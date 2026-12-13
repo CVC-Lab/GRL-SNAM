@@ -167,6 +167,57 @@ draw for draw. Each claim's evidence breaks the difference down per family (with
 interval) and per world. The text lists each family and each world in no family (a data world);
 `--by-world` lists every world.
 
+## Run collections: the episodes in libcvc's reader
+
+libcvc's run-collection reader (libcvc `docs/NAV_LAB.md`, Run collections) opens many episodes and
+trainings as one table, each episode keyed by the world it ran on, with the world's parameters as
+columns (`world.amp_m`, `world.buildings`, ...). Its scrubber replays an episode from its run log.
+`experiments/learning_proof/b2_family_training.py` writes both formats, from the same drive that
+scores:
+
+- **`score --run-log DIR`** also writes a `cvc.nav.run_log/v1` (`DIR/<short id>.cvcrun`) for each
+  world of a log sample.
+  - The sample: `--log-worlds` of each family's worlds of the role (default 4), drawn with
+    `--log-seed` (`worlds.sample_worlds`, in the role's order).
+  - Each log has the first `--log-pairs` pairs (default 16) as agents, and the arms
+    `--log-arm` names, side by side. The default is the best constant, and seed 0's pick and
+    own-mean constant of each net.
+  - Every tick holds each agent's pose in metres, its goal, arrival, its footprint, and the
+    drive's telemetry: the coefficients it drove with (`tel.alpha`, `tel.beta`, `tel.gamma`),
+    its clearance (`tel.clear_m`) and whether it was past the penetration threshold
+    (`tel.pen`).
+  - The header names the world as libcvc's generated-world node does: `world.id`,
+    `world.spec`, `world.digest`, with its family, member, split and role. The seed is the pair
+    seed, exact.
+  - The log is recorded from the scoring drive itself (`sdf_eval.seek_drive`'s `on_tick`), so
+    its outcomes are the scores'. `--only-logged` scores only the sample's worlds, and `--check
+    DIR` stops unless every number is the same bits as the chunks in `DIR`.
+- **`runs-index --out DIR`** writes the collection:
+  - `DIR/index.jsonl` (`cvc.nav.runs/1`) has a training per run, its history copied to
+    `DIR/trainings/`, and an episode per scorer, world, pair and arm of the score chunks. Each
+    episode has its metrics, the world's id, family, member and role, the arm's net, kind,
+    training and checkpoint, and, where a run log holds it, the log and its arm and agent.
+  - The pairing keys are the world, the pair seed, the pair and the scorer, so a contrast pairs
+    a net with the constant on the same pairs of one scorer.
+  - The family files are copied to `DIR/families/`, so the reader resolves every world id to its
+    spec.
+  - `--all` lists every scored world; without it, the logged worlds only. `--arm` patterns pick
+    the arms (default: the best constant, each net's picks and own-mean constants).
+
+```bash
+X=experiments/learning_proof/b2_family_training.py
+python $X score $SPLITS --scorer seek --chunk 0 --chunks 1 --cache $CACHE --arm ... \
+  --run-log col/logs --only-logged --check score/seek --out col/score/seek/0.npz
+python $X runs-index $SPLITS --seek score/seek --native score/native --logs col/logs --runs runs \
+  --out col
+cvc nav runs ls col          # libcvc's CLI; pycvc.nav_runs_episodes(["col"], "...") in Python
+```
+
+The run log reader is in every pycvc since the run log (4.0.15 included), and the tests read the
+logs back with it. The collection reader (`pycvc.nav_runs_*`, `cvc nav runs`) is libcvc's RC1. No
+release carries it yet, so `tests/test_nav_runs.py` checks the index with it only when the pycvc
+has it, and skips that part otherwise.
+
 ## The scrub pages
 
 A generated world's record in a deploy keeps its id and digest (the generated_world node publishes

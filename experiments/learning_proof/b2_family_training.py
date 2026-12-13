@@ -19,6 +19,13 @@ Subcommands:
   difference with a 95% percentile interval from a three-level bootstrap: the training seeds,
   then each family's worlds, then each drawn world's pairs, all with replacement. With
   ``--arms-dir``, one ``grl_snam.arms/v1`` table per training run for ``grl-snam learn-report``.
+- ``score --run-log DIR``: also a ``cvc.nav.run_log/v1`` per world of a log sample (``--log-worlds``
+  of each family, drawn with ``--log-seed``), its first ``--log-pairs`` pairs and the ``--log-arm``
+  arms, recorded from the scoring drive itself; ``--only-logged`` scores only those worlds, and
+  ``--check DIR`` stops unless every number is the same bits as DIR's chunks.
+- ``runs-index``: a ``cvc.nav.runs/1`` collection (libcvc's run-collection reader) of the score
+  chunks' episodes, the run logs and the training histories
+  (``docs/training-on-generated-worlds.md``, Run collections).
 - ``routes``: which test pairs have a route at all at the robot's clearance (start and goal in one
   region of the grid where the SDF clears 3 m), and where the pairs the best constant misses go:
   no route, reached by ``sim_world``'s escape, or neither (§13.4's "where next").
@@ -64,6 +71,9 @@ EXTRA = (
     ("final-untrained", "final", "untrained"),
 )
 NETS = ("state", "base")
+#: The arms a run log records by default: the best constant and, of each net, seed 0's pick and
+#: own-mean constant.
+LOG_ARMS = ("best", "*.trained.0", "*.ownmean.0")
 
 
 def family_name(split_path: str) -> str:
@@ -207,7 +217,7 @@ def load_arm(spec: str, like=None):
     return load_arm_model(ArmSpec("arm", spec), like=like)
 
 
-def seek_arms(models, ws, starts, goals, drive: dict) -> list[dict]:
+def seek_arms(models, ws, starts, goals, drive: dict, on_tick=None) -> list[dict]:
     """Every arm on ``ws``'s pairs in one seek drive: arm ``k``'s rows are block ``k``, through
     its net alone (``sdf_nav.RowBlocks``), all on the world's field. A net's matmul rounds by its
     batch, so each net sees only its own rows; the field's sampling and the rollout are per row,
@@ -221,8 +231,126 @@ def seek_arms(models, ws, starts, goals, drive: dict) -> list[dict]:
     K, n = len(models), len(starts)
     with torch.no_grad():
         d = sdf_eval.seek_drive(sdf_nav.RowBlocks(models, [n] * K), ws.scene, starts.repeat(K, 1),
-                                goals.repeat(K, 1), **drive)  # fmt: skip
+                                goals.repeat(K, 1), on_tick=on_tick, **drive)  # fmt: skip
     return [{k: np.asarray(v)[j * n : (j + 1) * n] for k, v in d.items()} for j in range(K)]
+
+
+# --------------------------------------------------------------------------- run logs
+
+
+def log_sample(test, names, n: int, seed: int) -> list:
+    """The worlds a run log is written for: ``n`` of each family's worlds of the role, drawn with
+    ``seed`` (``worlds.sample_worlds``, in the role's order), family by family."""
+    from grl_snam import worlds as W
+
+    out = []
+    for fam in dict.fromkeys(w.family for w in test.worlds):
+        out += W.sample_worlds([w for w in test.worlds if w.family == fam], n, seed)
+    return out
+
+
+def log_arms(arms, patterns) -> list[str]:
+    """The arms a run log records: those matching any of ``patterns`` (shell-style), in order."""
+    from fnmatch import fnmatchcase
+
+    return [a for a in arms if any(fnmatchcase(a, p) for p in patterns)]
+
+
+class SeekRecorder:
+    """Every tick of a batched seek drive (:func:`seek_arms`), for the logged arms' first ``pairs``
+    rows: the values :data:`grl_snam.learning.nav_runs.SEEK_AGENT_COLUMNS` names, in metres."""
+
+    def __init__(self, arm_index, n, pairs, *, scene, starts, goals, rr, pen_at):
+        import torch
+
+        self.rows = torch.cat([torch.arange(j * n, j * n + pairs) for j in arm_index])
+        self.A, self.P = len(arm_index), pairs
+        self.scale, self.center = float(scene.scale), np.asarray(scene.center, np.float64)
+        self.goals = goals[:pairs].cpu().numpy() / self.scale + self.center
+        self.starts_m = starts[:pairs].cpu().numpy() / self.scale + self.center
+        self.rr_m, self.pen_at = rr / self.scale, pen_at
+        d = (goals - starts)[:pairs].cpu().numpy()
+        self.heading = np.arctan2(d[:, 1], d[:, 0]).astype(np.float64)
+        self.start_heading = self.heading.copy()
+        self.heading = np.tile(self.heading, self.A)
+        self.ticks, self.arrived = [], []
+
+    def __call__(self, d) -> None:
+        r = self.rows
+        o = d["o"][r].cpu().numpy().astype(np.float64)
+        v = d["v"][r].cpu().numpy().astype(np.float64)
+        live = d["live"][r].cpu().numpy()
+        done = d["done"][r].cpu().numpy()
+        speed = np.hypot(v[:, 0], v[:, 1])
+        moving = speed > 1e-9
+        self.heading = np.where(moving, np.arctan2(v[:, 1], v[:, 0]), self.heading)
+        clr = d["clear"][r].cpu().numpy().astype(np.float64)
+        coef = [np.where(live, d[k][r].cpu().numpy(), np.nan) for k in ("alpha", "beta", "gamma")]
+        xy = o / self.scale + self.center
+        g = np.tile(self.goals, (self.A, 1))
+        diam = 2.0 * self.rr_m
+        cols = np.stack([xy[:, 0], xy[:, 1], self.heading, speed / self.scale, g[:, 0], g[:, 1],
+                         done.astype(np.float64), np.full_like(speed, diam),
+                         np.full_like(speed, diam), np.full_like(speed, np.nan), *coef,
+                         clr / self.scale, (live & (clr < self.pen_at)).astype(np.float64)], 1)  # fmt: skip
+        self.ticks.append(cols.astype(np.float32).reshape(self.A, self.P, -1))
+        self.arrived.append(done.reshape(self.A, self.P).sum(1).astype(np.float32)[:, None])
+
+
+def write_seek_log(path, rec: SeekRecorder, *, names, specs, got, arm_index, w, ws, spec_text,
+                   split_id, family_name_, drive, pair_seed, pairs_total):  # fmt: skip
+    """The run log of one world's logged arms and pairs, from :class:`SeekRecorder`'s ticks, closed
+    with each arm's numbers from the drive's own result (``got``)."""
+    import hashlib
+    import subprocess
+
+    from grl_snam.learning.nav_runs import RunLogWriter
+    from grl_snam.tools.sdf_eval import clean_reach
+
+    arms = []
+    for j in arm_index:
+        spec = specs[names[j]]
+        a = {"name": names[j], "meta": {"spec": spec}}
+        if not spec.startswith("const:") and os.path.isfile(spec):
+            a["uri"] = os.path.abspath(spec)
+            a["sha256"] = hashlib.sha256(Path(spec).read_bytes()).hexdigest()
+        arms.append(a)
+    P = rec.P
+    world = {"world.id": w.id, "world.spec": spec_text, "world.digest": ws.digest,
+             "world.family": w.family, "world.member": w.index, "world.split": split_id,
+             "world.role": "test", "world.family_name": family_name_,
+             "world.blocked": ws.info.get("blocked")}  # fmt: skip
+    S = rec.scale
+    settings = {"nav.robot_radius_m": drive["rr"] / S, "nav.d_hat": drive["d_hat"],
+                "nav.dt": drive["dt"], "nav.vmax_mps": drive["vmax"] / S, "nav.nsub": drive["nsub"],
+                "nav.carrot_m": drive["carrot"] / S, "nav.reach_m": drive["reach_tol"] / S,
+                "nav.ticks": drive["ticks"], "metres_per_unit": 1.0 / S}  # fmt: skip
+    try:
+        commit = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True,
+                                cwd=os.path.dirname(os.path.abspath(__file__))).stdout.strip()  # fmt: skip
+    except OSError:
+        commit = ""
+    meta = {"writer": "GRL-SNAM experiments/learning_proof/b2_family_training.py score --run-log",
+            "commit": commit, "drive": "the seek drive (grl_snam.tools.sdf_eval.seek_drive)",
+            "pair_seed": int(pair_seed), "pairs": list(range(P)), "of_pairs": int(pairs_total),
+            "unit": f"{w.short}:<pair>"}  # fmt: skip
+    cx, cy = rec.center
+    writer = RunLogWriter(
+        path, arms=arms, starts=rec.starts_m, goals=rec.goals, heading=rec.start_heading,
+        dt=drive["dt"], scale=S, center=(cx, cy), seed=pair_seed, scene=f"generated:{w.short}",
+        plant="point", world=world, settings=settings, meta=meta,
+    )  # fmt: skip
+    for k, t in enumerate(rec.ticks):
+        writer.tick(t, rec.arrived[k])
+    stats = []
+    for j in arm_index:
+        dj = {k: np.asarray(v)[:P] for k, v in got[j].items()}
+        cl = clean_reach(dj)
+        stats.append({"n_vehicles": P, "arrived": int(dj["reached"].sum()),
+                      "clean": int(cl.sum()), "penetrated": int((dj["pen_ticks"] > 0).sum()),
+                      "gap_m_mean": float(np.mean(dj["gap_m"])), "ticks": len(rec.ticks),
+                      "dt_s": float(drive["dt"]), "seed": int(pair_seed)})  # fmt: skip
+    return writer.end(stats)
 
 
 def native_drive(model, ws, starts, goals, drive: dict, ticks: int, tmp: str) -> dict:
@@ -283,6 +411,15 @@ def score_cmd(args) -> int:
     t0 = time.time()
     split, test, names = role_worlds(args.split, args.role)
     mine = [w for k, w in enumerate(test.worlds) if k % args.chunks == args.chunk]
+    logged = set()
+    if args.run_log:
+        if args.scorer != "seek":
+            raise SystemExit("--run-log records the seek drive (sim_world writes no ticks here)")
+        sample = log_sample(test, names, args.log_worlds, args.log_seed)
+        logged = {w.id for w in sample}
+        if args.only_logged:
+            mine = [w for k, w in enumerate(sample) if k % args.chunks == args.chunk]
+    fam_split = {p.family_id: p.id for p in getattr(split, "splits", [split])}
     scale = 1.0 / 20.0
     ticks = args.ticks or (1000 if args.scorer == "seek" else 3000)
     drive = drive_settings(scale, 1000 if args.scorer == "native" else ticks)
@@ -317,8 +454,15 @@ def score_cmd(args) -> int:
         starts_m.append(s.cpu().numpy() / scale + [cx, cy])
         goals_m.append(g.cpu().numpy() / scale + [cx, cy])
         pair_world.append(np.full(len(s), i, np.int32))
+        rec = None
+        if w.id in logged:
+            from grl_snam.tools.coef_eval import pen_threshold
+
+            arm_index = [arms.index(a) for a in log_arms(arms, args.log_arm or LOG_ARMS)]
+            rec = SeekRecorder(arm_index, len(s), min(args.log_pairs, len(s)), scene=ws.scene,
+                               starts=s, goals=g, rr=drive["rr"], pen_at=pen_threshold(drive["rr"]))  # fmt: skip
         if args.scorer == "seek":
-            got = seek_arms([models[a] for a in arms], ws, s, g, drive)
+            got = seek_arms([models[a] for a in arms], ws, s, g, drive, on_tick=rec)
             # One arm, drawn per world, driven alone again: the batch must be it, bit for bit.
             rng = np.random.default_rng([args.pair_seed, int(w.id[:8], 16)])
             k = int(rng.integers(0, len(arms)))
@@ -328,6 +472,16 @@ def score_cmd(args) -> int:
                 if not np.array_equal(np.asarray(e[key]), got[k][key]):
                     raise RuntimeError(f"world {w.short}: arm {arms[k]} batched and alone differ")
             verified.append(arms[k])
+            if rec is not None:
+                lp = write_seek_log(
+                    Path(args.run_log) / f"{w.short}.cvcrun", rec, names=arms,
+                    specs=dict((n, sp) for n, _, sp in specs), got=got, arm_index=arm_index, w=w,
+                    ws=ws, spec_text=split.spec(w), split_id=fam_split.get(w.family, ""),
+                    family_name_=names.get(w.family, ""), drive=drive, pair_seed=args.pair_seed,
+                    pairs_total=len(s),
+                )  # fmt: skip
+                print(f"  run log {lp} ({len(arm_index)} arms, {rec.P} pairs, "
+                      f"{len(rec.ticks)} ticks)", flush=True)  # fmt: skip
         for j, a in enumerate(arms):
             if args.scorer == "seek":
                 d = got[j]
@@ -358,7 +512,31 @@ def score_cmd(args) -> int:
     np.savez_compressed(args.out, **out)
     print(f"{args.scorer} chunk {args.chunk}/{args.chunks}: {len(mine)} worlds, "
           f"{len(out['pair_world'])} pairs, {len(arms)} arms ({time.time() - t0:.0f}s)")  # fmt: skip
+    if args.check:
+        check_against(args.out, args.check)
     return 0
+
+
+def check_against(path, ref_dir) -> None:
+    """Every arm and number of the chunk at ``path`` that the chunks in ``ref_dir`` also have,
+    world by world and pair by pair, must be the same bits; stops otherwise."""
+    mine = Scored([path])
+    ref = Scored(glob.glob(os.path.join(ref_dir, "*.npz")))
+    where = {w["id"]: np.flatnonzero(ref.pair_world == i) for i, w in enumerate(ref.worlds)}
+    n_cmp = 0
+    for i, w in enumerate(mine.worlds):
+        if w["id"] not in where:
+            raise SystemExit(f"--check: world {w['id'][:12]} is not in {ref_dir}")
+        a_idx, b_idx = np.flatnonzero(mine.pair_world == i), where[w["id"]]
+        if not np.array_equal(mine.starts_m[a_idx], ref.starts_m[b_idx]):
+            raise SystemExit(f"--check: world {w['id'][:12]}: other pairs")
+        for key in mine.v:
+            if key not in ref.v:
+                continue
+            if not np.array_equal(mine.v[key][a_idx], ref.v[key][b_idx], equal_nan=True):
+                raise SystemExit(f"--check: world {w['id'][:12]}: {key} differs from {ref_dir}")
+            n_cmp += 1
+    print(f"--check: {len(mine.worlds)} worlds, {n_cmp} arrays the same bits as {ref_dir}")
 
 
 # --------------------------------------------------------------------------- report
@@ -595,6 +773,154 @@ def write_arms_tables(sc: Scored, args) -> None:
             print(f"wrote {p}")
 
 
+# --------------------------------------------------------------------------- the run collection
+
+#: The index's metrics: their units and which way is better.
+RUN_METRICS = {
+    "clean_reach": {"better": "higher"}, "reach": {"better": "higher"},
+    "gap_m": {"unit": "m", "better": "lower"}, "min_clear_m": {"unit": "m", "better": "higher"},
+    "pen_ticks": {"better": "lower"}, "path_m": {"unit": "m"},
+    "time_s": {"unit": "s", "better": "lower"},
+    "alpha": {}, "beta": {}, "gamma": {},
+}  # fmt: skip
+#: The arms the index lists by default (the brief's: each net's pick and own-mean constant, and
+#: the best constant).
+INDEX_ARMS = ("best", "*.trained.*", "*.ownmean.*")
+
+
+def _arm_parts(name: str) -> dict:
+    """``state.trained.3`` -> net, arm kind, training seed; a constant's name -> ``const``.
+    (``kind`` is the reader's own cell: episode or training.)"""
+    parts = name.split(".")
+    if len(parts) == 3 and parts[2].isdigit():
+        return {"net": parts[0], "arm_kind": parts[1], "training_seed": int(parts[2])}
+    return {"net": "", "arm_kind": "const"}
+
+
+def _checkpoint(spec: str, run: dict | None):
+    """The training step an arm's checkpoint is: a ``stepNNNNNN.pt`` its step, the pick
+    (``best_heldout.pt``) and an own-mean constant the run's pick, the last (``coef_sdf.pt``) its
+    steps; None for a constant of no run."""
+    import re
+
+    if run is None:
+        return None
+    m = re.search(r"step(\d+)\.pt$", spec)
+    if m:
+        return int(m.group(1))
+    if spec.endswith("best_heldout.pt") or spec.startswith("const:"):
+        return run.get("pick")
+    if spec.endswith(".pt"):
+        return run.get("steps")
+    return None
+
+
+def runs_index_cmd(args) -> int:
+    """A ``cvc.nav.runs/1`` collection in ``--out``: ``index.jsonl`` lists the trainings (their
+    histories copied to ``trainings/``) and the episodes, one per (scorer, world, pair, arm) of the
+    score chunks, each with its metrics and, for the worlds and pairs a run log holds, the log and
+    its arm and agent. The family files are copied to ``families/`` so the reader resolves every
+    world id to its spec. ``--all`` lists every scored world; without it, only the logged ones."""
+    import shutil
+    from fnmatch import fnmatchcase
+
+    from grl_snam.learning.nav_runs import episode_line, runs_header, training_line
+
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    fam_dir = out / "families"
+    fam_dir.mkdir(exist_ok=True)
+    fam_files = []
+    for sp in args.split:
+        here = Path(sp).resolve().parent
+        name = family_name(sp)
+        src = here / f"{name}.family.json"
+        shutil.copyfile(src, fam_dir / src.name)
+        fam_files.append(f"families/{src.name}")
+    # The run logs: each one's world, arms and pairs, from its header line.
+    logs = {}
+    for lp in sorted(glob.glob(os.path.join(args.logs or "", "*.cvcrun"))) if args.logs else []:
+        h = json.loads(Path(lp).open(encoding="utf-8").readline())
+        wid = h["world"]["world.id"]
+        rel = os.path.relpath(lp, out)
+        logs[wid] = {"log": rel, "arms": [a["name"] for a in h["arms"]],
+                     "pairs": list(h["meta"]["pairs"])}  # fmt: skip
+    # The trainings, and each run's pick step.
+    trainings, picks = [], {}
+    if args.runs:
+        tr_dir = out / "trainings"
+        tr_dir.mkdir(exist_ok=True)
+        for hp in sorted(glob.glob(os.path.join(args.runs, "*", "seed*", "history.jsonl"))):
+            net = Path(hp).parent.parent.name
+            seed = int(Path(hp).parent.name[len("seed") :])
+            dst = tr_dir / f"{net}.seed{seed}.history.jsonl"
+            shutil.copyfile(hp, dst)
+            end = [r for r in (json.loads(x) for x in Path(hp).read_text(encoding="utf-8")
+                               .splitlines() if '"end"' in x) if r.get("kind") == "end"]  # fmt: skip
+            pick = end[-1].get("best_step") if end else None
+            hdr = json.loads(Path(hp).open(encoding="utf-8").readline())
+            tid = f"{net}.{seed}"
+            picks[tid] = {"pick": pick, "steps": hdr.get("steps")}
+            trainings.append(training_line({"id": tid, "history": f"trainings/{dst.name}",
+                                            "policy": net, "seed": seed, "role": "train",
+                                            "pick": pick}))  # fmt: skip
+    patterns = args.arm or list(INDEX_ARMS)
+    n_ep, n_logged = 0, 0
+    lines = [runs_header(args.name, metrics=RUN_METRICS, keys=["world", "seed", "pair", "scorer"],
+                         families=fam_files,
+                         producer={"tool": "GRL-SNAM experiments/learning_proof/"
+                                   "b2_family_training.py runs-index"})]  # fmt: skip
+    lines += trainings
+    for scorer, dirs in (("seek", args.seek or []), ("native", args.native or [])):
+        for d in dirs:
+            sc = Scored(glob.glob(os.path.join(d, "*.npz")))
+            m0 = sc.metas[0]
+            dt = float(m0["drive"]["dt"])
+            arms = [a for a in sc.arms if any(fnmatchcase(a, p) for p in patterns)]
+            for i, w in enumerate(sc.worlds):
+                if not args.all and w["id"] not in logs:
+                    continue
+                idx = np.flatnonzero(sc.pair_world == i)
+                lg = logs.get(w["id"]) if scorer == "seek" else None
+                for a in arms:
+                    parts = _arm_parts(a)
+                    ex = {k: sc.v.get(f"{a}.{k}") for k in
+                          ("clean", "reached", "gap_m", "min_clear_m", "pen_ticks", "path_m",
+                           "ticks_to_goal", "alpha", "beta", "gamma")}  # fmt: skip
+                    for k, row in enumerate(idx):
+                        metrics = {"clean_reach": int(ex["clean"][row]),
+                                   "reach": int(ex["reached"][row]),
+                                   "gap_m": float(ex["gap_m"][row]),
+                                   "min_clear_m": float(ex["min_clear_m"][row]),
+                                   "pen_ticks": int(ex["pen_ticks"][row]),
+                                   "path_m": float(ex["path_m"][row])}  # fmt: skip
+                        if ex["ticks_to_goal"] is not None:
+                            metrics["time_s"] = (float(ex["ticks_to_goal"][row]) * dt
+                                                 if ex["reached"][row] else None)  # fmt: skip
+                            for h in ("alpha", "beta", "gamma"):
+                                metrics[h] = float(ex[h][row])
+                        f = {"world": w["id"], "family": w["family"], "family_name":
+                             w["family_name"], "member": w.get("index"), "role": m0["role"],
+                             "policy": a, **parts, "seed": int(m0["pair_seed"]), "pair": k,
+                             "scorer": scorer, "blocked": w.get("blocked"), "digest": w["digest"]}  # fmt: skip
+                        if parts["net"]:
+                            tid = f"{parts['net']}.{parts['training_seed']}"
+                            f["training"] = tid
+                            step = _checkpoint(m0["arms"].get(a, ""), picks.get(tid))
+                            if step is not None:
+                                f["checkpoint"] = step
+                        if lg and a in lg["arms"] and k in lg["pairs"]:
+                            f.update(log=lg["log"], arm=lg["arms"].index(a),
+                                     agent=lg["pairs"].index(k))  # fmt: skip
+                            n_logged += 1
+                        lines.append(episode_line(f, metrics))
+                        n_ep += 1
+    (out / "index.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print(f"{out / 'index.jsonl'}: {len(trainings)} trainings, {n_ep} episodes "
+          f"({n_logged} with a run log, {len(logs)} logs)")  # fmt: skip
+    return 0
+
+
 # --------------------------------------------------------------------------- routes
 
 
@@ -688,6 +1014,16 @@ def main(argv=None) -> int:
     s.add_argument("--arm", action="append", required=True, metavar="NAME=SPEC")
     s.add_argument("--cache", required=True)
     s.add_argument("--out", required=True)
+    s.add_argument("--run-log", metavar="DIR", help="also write a cvc.nav.run_log/v1 for each world "
+                   "of the log sample, DIR/<short id>.cvcrun (the seek drive only)")  # fmt: skip
+    s.add_argument("--log-worlds", type=int, default=4, help="--run-log: worlds per family")
+    s.add_argument("--log-seed", type=int, default=0, help="--run-log: the sample's seed")
+    s.add_argument("--log-pairs", type=int, default=16, help="--run-log: the first N pairs a world")
+    s.add_argument("--log-arm", action="append", metavar="PATTERN",
+                   help=f"--run-log: the arms logged, shell patterns (default {' '.join(LOG_ARMS)})")  # fmt: skip
+    s.add_argument("--only-logged", action="store_true",
+                   help="--run-log: score only the log sample's worlds (their chunk of them)")  # fmt: skip
+    s.add_argument("--check", metavar="DIR", help="compare every number with the chunks in DIR")
     r = sub.add_parser("report", help="the pre-registered comparisons on one scorer's chunks")
     r.add_argument("dir")
     r.add_argument("--boot", type=int, default=2000)
@@ -697,6 +1033,17 @@ def main(argv=None) -> int:
     r.add_argument("--table-boot", type=int, default=1000)
     r.add_argument("--austin", action="store_true",
                    help="DIR holds b1_power.py score chunks of Austin (each pair its own unit)")  # fmt: skip
+    x = sub.add_parser("runs-index", help="a cvc.nav.runs/1 collection of the scored episodes")
+    x.add_argument("--split", action="append", required=True, help="the splits (families beside)")
+    x.add_argument("--seek", action="append", help="a directory of seek-drive score chunks")
+    x.add_argument("--native", action="append", help="a directory of sim_world score chunks")
+    x.add_argument("--logs", help="the run logs' directory (score --run-log)")
+    x.add_argument("--runs", help="the training runs: RUNS/<net>/seed<s>/history.jsonl")
+    x.add_argument("--arm", action="append", metavar="PATTERN",
+                   help=f"the arms listed, shell patterns (default {' '.join(INDEX_ARMS)})")  # fmt: skip
+    x.add_argument("--all", action="store_true", help="every scored world, not only the logged")
+    x.add_argument("--name", default="b3-test")
+    x.add_argument("--out", required=True)
     q = sub.add_parser("routes", help="where the reach the best constant leaves is")
     q.add_argument("--seek", required=True)
     q.add_argument("--native")
@@ -704,7 +1051,8 @@ def main(argv=None) -> int:
     q.add_argument("--json")
     args = ap.parse_args(argv)
     return {"worlds": worlds_cmd, "ownmean": ownmean_cmd, "score": score_cmd,
-            "report": report_cmd, "routes": routes_cmd}[args.cmd](args)  # fmt: skip
+            "report": report_cmd, "routes": routes_cmd,
+            "runs-index": runs_index_cmd}[args.cmd](args)  # fmt: skip
 
 
 if __name__ == "__main__":
