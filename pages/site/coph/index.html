@@ -192,7 +192,7 @@
     <h2>What it does not show</h2>
     <ul>
       <li><b>A held-out result.</b> One floor, three spills a seed, 10 seeds: a mechanism
-      demo.</li>
+      demo. <a href="#ladder">The five floors below</a> run it on more topology.</li>
       <li><b>Which approach is better.</b> At equal sharing the planner and the task-potential
       arms differ by 3&nbsp;±&nbsp;23&nbsp;s, which 10 seeds do not resolve. Nor do they resolve
       the field's gain over shared coverage alone: 16&nbsp;±&nbsp;19&nbsp;s above CoPH and
@@ -209,6 +209,76 @@
   </article>
 </section>
 
+<section class="video" id="ladder">
+  <h2>Demo 2c on five floors</h2>
+  <p class="lead">The same robots, spills and planner on five floors of growing topological
+  complexity: an open room; a 2&nbsp;×&nbsp;2 island, with a loop around it; two islands; three
+  rooms joined one to the next by 1&nbsp;m doorways, with no loop; and six dead-end aisles,
+  1&nbsp;m wide and 6&nbsp;m deep, off a hall. The walls are 0.1&nbsp;m thick. Each floor ran four
+  arms on 10 paired seeds: communication off, coverage messages, coverage messages with CoPH's
+  field packets, and coverage messages with CoPH's learners frozen. That is 200 episodes of up to
+  300&nbsp;s. The yardstick is the shortest pair of routes that covers the floor, planned with the
+  whole floor known.</p>
+  <div class="floors">
+    <figure><img src="floor-open.svg" alt="The open floor: 8 by 6 one-metre blocks with no walls, the two robots' starts in opposite corners" width="408" height="312"><figcaption><b>open</b><br>10 of 10 done · 1.20×</figcaption></figure>
+    <figure><img src="floor-island.svg" alt="The island floor: a two-by-two block island in the middle of the floor" width="408" height="312"><figcaption><b>island</b><br>10 of 10 done · 1.24×</figcaption></figure>
+    <figure><img src="floor-islands.svg" alt="The islands floor: two one-by-two block islands" width="408" height="312"><figcaption><b>islands</b><br>9 of 10 done · 1.33×</figcaption></figure>
+    <figure><img src="floor-rooms.svg" alt="The rooms floor: three rooms joined one to the next by two one-metre doorways" width="408" height="312"><figcaption><b>rooms</b><br>9 of 10 done · 1.45×</figcaption></figure>
+    <figure><img src="floor-aisles.svg" alt="The aisles floor: six dead-end aisles off a hall along one side" width="408" height="312"><figcaption><b>aisles</b><br>4 of 10 done · 1.73×</figcaption></figure>
+  </div>
+  <p class="key">Under each floor, with coverage messages: the episodes done (every block covered
+  and every spill cleaned) within 300&nbsp;s, and the time the robots took to cover the floor as
+  a multiple of the shortest routes'.</p>
+  <p class="chapters"><a href="https://github.com/CVC-Lab/GRL-SNAM/blob/main/docs/coph-ladder/README.md">the
+    results and how they ran</a>
+    · <a href="https://github.com/CVC-Lab/GRL-SNAM/blob/main/docs/coph-ladder/LADDER.md">every
+    arm on every floor</a></p>
+</section>
+
+<section class="grid">
+  <article class="panel">
+    <h2>What it measured</h2>
+    <ul>
+      <li><b>No collisions.</b> In 200 episodes the robots never touched and never hit a wall.
+      Every failure was the 300&nbsp;s limit running out with work left.</li>
+      <li><b>Sharing coverage is what helps.</b> Against no communication, coverage messages
+      cover the floor 42–54&nbsp;s sooner on the open floor, the islands and in the rooms. On the
+      aisles they finish 4 episodes of 10, against none. They cost 62–116&nbsp;kB an
+      episode.</li>
+      <li><b>The field costs bytes</b>: 58–70 times as many as the coverage messages, and it
+      speeds coverage on no floor.</li>
+    </ul>
+  </article>
+
+  <article class="panel ok">
+    <h2>A fix to CoPH's router</h2>
+    <ul>
+      <li><b>The first run stalled on the walled floors.</b> CoPH's maze router snaps its
+      waypoint to a 0.1&nbsp;m grid. Beside a wall's end, the line to the snapped waypoint can
+      fall inside the router's 0.17&nbsp;m clearance. The router then finds no way on, and finds
+      the same at every step, so the robot stays put.</li>
+      <li><b>The fix</b> tries the corners of the waypoint's grid cell, nearest first, before
+      giving up. Only demo 2c turns it on, so the other demos route exactly as before.</li>
+      <li><b>With it</b>, the walled floors' timeouts fell from 63 to 29 of 160, and the router
+      never again found no way on.</li>
+    </ul>
+  </article>
+
+  <article class="panel warn">
+    <h2>What it does not show</h2>
+    <ul>
+      <li><b>Learning within an episode.</b> With CoPH's learners frozen, the robots cover the
+      floors as fast. 1 of 50 paired comparisons excludes zero, about what chance alone
+      gives.</li>
+      <li><b>Learning across episodes.</b> Every episode starts fresh. Nothing carries from one
+      to the next.</li>
+      <li><b>A solved aisles floor.</b> 23 of the 29 remaining timeouts are on the aisles. In
+      10 of all 29, the two robots held each other up for 10&nbsp;s or more, and demo 2c's
+      give-way rule, which is GRL-SNAM's, did not clear it.</li>
+    </ul>
+  </article>
+</section>
+
 <section class="grid two">
   <article class="panel">
     <h2>How GRL-SNAM carries it</h2>
@@ -216,7 +286,8 @@
       <li><a href="https://github.com/CVC-Lab/GRL-SNAM/blob/main/grl_snam/coph/VENDORED.md"><code>grl_snam.coph</code></a>:
       the method's core and the two demos, vendored from CoPH-Sense at <code>c1f1ff3</code>
       (25 modules), with every local change recorded. <code>grl-snam coph crossing|hazard</code>
-      runs them, and <code>grl-snam coph coverage</code> runs demo 2c's paired seeds.</li>
+      runs them, <code>grl-snam coph coverage</code> runs demo 2c's paired seeds, and
+      <code>grl-snam coph ladder</code> runs them on the five floors.</li>
       <li><a href="https://github.com/CVC-Lab/GRL-SNAM/blob/main/grl_snam/ariadne/README.md"><code>grl-snam ariadne coph</code></a>:
       this viewer. It runs the vendored runner live, one process per arm, or replays a run. Its
       panels show each agent's learner, packets and energy ledger, and the learning charts
@@ -232,6 +303,8 @@
       <li><b>Demo 2c's byte budgets.</b> The arms above send without a budget. CoPH's field
       packets are about 60 times the coverage messages' bytes, so the next runs vary the
       budget.</li>
+      <li><b>Learning across episodes.</b> Each episode above starts fresh. The next step is
+      to decide what, if anything, a robot carries from one episode to the next.</li>
       <li><b>CoPH drives the cars</b> (demo 2b, exploratory). One learner per car of libcvc's
       cars template. Its first report is the allocation residual and the ledger, not a
       navigation gain.</li>

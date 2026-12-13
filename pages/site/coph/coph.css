@@ -139,9 +139,28 @@ footer {
 .numbers th, .numbers td { padding: 4px 6px; border-bottom: 1px solid var(--line); text-align: right; }
 .numbers th:first-child { text-align: left; }
 .numbers thead th { color: var(--muted); font-weight: 600; }
+.floors {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
+  margin: 12px 0 8px;
+}
+.floors figure { margin: 0; }
+.floors img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+}
+.floors figcaption { margin-top: 4px; text-align: center; font-size: 0.9rem; color: var(--muted); }
+.floors figcaption b { color: var(--fg); font-weight: 600; }
+.video .key { max-width: 90ch; margin: 4px 0; font-size: 0.9rem; color: var(--muted); }
 @media (max-width: 1000px) {
   .grid, .grid.two { grid-template-columns: minmax(0, 1fr); }
+  .floors { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (max-width: 680px) {
   .band h1 { font-size: 1.55rem; }
+  .floors { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
