@@ -430,7 +430,9 @@ north of each floor names its arm.
   arms and seed as a sequence of steps, each with a caption in the Headline: camera moves, the
   play head at a set speed, and the heat map. Its times come from the episodes. The CoPH window's
   Back, Next and Restart buttons drive it, and Playing or a drag of the position slider hands the
-  run back to the presenter.
+  run back to the presenter. Each step also picks the heat map and shows or hides the Learning
+  panels. Once the presenter changes either, later steps leave it as they set it, and Restart
+  hands it back to the tour (`Tour.CHOICES`).
   - The run never stops for a caption. During camera moves and holds it plays on slowly, and at
     the episode's end the camera drifts.
   - **Agents pass through each other.** CoPH-Stagewise models no contact between agents: each
@@ -469,6 +471,14 @@ north of each floor names its arm.
   walkthrough. `?demo=crossing`, `?demo=hazard` or `?demo=coverage` picks the demo (`GRL_SNAM_COPH_DEMO`, which
   `{demo}` in `--from` names), the tour runs on the page's frames, and the camera refits when the
   canvas changes size. The poster (`pages/site/coph/`) links to it.
+  - **Even playback.** The page's frames come unevenly, and the Host passes each the wall-clock
+    time since the last. `Pace` caps that at 0.1 s and smooths it, so a slow frame no longer
+    stalls the run and then jumps it ahead. Each frame also does about the same drawing:
+    - a floor's image is redrawn only when what it shows changes, and one arm's a frame;
+    - one agent's track is redrawn a frame;
+    - the sensor rings are meshes that follow the agents, not part of the floor's image;
+    - demo 2c's floor (`Floor.coverage_base`) keeps its unchanging parts and the heat map's
+      colours, so covering a cell redraws it about 3x faster, to the same pixels.
 - **The floor:**
   - the surveyed corridors;
   - the risk field as a heat map: the truth, or one agent's own `r` over its kept stages (the
