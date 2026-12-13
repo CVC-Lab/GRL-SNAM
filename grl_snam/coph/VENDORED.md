@@ -192,8 +192,10 @@ Every change carries a `grl_snam.coph:` comment in the code.
     - With the key unset (every other demo, the goldens and the C++ port's parity cases), the
       router is unchanged: it runs the same checks and returns the same result. Tests:
       `tests/test_coph_coverage_ladder.py::test_the_router_finds_a_way_on_beside_a_walls_end` and
-      `::test_only_demo_2cs_learners_turn_on_the_snap_fallback`. The C++ port in libcvc snaps the
-      same way.
+      `::test_only_demo_2cs_learners_turn_on_the_snap_fallback`. The C++ port in libcvc has the
+      same key, also off by default (transfix/libcvc#1857).
+    - Upstream still snaps this way at main d7829ec (2026-12-05). If a re-sync brings an upstream
+      fix, re-run demo 2c's ladder with it and drop this change if the stalls stay gone.
 
 The entry point is `grl-snam coph crossing|hazard --out DIR [--seeds N] [--steps N] [--workers N]
 [--summary-only]` in `grl_snam/cli.py`. `--seeds N` runs the first N seeds counted from the
