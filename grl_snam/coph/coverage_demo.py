@@ -435,6 +435,20 @@ class Planner:
         self.other_heading = None  # its last heading seen moving (a unit vector)
         self.giving_way = None  # dict(node, until, resume) while giving way
         self.gave_way = []  # (time, node) each time it gave way
+        #: The division of labour carried from an earlier episode (:meth:`set_prior`): the blocks
+        #: this robot covered first then, and the blocks the other did. Empty: none carried.
+        self.prior_own, self.prior_other = (), ()
+
+    def set_prior(self, own, other):
+        """Carry a division of labour into this episode (``coverage_series``' ``prior``): ``own``
+        and ``other``, lattice positions (column, row) of the blocks this robot and the other
+        covered first in an earlier episode. Positions with no block on this floor drop out. Until
+        no block of its own share is left to it, the layer leaves the other's share alone, as it
+        leaves a claim (:meth:`candidates`)."""
+        self.prior_own = tuple(sorted(self.index[p] for p in map(tuple, own) if p in self.index))
+        self.prior_other = tuple(
+            sorted(self.index[p] for p in map(tuple, other) if p in self.index)
+        )
 
     # what it knows ───────────────────────────────────────────────────────────────────────────
 
@@ -603,7 +617,9 @@ class Planner:
 
     def candidates(self, claims=True):
         """Nodes worth covering: not known covered, not believed wet (the avoider leaves wet floor
-        to the cleaner), not claimed by the other robot (the layer only)."""
+        to the cleaner), not claimed by the other robot (the layer only). With a division of
+        labour carried in (:meth:`set_prior`, the layer only), not in the other's share either
+        while any block of this robot's own share is still a candidate."""
         ok = ~self.covered_nodes()
         if not self.cleaner:
             for n in self.wet:
@@ -611,6 +627,9 @@ class Planner:
         if claims:
             for n in self.claim_other:
                 ok[n] = False
+            if self.prior_other and any(ok[n] for n in self.prior_own):
+                for n in self.prior_other:
+                    ok[n] = False
         return ok
 
     def _set(self, learner, node, mode, reason, t, run=()):
@@ -878,11 +897,100 @@ def avoidance(sensed):
 # ── the runner ─────────────────────────────────────────────────────────────────────────────────
 
 
+#: What an episode can hand the next one (``coverage_series``): CoPH's learned controller (policy
+#: and damping), CoPH's learned route field (its cells), and the coverage layer's division of
+#: labour (who covered each block first).
+CARRY_KINDS = ("controller", "field", "prior")
+
+
+def carry_out(spec, agents, first, end):
+    """What this episode can hand the next, every kind (JSON): per robot its CoPH learner's policy
+    and damping and its route-field cells (``TerrainLearner.local_cells``, each with its time made
+    relative to this episode's end, so never positive), and per robot the blocks it covered first,
+    as lattice positions (column, row)."""
+    robots = []
+    for a in agents:
+        cells = [
+            [int(k[0]), int(k[1]), float(t) - float(end), *map(float, anchor)]
+            for k, (t, anchor) in a.local_cells.items()
+        ]
+        robots.append(
+            dict(policy=[float(v) for v in a.policy], damping=float(a.damping), cells=cells)
+        )
+    nodes = np.asarray(spec["network_nodes"], float)
+    shares = [[], []]
+    for node, cells in enumerate(block_cells(spec)):
+        f = first[:, cells]
+        firsts = [int(np.sum(np.isfinite(f[i]) & (f[i] <= f[1 - i]))) for i in range(2)]
+        if not any(firsts):
+            continue
+        earliest = [float(np.min(f[i])) for i in range(2)]
+        owner = max(range(2), key=lambda i: (firsts[i], -earliest[i], -i))
+        shares[owner].append([int(round(nodes[node][0])), int(round(nodes[node][1]))])
+    return dict(floor=spec.get("floor", "open"), end=float(end), robots=robots, shares=shares)
+
+
+def carry_in(carry, spec, agents, planners):
+    """Start this episode from an earlier one's :func:`carry_out`, only the kinds in
+    ``carry["kinds"]``; what was carried (JSON). The route field is a map of one floor, so it is
+    carried only onto that floor; the division of labour is by lattice position, so it carries to
+    any floor on the lattice, less the blocks that floor does not have."""
+    from .model import tensor
+
+    kinds = tuple(carry.get("kinds", ()))
+    unknown = set(kinds) - set(CARRY_KINDS)
+    if unknown:
+        raise ValueError(f"no carry kind {sorted(unknown)}: {', '.join(CARRY_KINDS)}")
+    state = carry.get("state")
+    out = dict(kinds=list(kinds), applied=[], source_floor=None)
+    if state is None or not kinds:
+        return out
+    out["source_floor"] = state["floor"]
+    if "controller" in kinds:
+        for a, r in zip(agents, state["robots"]):
+            a.policy = tensor(r["policy"])
+            a.damping = float(r["damping"])
+        out["applied"].append("controller")
+        out["controller"] = [
+            dict(policy=r["policy"], damping=r["damping"]) for r in state["robots"]
+        ]
+    if "field" in kinds:
+        if state["floor"] != spec.get("floor", "open"):
+            out["field_dropped"] = "another floor"
+        else:
+            for a, r in zip(agents, state["robots"]):
+                a.local_cells = {
+                    (int(c[0]), int(c[1])): (float(c[2]), tuple(c[3:])) for c in r["cells"]
+                }
+                a.local_model_anchors = [v[1] for v in a.local_cells.values()]
+                a.refresh_terrain()
+            out["applied"].append("field")
+            out["field_cells"] = [len(r["cells"]) for r in state["robots"]]
+    if "prior" in kinds:
+        for i, p in enumerate(planners):
+            p.set_prior(state["shares"][i], state["shares"][1 - i])
+        out["applied"].append("prior")
+        out["shares"] = [len(p.prior_own) for p in planners]
+    return out
+
+
 def execute(
-    spec, arm, comm=None, config=None, boundary_callback=None, delivery_callback=None, progress=None
+    spec,
+    arm,
+    comm=None,
+    config=None,
+    boundary_callback=None,
+    delivery_callback=None,
+    progress=None,
+    carry=None,
 ):
     """One episode of ``arm``. Follows ``staggered_demo.execute`` (both robots start at 0 s);
-    returns its record (the runner's lists, plus goals, spills, coverage and metrics)."""
+    returns its record (the runner's lists, plus goals, spills, coverage and metrics).
+
+    ``carry`` (``coverage_series``): ``dict(kinds=..., state=...)``, an earlier episode's
+    :func:`carry_out` as ``state`` and the kinds of it to start from (:func:`carry_in`). With a
+    ``carry``, the record also holds what was carried in (``carried``) and what this episode can
+    hand the next (``carry``). Without one, the episode is as it always was."""
     from .cooperative import advertise
     from .diagnostics import snapshot
     from .model import potential, tensor
@@ -912,6 +1020,7 @@ def execute(
         worlds.append(w)
         agents.append(learner(spec, i, cfg, x[i], comm, "frozen" if arm in FROZEN else "full"))
         planners.append(Planner(spec, i, approach, cfg.sensor_radius))
+    carried = None if carry is None else carry_in(carry, spec, agents, planners)
     centres = grid(spec)
     floor = floor_mask(spec)  # the cells to cover: every one but a blocked block's
     brush = spec["coverage"]["brush"]
@@ -1271,6 +1380,9 @@ def execute(
         "at a wall hit or a contact (centres under 0.6 m), or at the horizon; each robot's safety "
         "layer avoids the other once sensed (1.25 m); no contact dynamics",
     )
+    if carry is not None:
+        record["carried"] = carried
+        record["carry"] = carry_out(spec, agents, first, now)
     record["metrics"] = metrics(record)
     return record
 

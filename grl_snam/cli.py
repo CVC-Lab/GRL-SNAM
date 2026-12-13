@@ -1100,6 +1100,53 @@ def coph_ladder(out, seeds, steps, workers, summary_only, floors, arms) -> None:
     click.echo(f"report={Path(out) / 'LADDER.md'}")
 
 
+@coph.command("series")
+@click.option("--out", required=True, type=click.Path(file_okay=False))
+@click.option(
+    "--floors",
+    default="rooms",
+    show_default=True,
+    help="one floor, run --episodes times, or comma-separated floors to walk, one episode each",
+)
+@click.option("--episodes", default=6, show_default=True, type=click.IntRange(min=1))
+@click.option("--series", "count", default=8, show_default=True, type=click.IntRange(min=1))
+@click.option(
+    "--arms",
+    default=None,
+    help="comma-separated arms (default fresh, controller, field and prior; fresh always runs)",
+)
+@click.option(
+    "--steps",
+    default=2500,
+    show_default=True,
+    type=click.IntRange(min=1),
+    help="horizon in 0.12 s control steps",
+)
+@click.option("--workers", default=8, show_default=True)
+@click.option(
+    "--summary-only",
+    is_flag=True,
+    help="only rewrite series.json, SERIES.md and the curves from an existing --out",
+)
+def coph_series(out, floors, episodes, count, arms, steps, workers, summary_only) -> None:
+    """Demo 2c's episode series: what a team carries from one episode to the next.
+
+    Each arm starts each episode from one kind of state its episode before ended with (CoPH's
+    controller, CoPH's route field, or the coverage layer's division of labour); fresh carries
+    nothing. An existing --out is resumed. Writes SERIES.md, series.json and curves/ in --out.
+    """
+    _coph_threads()
+    from .coph import coverage_series
+
+    argv = ["--out", out, "--floors", *(f.strip() for f in floors.split(","))]
+    argv += ["--episodes", str(episodes), "--series", str(count), "--steps", str(steps)]
+    if arms:
+        argv += ["--arms", *(a.strip() for a in arms.split(","))]
+    argv += ["--report-only"] if summary_only else ["--workers", str(workers)]
+    coverage_series.main(argv)
+    click.echo(f"report={Path(out) / 'SERIES.md'}")
+
+
 # ── the finale ───────────────────────────────────────────────────────────────
 @main.command()
 @click.argument("bundle", type=click.Path(exists=True, file_okay=False))

@@ -15,7 +15,7 @@ graded hazards. The copy is kept in sync with upstream by re-vendoring and by th
 The copied files keep upstream's formatting and names, so that re-syncing is a mechanical diff.
 black and ruff skip them (`pyproject.toml` lists them). `__init__.py`, `results.py`, `feed.py`,
 `timeline.py`, `runfile.py`, `allocation.py`, `coverage_demo.py`, `coverage_reference.py`,
-`coverage_ladder.py` and `floor.py` are GRL-SNAM's own code and are linted.
+`coverage_ladder.py`, `coverage_series.py` and `floor.py` are GRL-SNAM's own code and are linted.
 
 ## What was copied
 
@@ -78,6 +78,14 @@ the crossing demo's doors. `coverage_demo.py` takes the floor (`--floor`) and ad
 whose learners run in the vendored `Learner`'s existing `mode="frozen"`. `coverage_reference.py`
 plans full-knowledge coverage (greedy, and the min-max two-route travelling-salesman problem), and
 `coverage_ladder.py` runs every floor and reports. None of this changes a vendored module.
+
+**Demo 2c's episode series** (GRL-SNAM code; libcvc workstream, step 2 of the plan for Dr. Bajaj's
+ask: learning across episodes): `coverage_series.py` runs episodes one after another, each starting
+from one kind of state the episode before ended with. `coverage_demo.execute` takes a `carry`
+(`carry_in`, `carry_out`): a learner's policy and damping, its route-field cells
+(`TerrainLearner.local_cells`, each kept with its age), or the coverage layer's division of labour
+(`Planner.set_prior`). It sets the attributes a learner already has, on a learner built as before,
+so no vendored module changes. Without a `carry` an episode is as it was.
 
 This is 25 of upstream's 120 modules. It is more than the roadmap's estimate of about 15 because
 the demos call into `staggered_demo`, `cooperative_evaluation`, `maze_family`, `terrain_warning`,
