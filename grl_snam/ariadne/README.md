@@ -477,8 +477,17 @@ north of each floor names its arm.
     - a floor's image is redrawn only when what it shows changes, and one arm's a frame;
     - one agent's track is redrawn a frame;
     - the sensor rings are meshes that follow the agents, not part of the floor's image;
-    - demo 2c's floor (`Floor.coverage_base`) keeps its unchanging parts and the heat map's
-      colours, so covering a cell redraws it about 3x faster, to the same pixels.
+    - demo 2c's floor (`Floor.coverage_image`) keeps its last image and repaints only the cells
+      whose coverage changed, to the same pixels as `Floor.coverage_base` (about 20x faster
+      natively when a robot covers a cell);
+    - a message's arc is a node made while the view loads, `UNIT_ARC` laid from sender to
+      receiver by its transform, so a delivery moves a node instead of making a path (each new
+      message used to redraw every arc on that arm);
+    - the readouts and the Robots table go through `Said`, which gives the host only what changed,
+      and only the table's changed cells.
+
+    Timed in the page (the live page's files with this code, each frame playing 1/60 s): Python
+    per frame went from a median 9-13 ms, slowest 42-67 ms, to 5-9 ms, slowest 12-29 ms.
 - **The floor:**
   - the surveyed corridors;
   - the risk field as a heat map: the truth, or one agent's own `r` over its kept stages (the

@@ -544,6 +544,8 @@ class Floor:
         self._cells = None
         self._ground = None  # coverage_base's floor before coverage: (rgb, inside, block edges)
         self._heat_layer = None  # coverage_base's last field and its (alpha, colours)
+        self._painted = None  # coverage_image's [field, covered by each robot, image]
+        self._cell_windows = {}  # cell -> its pixels: (r0, r1, c0, c1, mask in that window)
 
     def agent_risk(self, stages):
         """An agent's own risk field ``r`` over its kept stages (the newest stage wins where they
@@ -635,6 +637,56 @@ class Floor:
             keep, tint = self._heat_of(field)
             rgb = rgb * keep + tint
         return (np.clip(rgb, 0, 1) * 255).astype(np.uint8)
+
+    def coverage_image(self, covered, field=None):
+        """:meth:`coverage_base`, kept up to date: the last call's image with only the cells whose
+        coverage changed since repainted, so a robot covering a cell costs that cell's pixels,
+        not the floor's. Another ``field`` (another array) paints it all again. The same pixels
+        as :meth:`coverage_base`; the image is read-only and changes at the next call."""
+        a = np.asarray(covered[0], bool)
+        b = np.asarray(covered[1], bool)
+        held = self._painted
+        if held is None or held[0] is not field or held[1].shape != a.shape:
+            held = self._painted = [field, a.copy(), b.copy(), self.coverage_base((a, b), field)]
+        else:
+            changed = np.flatnonzero((a != held[1]) | (b != held[2]))
+            if len(changed):
+                rgb0, _, edge = self._ground_layers()
+                layer = self._heat_of(field) if field is not None else None
+                for j in changed:
+                    self._repaint(held[3], int(j), bool(a[j]), bool(b[j]), rgb0, edge, layer)
+                held[1][:] = a
+                held[2][:] = b
+        image = held[3].view()
+        image.flags.writeable = False
+        return image
+
+    def _repaint(self, image, j, a, b, rgb0, edge, layer):
+        """Cell ``j``'s pixels of ``image`` as :meth:`coverage_base` paints them, covered by the
+        cleaner (``a``) and the avoider (``b``), under the heat map ``layer`` (keep, tint)."""
+        r0, r1, c0, c1, mask = self._cell_window(j)
+        rgb = rgb0[r0:r1, c0:c1][mask]
+        for on, (colour, alpha) in zip((a and not b, b and not a, a and b), _COVER):
+            if on:
+                rgb = rgb * (1 - alpha) + colour * alpha
+        if edge is not None:
+            rgb[edge[r0:r1, c0:c1][mask]] *= _BLOCK_LINE
+        if layer is not None:
+            keep, tint = layer
+            rgb = rgb * keep[r0:r1, c0:c1][mask] + tint[r0:r1, c0:c1][mask]
+        image[r0:r1, c0:c1][mask] = (np.clip(rgb, 0, 1) * 255).astype(np.uint8)
+
+    def _cell_window(self, j):
+        """Coverage cell ``j``'s pixels: the window ``(r0, r1, c0, c1)`` about it and which of the
+        window's pixels are the cell's."""
+        held = self._cell_windows.get(j)
+        if held is None:
+            c = self.spec["coverage"]
+            row, col = divmod(j, c["cols"])
+            x0, y0 = c["x0"] + col * c["cell"], c["y0"] + row * c["cell"]
+            r0, r1, c0, c1 = self._window(x0, x0 + c["cell"], y0, y0 + c["cell"])
+            held = self._cell_windows[j] = (r0, r1, c0, c1, self.cells()[r0:r1, c0:c1] == j)
+        return held
 
     def _ground_layers(self):
         """coverage_base's parts that never change: the floor's colours before any coverage,
