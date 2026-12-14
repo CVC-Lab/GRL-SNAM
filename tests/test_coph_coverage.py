@@ -714,3 +714,115 @@ def test_each_frame_redraws_at_most_one_floor_and_one_track(episodes, monkeypatc
     for _ in range(10):  # then, with nothing changing, no floor is redrawn
         view.draw(end, _Camera())
     assert not [n for kind, n in host.work if kind == "texture"]
+
+
+def _arc_points(a, b, z, rise, ox):
+    """An arc's points as the viewer drew them before it placed :data:`coph.UNIT_ARC`."""
+    return [(a[0] + (b[0] - a[0]) * n / 16 + ox, a[1] + (b[1] - a[1]) * n / 16,
+             z + rise * 4 * (n / 16) * (1 - n / 16)) for n in range(17)]  # fmt: skip
+
+
+def _placed(matrix, points):
+    m = matrix
+    return [(m[0] * x + m[1] * y + m[2] * z + m[3], m[4] * x + m[5] * y + m[6] * z + m[7],
+             m[8] * x + m[9] * y + m[10] * z + m[11]) for x, y, z in points]  # fmt: skip
+
+
+def test_arcs_are_made_while_loading_and_then_only_moved(episodes, monkeypatch):
+    """A message's arc costs a transform, not a new path: the arc nodes a run needs at once are
+    made with the view, and each delivery's arc is the unit arc laid from sender to receiver,
+    where the viewer used to draw it point by point."""
+    import grl_snam.fog_scene
+
+    monkeypatch.setattr(grl_snam.fog_scene, "_style", lambda *a, **k: None)
+    timelines = [
+        Timeline("coverage", e["record"]["spec"], arm).ingest(e["live"])
+        for arm, e in episodes["arms"].items()
+    ]
+    host = _SceneHost()
+    view = coph.View(host, "coverage", timelines)
+    made = {n for kind, n in host.work if kind == "path" and "arc_" in n}
+    assert made  # the run sends coverage messages
+    host.work.clear()
+    end, t, shown = max(tl.duration for tl in timelines), 0.0, 0
+    while t <= end:
+        view.draw(t, _Camera())
+        assert not [n for kind, n in host.work if kind == "path" and "arc_" in n], t
+        host.work.clear()
+        for k, tl in enumerate(timelines):
+            slots = view.arc_slots.get(("carc", k), {})
+            recent = tl.coverage_between(t - coph.ARC_SECONDS, t)[-coph.ARCS :]
+            assert sorted(slots.values()) == sorted((d[3], d[0]) for d in recent), (t, k)
+            for j, (identity, when) in slots.items():
+                d = next(d for d in recent if (d[3], d[0]) == (identity, when))
+                a, b = d[5], tl.state(d[2], when).q
+                want = _arc_points(a, b, 0.2, 0.2 + 0.06 * math.dist(a, b), view.offsets[k])
+                got = _placed(host.nodes[f"carc_{k}_{j}"].where, coph.UNIT_ARC)
+                assert np.allclose(got, want, atol=1e-5), (t, k, j)
+                shown += 1
+        t += 1.0 / coph.FPS
+    assert shown
+
+
+def test_most_at_once_counts_the_busiest_window():
+    assert coph._most_at_once([], 2.5, 12) == 0
+    assert coph._most_at_once([0.0, 1.0, 2.0, 2.5, 3.0], 2.5, 12) == 4  # (0.5, 3.0] holds 4
+    assert coph._most_at_once([0.0, 1.0, 2.4], 2.5, 12) == 3
+    assert coph._most_at_once([float(i) / 10 for i in range(100)], 2.5, 12) == 12  # capped
+
+
+def test_the_floor_repaints_only_changed_cells_to_the_same_pixels(episodes):
+    """coverage_image keeps its last image and repaints the cells whose coverage changed: the
+    same pixels as coverage_base, forward, back (a seek) and under another heat map."""
+    run = runfile.read(episodes["path"])
+    tl, floor = run.timelines()[-1], run.floors()[-1]
+    rng = np.random.default_rng(3)
+    n = len(tl.covered(0.0)[0])
+    for field in (None, tl.risk_at(floor.points, tl.duration)):
+        ts = list(np.linspace(0.0, tl.duration, 40)) + list(np.linspace(tl.duration, 0.0, 7))
+        for cov in [tl.covered(t) for t in ts] + [
+            (rng.random(n) < 0.5, rng.random(n) < 0.3) for _ in range(10)
+        ]:
+            got = floor.coverage_image(cov, field)
+            assert np.array_equal(got, floor.coverage_base(cov, field))
+    with pytest.raises(ValueError):
+        got[0, 0, 0] = 0  # the held image is the floor's own
+
+
+class _StateHost:
+    """A Host's state as ``set`` and ``set_table`` leave it, and how often each was called."""
+
+    def __init__(self):
+        self.state, self.calls = {}, []
+
+    def set(self, key, value):
+        self.calls.append(("set", key))
+        self.state[key] = str(value)
+
+    def set_table(self, key, rows):
+        self.calls.append(("set_table", key))
+        for k in [k for k in self.state if k == key or k.startswith(f"{key}.")]:
+            del self.state[k]
+        self.state[key] = str(len(rows))
+        for i, row in enumerate(rows):
+            for column, value in row.items():
+                self.state[f"{key}.{i}.{column}"] = str(value)
+
+
+def test_said_gives_the_host_only_what_changed(episodes):
+    """The readouts and the Robots table, handed over through :class:`coph.Said`, leave the
+    host's state as handing all of them over each frame does, with far fewer calls."""
+    timelines = runfile.read(episodes["path"]).timelines()
+    source = SimpleNamespace(timelines=timelines, finished=True, origin="replay")
+    every, said_host = _StateHost(), _StateHost()
+    said = coph.Said(said_host)
+    end = max(tl.duration for tl in timelines)
+    for t in np.linspace(0.0, end, 200):
+        coph.publish(every, "coverage", source, float(t), SEED, "severe")
+        coph.publish(said, "coverage", source, float(t), SEED, "severe")
+        assert said_host.state == every.state, t
+    assert len(said_host.calls) < len(every.calls) / 4
+    rows = coph.robot_rows(timelines, end)
+    said.set_table("robots", rows[:2])  # fewer rows: the whole table again
+    every.set_table("robots", rows[:2])
+    assert said_host.state == every.state

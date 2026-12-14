@@ -194,6 +194,10 @@ GAP = 3.0  # metres between the two arms' floors
 PLATE = 1.6  # metres of nameplate north of each floor
 ARC_SECONDS = 2.5  # how long a delivered packet's arc stays up (simulated time)
 ARCS = 12  # arc nodes per arm
+ARC_BUILDS = 1  # arc nodes made a frame at most (a later frame makes the rest)
+#: An arc from (0, 0, 0) to (1, 0, 0), rising to 1 halfway: each arc node draws it, placed by its
+#: transform (:func:`_arc_pose`), so a delivery moves a node instead of making a new one.
+UNIT_ARC = [(n / 16, 0.0, 4 * (n / 16) * (1 - n / 16)) for n in range(17)]
 COVERAGE_ARC = (0.20, 0.82, 0.92)  # demo 2c: a coverage message's arc
 ROBOT = (0.30, 0.14)  # every demo's agent: a round omnidirectional robot's radius, height (m)
 RING = (0.09, 0.015)  # an agent's sensor ring, a mesh of its own: its width, its height (m)
@@ -651,6 +655,46 @@ def coverage_gate_line(timelines, t=math.inf):
     )
 
 
+class Said:
+    """The host as :func:`publish` writes to it each frame: a readout or table it has already
+    been given is not given again. Handing the host a value costs about as much as working out
+    every readout (and several times more in a page), and most of them change only now and
+    then."""
+
+    def __init__(self, host):
+        self.host, self.said = host, {}
+
+    def _say(self, how, key, value):
+        if self.said.get((how, key), self) != value:
+            self.said[(how, key)] = value
+            getattr(self.host, how)(key, value)
+
+    def set(self, key, value):
+        self._say("set", key, value)
+
+    def set_table(self, key, rows):
+        """A table the host was given with the same rows and columns gets only its changed
+        cells (``key.i.column``, as ``set_table`` lays them out)."""
+        old = self.said.get(("set_table", key))
+        if old == rows:
+            return
+        if (
+            old is not None
+            and len(old) == len(rows)
+            and all(list(o) == list(r) for o, r in zip(old, rows))
+        ):
+            for i, (o, r) in enumerate(zip(old, rows)):
+                for column, value in r.items():
+                    if o[column] != value:
+                        self.host.set(f"{key}.{i}.{column}", value)
+        else:
+            self.host.set_table(key, rows)
+        self.said[("set_table", key)] = rows
+
+    def __getattr__(self, name):
+        return getattr(self.host, name)
+
+
 def publish(host, demo, source, t, seed, scene):
     if demo == "coverage":
         return publish_coverage(host, source, t, seed)
@@ -965,6 +1009,28 @@ def _pose(x, y, heading, z=0.0, scale=1.0):
 HIDDEN = _pose(0.0, 0.0, 0.0, z=-50.0, scale=1e-3)
 
 
+def _most_at_once(times, window, cap):
+    """The most of ``times`` (sorted) that fall in any ``window``-long span, up to ``cap``."""
+    most, first = 0, 0
+    for last, t in enumerate(times):
+        while times[first] <= t - window:
+            first += 1
+        most = max(most, last - first + 1)
+        if most >= cap:
+            return cap
+    return most
+
+
+def _arc_pose(a, b, z, rise, ox=0.0):
+    """The transform that lays :data:`UNIT_ARC` from ``a`` to ``b`` (shifted ``ox`` along x), at
+    height ``z`` and rising ``rise`` above it halfway."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    span = math.hypot(dx, dy)
+    c, s = (dx / span, dy / span) if span > 0 else (1.0, 0.0)
+    span = max(span, 1e-6)
+    return [c * span, -s, 0, a[0] + ox, s * span, c, 0, a[1], 0, 0, rise, z, 0, 0, 0, 1]
+
+
 def _font(size):
     from PIL import ImageFont
 
@@ -1072,8 +1138,10 @@ class View:
         self.floors = floors or [Floor(tl.spec, feed.world(demo, tl.spec)) for tl in timelines]
         f0 = self.floors[0]
         self.offsets = [k * (f0.x1 - f0.x0 + GAP) for k in range(len(timelines))]
-        self.frame, self.risk_cache, self.arcs_used = 0, {}, {}
-        self.arc_keys = {}  # arc node -> the delivery it draws, (identity, time)
+        self.frame, self.risk_cache = 0, {}
+        self.arc_slots = {}  # (node family, arm) -> {node index: the delivery it draws}
+        self.arc_looks = {}  # arc node -> its (colour, line width)
+        self.builds = ARC_BUILDS  # arc nodes this frame may still make
         self.coverage = demo == "coverage"  # demo 2c: robots, goals that move, a coverage floor
         self.bases = {}  # arm -> (the heat map's key, its floor image without overlays)
         self.shown = {}  # arm -> what its floor image on screen shows (:meth:`_floor_key`)
@@ -1111,6 +1179,14 @@ class View:
                     HIDDEN if self.coverage else _pose(gx + ox + (0.15 if i else -0.15), gy, 0.0,
                                                        z=0.45)  # fmt: skip
                 )
+            # The arc nodes the run will need at once, made now rather than as they come.
+            for family, deliveries, colour in (("arc", tl.deliveries, ACCEPT),
+                                               ("carc", tl.coverage, COVERAGE_ARC)):  # fmt: skip
+                for j in range(_most_at_once([d[0] for d in deliveries], ARC_SECONDS, ARCS)):
+                    name = f"{family}_{k}_{j}"
+                    self._path(name, UNIT_ARC, colour, 1.0)
+                    host.scene.getGraphics(name).setTransform(HIDDEN)
+                    self.arc_looks[name] = (colour, 1.0)
         self.overview()
 
     # ── the camera ─────────────────────────────────────────────────────────────────────────
@@ -1214,6 +1290,7 @@ class View:
         # one agent's track a frame.
         n = len(self.timelines)
         track = divmod(frame % (2 * n), 2)  # (arm, agent) whose track is redrawn this frame
+        self.builds = ARC_BUILDS
         states = [[tl.state(i, t, track=(k, i) == track) for i in range(2)]
                   for k, tl in enumerate(self.timelines)]  # fmt: skip
         keys = [self._floor_key(k, tl, t, states[k]) for k, tl in enumerate(self.timelines)]
@@ -1315,7 +1392,7 @@ class View:
             key = (key, int(covered[0].sum()), int(covered[1].sum()))
             held = self.bases.get(k)
             if held is None or held[0] != key:
-                held = self.bases[k] = (key, floor.coverage_base(covered, field))
+                held = self.bases[k] = (key, floor.coverage_image(covered, field))
             overlays = []
             for s in states:
                 colour = COLORS[s.agent]
@@ -1349,55 +1426,69 @@ class View:
     def _coverage_arcs(self, k, tl, t, ox):
         """Demo 2c's coverage messages, as low cyan arcs from where the sender was to the
         receiver, at delivery (CoPH's field packets keep their own, higher arcs)."""
-        host = self.host
-        recent = tl.coverage_between(t - ARC_SECONDS, t)[-ARCS:]
-        for j, (when, sender, receiver, identity, nbytes, a, _) in enumerate(recent):
+
+        def shape(delivery):
+            when, sender, receiver, identity, nbytes, a, _ = delivery
             b = tl.state(receiver, when).q
-            span = math.dist(a, b)
-            pts = [(a[0] + (b[0] - a[0]) * n / 16 + ox, a[1] + (b[1] - a[1]) * n / 16,
-                    0.2 + (0.2 + 0.06 * span) * 4 * (n / 16) * (1 - n / 16)) for n in range(17)]  # fmt: skip
-            name = f"carc_{k}_{j}"
-            if self.arc_keys.get(name) == (identity, when):
-                continue
-            self.arc_keys[name] = (identity, when)
-            self._path(name, pts, COVERAGE_ARC, min(6.0, 1.0 + nbytes / 600.0))
-        used = self.arcs_used.get(("cov", k), 0)
-        for j in range(len(recent), used):
-            self.arc_keys.pop(f"carc_{k}_{j}", None)
-            host.scene.getGraphics(f"carc_{k}_{j}").setTransform(HIDDEN)
-        self.arcs_used[("cov", k)] = max(len(recent), used)
+            rise = 0.2 + 0.06 * math.dist(a, b)
+            return a, b, 0.2, rise, COVERAGE_ARC, min(6.0, 1.0 + nbytes / 600.0)
+
+        recent = tl.coverage_between(t - ARC_SECONDS, t)[-ARCS:]
+        self._arc_slots("carc", k, recent, shape, ox)
 
     def _follow_target(self, t):
         s = self.timelines[-1].state(0, t)
         return (s.q[0] + self.offsets[-1], s.q[1], 0.0)
 
     def _arcs(self, k, tl, t, ox):
-        host = self.host
-        recent = tl.deliveries_between(t - ARC_SECONDS, t)[-ARCS:]
-        for j, (when, sender, receiver, identity, nbytes, accepted, _) in enumerate(recent):
+        """CoPH's field packets, as arcs from where the packet was sent to the receiver, at
+        delivery: accepted ones in one colour, rejected ones in another."""
+
+        def shape(delivery):
+            when, sender, receiver, identity, nbytes, accepted, _ = delivery
             a = tl.packets[identity][2]
             b = tl.state(receiver, when).q
-            span = math.dist(a, b)
-            pts = []
-            for n in range(17):
-                f = n / 16
-                pts.append(
-                    (
-                        a[0] + (b[0] - a[0]) * f + ox,
-                        a[1] + (b[1] - a[1]) * f,
-                        0.3 + (0.4 + 0.12 * span) * 4 * f * (1 - f),
-                    )
-                )
-            name = f"arc_{k}_{j}"
-            if self.arc_keys.get(name) == (identity, when):
-                continue  # this slot already draws this delivery
-            self.arc_keys[name] = (identity, when)
+            rise = 0.4 + 0.12 * math.dist(a, b)
             colour = ACCEPT if accepted else REJECT
-            self._path(name, pts, colour, min(8.0, 1.0 + nbytes / 4000.0))
-        for j in range(len(recent), self.arcs_used.get(k, 0)):
-            self.arc_keys.pop(f"arc_{k}_{j}", None)
-            host.scene.getGraphics(f"arc_{k}_{j}").setTransform(HIDDEN)
-        self.arcs_used[k] = max(len(recent), self.arcs_used.get(k, 0))
+            return a, b, 0.3, rise, colour, min(8.0, 1.0 + nbytes / 4000.0)
+
+        recent = tl.deliveries_between(t - ARC_SECONDS, t)[-ARCS:]
+        self._arc_slots("arc", k, recent, shape, ox)
+
+    def _arc_slots(self, family, k, recent, shape, ox):
+        """Arm ``k``'s arcs for the ``recent`` deliveries, in the nodes ``{family}_{k}_{j}``. A
+        delivery keeps the node it was first put in until it leaves ``recent``; a node, once
+        made, is only moved (:data:`UNIT_ARC`, placed by its transform) and recoloured, so a new
+        delivery costs a transform rather than a new path. A frame makes at most
+        :data:`ARC_BUILDS` nodes (:attr:`builds`), a later frame the rest. ``shape`` gives a
+        delivery's arc: its ends, base height, rise, colour and line width."""
+        scene = self.host.scene
+        slots = self.arc_slots.setdefault((family, k), {})  # node index -> (identity, time)
+        wanted = {(d[3], d[0]): d for d in recent}
+        for j, key in list(slots.items()):
+            if key not in wanted:
+                scene.getGraphics(f"{family}_{k}_{j}").setTransform(HIDDEN)
+                del slots[j]
+        drawn = set(slots.values())
+        free = [j for j in range(ARCS) if j not in slots]
+        for key, delivery in wanted.items():
+            if key in drawn:
+                continue
+            if not free:
+                break
+            name = f"{family}_{k}_{free[0]}"
+            a, b, z, rise, colour, width = shape(delivery)
+            look = self.arc_looks.get(name)
+            if look is None:
+                if self.builds <= 0:
+                    break
+                self.builds -= 1
+                self._path(name, UNIT_ARC, colour, width)
+            elif look != (colour, width):
+                self._style(scene, name, color=colour, line_width=width)
+            self.arc_looks[name] = (colour, width)
+            scene.getGraphics(name).setTransform(_arc_pose(a, b, z, rise, ox))
+            slots[free.pop(0)] = key
 
 
 def _robot(radius, height, segments=24):
@@ -2310,7 +2401,7 @@ def main(argv=None) -> int:
             )
         else:
             host.set("view.tour", "0")
-        pace = Pace()
+        pace, said = Pace(), Said(host)
 
         @host.on_frame
         def _frame(dt):
@@ -2325,7 +2416,7 @@ def main(argv=None) -> int:
             if tour is not None:
                 tour.frame(dt, head, source.live_running)
             t = transport.tick(dt, head, source.live_running)
-            publish(host, demo, source, t, seed, args.scene)
+            publish(said, demo, source, t, seed, args.scene)
             panels.publish(source.timelines, t, source.finished and not source.live_running)
             if view is not None:
                 view.draw(t, camera)
