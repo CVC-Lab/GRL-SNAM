@@ -30,18 +30,20 @@ force to a steer and an acceleration:
   car's ``V`` (``ctl.view`` 0) or its ``r`` (1).
 
 **Arms** (§3.3.4): communication off, CoPH packets and raw readings (``--arms``). They run
-headless on the template's script API (``pycvc_gl.cars.Cars``) over paired seeds: each seed gives
-every arm the same starts, goals and patches. ``summary.json`` and ``REPORT.md`` give arrivals,
-path length, collisions, excess risk cost against the best arm, bytes, and the ledger with the
-allocation residual. Each episode's log is the template's (``CarsLog``) with the coefficients.
+headless on the template's script route (``pycvc_gl.cars.HostCars`` in a headless host,
+:class:`ArmsWorld`) over paired seeds: each seed gives every arm the same starts, goals and
+patches. ``summary.json`` and ``REPORT.md`` give arrivals, path length, collisions, excess risk
+cost against the best arm, bytes, and the ledger with the allocation residual. Each episode's
+log is the template's (``CarsLog``) with the coefficients.
 
 What does not fit the template, and how this port handles it:
 - **A template controller sees no world grid.** ``CarsState.world`` is the world's kind, so
   inside ``pycvc_gl.cars.run`` (the window) obstacles come from the cars' rays instead: each ray
   that hits within the sensor radius gives a disk. The arms run on the script API, where the
   controller holds the world (:attr:`CophCars.world`) and uses ``nav_visible_obstacles``.
-- **The template's flat world is a Humvee's** (``flat_world(4.84)``, 194 m across) whatever the
-  vehicle. The arms use a RoboRacer's (21 m across), as D3 asks.
+- **The template's flat world is a Humvee's** (cars.ari's square, 194 m across) whatever the
+  vehicle. The arms run their own document (:func:`world_doc`): a RoboRacer's square (21 m
+  across), as D3 asks.
 
 This is exploratory (§8): the formulation treats a fully actuated point, and the allocation is
 new. The report leads with the allocation residual and the ledger; it claims only what the paired
@@ -868,48 +870,143 @@ def convoy(world, n, length, seed=0):
     return starts, goals
 
 
+#: The arms' archetypes: the template's two (cars.ari), so ``vehicle`` names what it names there.
+ARCHETYPES = {"humvee": "humvee", "roboracer": "roboracer"}
+
+
+def world_doc(length: float) -> str:
+    """The arms' world document: an open square 40 car lengths (``length``) across, walled at its
+    edge, on a grid of half a car length (D3; the template's flat world is a Humvee's whatever the
+    car), with the template's archetypes as its ``world: vehicles:``."""
+    half, cell, h = 20.0 * length, 0.5 * length, 1.2 * length
+    side, at = 2.0 * half, half - 0.5 * cell
+
+    def box(name, size, position, color):
+        return (f"    - node: {name}\n      world: flat\n"
+                f"      source: {{ box: {{ size: [{size[0]:.6g}, {size[1]:.6g}, {size[2]:.6g}] }} }}\n"
+                f"      transform: {{ position: [{position[0]:.6g}, {position[1]:.6g}, "
+                f"{position[2]:.6g}] }}\n"
+                f"      material: {{ color: [{color[0]}, {color[1]}, {color[2]}] }}\n"
+                f"      body: static\n")  # fmt: skip
+
+    wall = (0.80, 0.78, 0.74)
+    archetypes = "".join(f"      {a}: {{ vehicle: {v}, controllers: [nav@1, none, external] }}\n"
+                         for a, v in ARCHETYPES.items())  # fmt: skip
+    return (
+        "# coph-cars' arms: an open square 40 car lengths across, walled at its edge.\n"
+        "meta: { name: coph-cars arms, min_libcvc: 4.0.17 }\n"
+        "requires: [scene.physics]\n"
+        f"world:\n  vehicles:\n    archetypes:\n{archetypes}"
+        f"scene:\n  physics: {{}}\n  world: {{ source: flat, cell: {cell:.6g} }}\n  nodes:\n"
+        + box("square", (side, side, 1.0), (0.0, 0.0, -0.5), (0.45, 0.50, 0.40))
+        + box("wall_s", (side, cell, h), (0.0, -at, 0.5 * h), wall)
+        + box("wall_n", (side, cell, h), (0.0, at, 0.5 * h), wall)
+        + box("wall_w", (cell, side, h), (-at, 0.0, 0.5 * h), wall)
+        + box("wall_e", (cell, side, h), (at, 0.0, 0.5 * h), wall)
+    )
+
+
+class ArmsWorld:
+    """A headless host running :func:`world_doc` for ``length`` (its world up, its clock paused),
+    which :meth:`step` advances a tick at a time: the template's script route (docs/CARS.md, "From
+    a script"), with the arms' own square. A context manager; :meth:`close` ends the host."""
+
+    def __init__(self, length: float):
+        import shutil
+        import tempfile
+
+        from pycvc_gl import cars as C
+        from pycvc_gl.ariadne import Host
+
+        self.C = C
+        self._dir = tempfile.mkdtemp(prefix="coph-cars-")
+        path = f"{self._dir}/coph_cars_world.ari"
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(world_doc(length))
+        self.host = Host(mode="headless", name="coph-cars")
+        try:
+            self.host.load(path)
+            self.host.set("sim.paused", "1")
+            C.bring_up_world(self.host, "flat")
+        except BaseException:
+            self.host.close()
+            shutil.rmtree(self._dir, ignore_errors=True)
+            raise
+        #: The world's quanta (1/120 s) a tick: the template's ``DT``.
+        self.quanta = max(1, int(round(C.DT * 120.0)))
+
+    def cars(self, n, vehicle, *, seed=0, starts=None, goals=None):
+        """``n`` cars of ``vehicle`` in the square (``pycvc_gl.cars.HostCars``)."""
+        return self.C.HostCars(self.host, int(n), vehicle, seed=int(seed), starts=starts,
+                               goals=goals)  # fmt: skip
+
+    def step(self, fleet, steer, accel):
+        """Each car's command as its intent, one tick of the world, and the cars' state after it."""
+        fleet.step(steer, accel)
+        self.host.runtime.step_world(self.quanta)
+        self.host.step(1.0 / 60.0)
+        return fleet.state()
+
+    def close(self):
+        import shutil
+
+        if self.host is not None:
+            self.host.close()
+            self.host = None
+            shutil.rmtree(self._dir, ignore_errors=True)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+
+
 def episode(arm, seed, *, cars=4, frames=1500, vehicle="roboracer", scale=1.0, layout="random",
             log=None):  # fmt: skip
-    """One headless run on a RoboRacer-sized flat square (D3): ``arm`` (off, coph, raw), the
-    template's ``seed`` (random starts and goals, or the ``convoy`` column's offset; the patches
-    follow them). A car arrives within 1.5 car lengths of its goal (the template's own radius is
-    at least 3 m, a Humvee's). Stops when every car has arrived. Returns ``{"cars": [...], ...}``;
-    ``log`` writes the template's log there."""
+    """One headless run on a RoboRacer-sized flat square (D3, :class:`ArmsWorld`): ``arm`` (off,
+    coph, raw), the template's ``seed`` (random starts and goals, or the ``convoy`` column's offset;
+    the patches follow them). A car arrives within 1.5 car lengths of its goal (the template's own
+    radius is at least 3 m, a Humvee's). Stops when every car has arrived. Returns
+    ``{"cars": [...], ...}``; ``log`` writes the template's log there."""
     import warnings
 
     C = _template()
     if C is None:
         raise RuntimeError("coph-cars needs pycvc_gl.cars (pycvc-gl 3.7.12+)")
+    if not hasattr(C, "HostCars"):
+        raise RuntimeError("coph-cars' arms need pycvc_gl.cars.HostCars (pycvc-gl 4.0.17+)")
     if layout not in LAYOUTS:
         raise ValueError(f"layout {layout!r}: one of {LAYOUTS}")
     # The vendored learner's update converts a graph tensor to a float on every acceptance test.
     warnings.filterwarnings("ignore", message="Converting a tensor with requires_grad=True")
     length = roboracer_length() if "roboracer" in vehicle else 4.84
-    world = C.flat_world(length)
-    placed = {}
-    if layout == "convoy":
-        placed = dict(zip(("starts", "goals"), convoy(world, int(cars), length, seed)))
-    fleet = C.Cars(world, int(cars), vehicle, seed=int(seed), **placed)
-    fleet.reach = 1.5 * float(np.max(fleet.length))
-    fleet._state = fleet._read()
-    ctl = CophCars(world, arm=arm, scale=scale, seed=int(seed))
-    record = C.CarsLog() if log else None
-    s = fleet.state()
-    began = time.perf_counter()
-    for _ in range(int(frames)):
-        steer, accel, info = ctl(s, dict(PARAMS))
-        s = fleet.step(steer, accel)
-        if record is not None:
-            record.record(s, fleet.last_command)
-            record.coeffs(info["coeffs"], s.n)
-        if ctl.run.done.all():
-            break
+    with ArmsWorld(length) as arms:
+        world = C.host_world(arms.host)
+        placed = {}
+        if layout == "convoy":
+            placed = dict(zip(("starts", "goals"), convoy(world, int(cars), length, seed)))
+        fleet = arms.cars(cars, vehicle, seed=seed, **placed)
+        fleet.reach = 1.5 * float(np.max(fleet.length))
+        ctl = CophCars(fleet.world, arm=arm, scale=scale, seed=int(seed))
+        record = C.CarsLog() if log else None
+        s = fleet.state()
+        began = time.perf_counter()
+        for _ in range(int(frames)):
+            steer, accel, info = ctl(s, dict(PARAMS))
+            s = arms.step(fleet, steer, accel)
+            if record is not None:
+                record.record(s, fleet.last_command)
+                record.coeffs(info["coeffs"], s.n)
+            if ctl.run.done.all():
+                break
+        reach = fleet.reach
     run = ctl.run
     out = dict(
         arm=arm, seed=int(seed), cars=run.summary(), t=float(s.t), ticks=run.ticks,
         steps=run.steps, wall_s=time.perf_counter() - began, controller_s=run.wall,
         world=world.info, vehicle=vehicle, scale=float(scale), patches=run.material.patches,
-        material=run.material.source, ticks_per_step=run.k, layout=layout, reach_m=fleet.reach,
+        material=run.material.source, ticks_per_step=run.k, layout=layout, reach_m=reach,
     )  # fmt: skip
     if record is not None:
         record.meta.update(world=world.info, cars=int(cars), seed=int(seed),

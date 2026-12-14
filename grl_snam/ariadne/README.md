@@ -606,6 +606,10 @@ profile), as libcvc's `NAV-COPH-ROADMAP.md` §3.3 specifies:
   (`pycvc.nav_visible_obstacles`). Risk readings sample the risk plane of a material layer the
   port lays on the world: one seeded patch across each car's line to its goal. The goal well uses
   a local goal 30 m along the line.
+- **The arms' world.** `--arms` runs headless in a world document of its own
+  (`coph_cars.ArmsWorld`, `coph_cars.world_doc`): an open square 40 car lengths across, walled at
+  its edge, on a grid of half a car length, its cars the template's `pycvc_gl.cars.HostCars`
+  (pycvc-gl 4.0.17+) stepped a tick at a time. The window runs the template's own worlds.
 - **Stages** follow the car along either axis (the demos' learner's rule). Routing is the
   profile's own A* through sensed footprints, since the cars' worlds have no surveyed network.
 - **Panels.** The coefficient plots are `pi_risk`, `pi_barrier`, `damping` and `version`. The
