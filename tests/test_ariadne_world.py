@@ -12,7 +12,7 @@ host and its multi-car template (pycvc-gl 3.7.12+), as tests/test_ariadne_live_a
 - what a drawn host makes in AriApp.grid's place (``_world.made_grid``) is SceneWorld's grid,
   sample for sample, and GRL_SNAM_ARIADNE_GL=1 checks an offscreen host against what SceneWorld
   publishes (on a pycvc whose AriApp reads a drawn host's world, that nothing is made beside it);
-- on such a pycvc, a generated world is not generated again in Python;
+- a generated world's geometry is SceneWorld's own, never generated again in Python;
 - a page takes its world in a frame (``_world.when_ready``), or why its city did not come;
 - while another world is on, the city the document names is not downloaded.
 
@@ -209,13 +209,15 @@ def test_choosing_a_world_is_a_change_to_the_document(tmp_path):
 
 @needs_host
 def test_the_document_s_flat_square_is_the_cars_templates():
-    from pycvc_gl import cars as C
-
+    """The cars template's flat world: a square 40 Humvee lengths (4.84 m) across, on a grid of
+    half a length, walled at its edge."""
     host = _open(world="flat")
     try:
-        w, old = _world.world(host), C.flat_world(4.84)
-        assert np.array_equal(w.occ, old.occ)  # 81 x 81, walled at the edge
-        assert np.allclose(w.bounds, old.bounds, atol=1e-4)  # the box's extent, in float32
+        w = _world.world(host)
+        walled = np.zeros((81, 81), np.uint8)
+        walled[0, :] = walled[-1, :] = walled[:, 0] = walled[:, -1] = 1
+        assert np.array_equal(w.occ != 0, walled != 0)
+        assert np.allclose(w.bounds, (-96.8, -96.8, 96.8, 96.8), atol=1e-4)  # in float32
     finally:
         host.close()
 
@@ -262,19 +264,17 @@ needs_scene_geometry = pytest.mark.skipif(
 
 
 @needs_scene_geometry
-def test_a_generated_world_is_not_generated_again(monkeypatch):
+def test_a_generated_world_is_scene_worlds_own():
     """The plant's colliders and the terrain's height are SceneWorld's own world: nothing is
     generated in Python."""
     import pycvc
 
-    def refuse(_host):
-        raise AssertionError("the world was generated again in Python")
-
-    monkeypatch.setattr(_world, "generated", refuse)
+    assert not hasattr(_world, "generated")
     host = _open(world="generated")
     try:
         w = _world.world(host)
         g = host.runtime.world_geometry("gen")
+        assert _world.generated_geometry(host) is not None
         made = pycvc.nav_world_grid(w.geometry, 2.0, 600.0)
         assert g is not None and np.array_equal(np.asarray(made.occupancy()), w.occ)
         assert w.z(0.0, 0.0) == g.terrain().height(0.0, 0.0)

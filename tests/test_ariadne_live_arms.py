@@ -2,10 +2,11 @@
 
 The first half needs no host: the arm specs, the policies the worlds load, the ledger's books,
 the Stats rows, the plant ledger and the run object (grl_snam.ariadne._arms). The second runs the
-port headless on the flat square (no download), on nav's kinematic plant, with three arms that
-need no grl-snam-weights, and skips without pycvc_gl's Python host and its multi-car template
-(pycvc-gl 3.7.12+), as tests/test_ariadne_coph.py does. It checks that the Stats rows tell the
-arms apart, that one Retarget moves every arm's goal on the same tick, and that the torch path
+port headless on the flat square (no download), each arm a vehicle of the document's world on the
+kinematic plant (pycvc_gl.cars.HostCars), with three arms that need no grl-snam-weights. It skips
+without pycvc_gl's Python host, and without HostCars(scale=) (libcvc after 4.0.17), which the
+arms need to plan in the policies' frame. It checks that the Stats rows tell apart the arms that
+drive apart, that one Retarget moves every arm's goal on the same tick, and that the torch path
 refuses arms. With grl-snam-weights installed, the trained arm is checked against the port's
 single-policy plant run.
 """
@@ -221,10 +222,12 @@ def test_resolve_writes_each_arms_policy(tmp_path):
 
 # ── the port, headless ─────────────────────────────────────────────────────────────────────────
 
-ARMS = "untrained,constant,brisk=const:1,6,2"
+#: ``bold``'s barrier weights are next to nothing. On open ground the world's vehicles show a
+#: policy where its terms act: bold keeps closer to the square's walls than the others, while
+#: untrained and constant (barrier weights of 3 and more) drive alike there.
+ARMS = "untrained,constant,bold=const:1,0.01,0.01"
 #: The frame the test presses Retarget on, how long it runs, and where the Retarget sends every
-#: arm. On open ground a policy shows near its goal and near walls: far from both, every arm
-#: accelerates at the plant's limit straight at its goal.
+#: arm. Far from walls and goal, every arm accelerates at the plant's limit straight at its goal.
 PRESS, FRAMES, GOAL = 120, 450, "-20, -5"
 
 
@@ -233,11 +236,12 @@ def _host_ready() -> bool:
         from grl_snam.ariadne import _cars, _host
     except Exception:  # noqa: BLE001
         return False
-    return _host.HAS_HOST and _cars.HAS_CARS
+    return _host.HAS_HOST and _cars.HAS_CARS and not _cars.plant_why()
 
 
 needs_host = pytest.mark.skipif(
-    not _host_ready(), reason="needs pycvc_gl's Python host and pycvc_gl.cars (pycvc-gl 3.7.12+)"
+    not _host_ready(),
+    reason="needs pycvc_gl's Python host and pycvc_gl.cars' HostCars(scale=) (libcvc after 4.0.17)",
 )
 
 
@@ -314,17 +318,18 @@ def arms_run(tmp_path_factory):
 def test_the_stats_rows_tell_the_arms_apart(arms_run):
     assert arms_run["code"] == 0
     rows = arms_run["host"].get_tree("arms.stats")
-    assert [r["arm"] for r in rows] == ["untrained", "constant", "brisk"]
+    assert [r["arm"] for r in rows] == ["untrained", "constant", "bold"]
     shown = [tuple(r[c] for c in ("clear_min", "clear_mean", "pen", "path", "elapsed"))
              for r in rows]  # fmt: skip
-    assert len(set(shown)) == 3, shown
+    assert shown[2] not in shown[:2], shown  # bold drives its own way
     z = arms_run["z"]
-    last = np.stack([z[f"stats_{k}"][-1] for k in ("clear_mean_m", "path_m")], 1)
-    assert len({tuple(r) for r in last.round(6)}) == 3
+    last = np.stack([z[f"stats_{k}"][-1] for k in ("clear_mean_m", "path_m")], 1).round(6)
+    assert tuple(last[2]) not in {tuple(last[0]), tuple(last[1])}
+    assert z["stats_clear_min_m"][-1, 2] < z["stats_clear_min_m"][-1, 1]  # nearer the walls
     # The ledger's rows: the constant arm's coefficients are its constants.
     coef = {r["arm"]: r for r in arms_run["host"].get_tree("ledger.coef")}
     assert (coef["constant"]["alpha"], coef["constant"]["beta"]) == ("1.000", "3.000")
-    assert (coef["brisk"]["beta"], coef["brisk"]["gamma"]) == ("6.000", "2.000")
+    assert (coef["bold"]["beta"], coef["bold"]["gamma"]) == ("0.010", "0.010")
     assert arms_run["host"].get("ledger.plant_note").endswith("no item applies (a physics plant "
                                                              "feeds them)")  # fmt: skip
 
@@ -362,7 +367,7 @@ def test_the_books_close_on_the_kinematic_plant(arms_run):
 def test_the_log_names_every_arms_policy(arms_run):
     meta = arms_run["meta"]
     assert meta["schema"] == _arms.SCHEMA and meta["plant"] == "kinematic" and meta["seed"] == 3
-    assert [a["name"] for a in meta["arms"]] == ["untrained", "constant", "brisk"]
+    assert [a["name"] for a in meta["arms"]] == ["untrained", "constant", "bold"]
     assert all(a["key"] == "sha256:" + a["sha256"] for a in meta["arms"])
     assert meta["settings"]["nav_plant.vehicle"] == "kinematic"
 
@@ -377,10 +382,10 @@ def test_the_charts(arms_run):
     clearance, cum, compare = (host.get_tree(k) for k in ("arms.clearance", "ledger.cum",
                                                           "ledger.compare"))  # fmt: skip
     assert [(s["label"], s["style"]) for s in clearance["s"]] == [
-        ("untrained", "c0"), ("constant", "c1"), ("brisk", "c2"),
+        ("untrained", "c0"), ("constant", "c1"), ("bold", "c2"),
     ]  # fmt: skip
     assert [s["label"] for s in cum["s"]] == list(_arms.BOOKS)
-    assert [s["label"] for s in compare["s"]] == ["untrained", "constant", "brisk"]
+    assert [s["label"] for s in compare["s"]] == ["untrained", "constant", "bold"]
     assert [m["label"] for m in compare["m"]] == ["leg 2"] and host.get("ledger.book") == "dU"
 
 
@@ -440,7 +445,7 @@ def test_the_replay_shows_what_the_live_run_showed(arms_run):
     assert float(host.get("play.pos")) == 1.0 and host.get("arms.time").endswith("leg 2")
     tick = int(arms_run["snap"]["time"].split("tick ")[1].split(",")[0])
     at = tick * arms_run["meta"]["dt"]
-    host = _replay(arms_run, "--frames", "2", "--at", f"{at:.6f}")
+    host = _replay(arms_run, "--frames", "2", "--at", repr(at))  # exactly: 7/120 s ticks round
     assert _tables(host) == arms_run["snap"]["tables"]
     assert f"tick {tick} of {len(arms_run['z']['t'])}" in host.get("arms.time")
     assert host.get("replay.made").startswith("GRL-SNAM ") and "libcvc" in host.get("replay.made")
@@ -485,7 +490,7 @@ def test_the_replays_charts(arms_run):
     if not hasattr(host, "set_plot"):
         pytest.skip("needs pycvc_gl's chart: (libcvc 3.7.14, host.set_plot)")
     compare = host.get_tree("ledger.compare")
-    assert [s["label"] for s in compare["s"]] == ["untrained", "constant", "brisk"]
+    assert [s["label"] for s in compare["s"]] == ["untrained", "constant", "bold"]
     assert [m["label"] for m in compare["m"]] == ["leg 2"]
     assert float(host.get("play.t")) == pytest.approx(3.0)
 
@@ -500,13 +505,15 @@ def _weights():
 @needs_host
 def test_the_trained_arm_is_the_single_policy_plant_run(tmp_path):
     """The bare trained arm drives as ``--plant kinematic`` without arms does, tick for tick, and
-    the untrained one does not (it parts near the goal, 10 s in)."""
+    another arm beside it does not. (On the world's vehicles, on open ground, the untrained arm
+    drives as the trained one does: the other arm is one with next to no barrier, see ARMS.)"""
     if not _weights():
         pytest.skip("no grl-snam-weights")
     common = ["live", "austin-freedrive", "--headless", "--frames", "450", "--world", "flat",
               "--plant", "kinematic"]  # fmt: skip
     assert _main([*common, "--log", str(tmp_path / "one.npz")]) == 0
-    assert _main([*common, "--arms", "trained,untrained", "--log", str(tmp_path / "two.npz")]) == 0
+    arms = "trained,bold=const:1,0.01,0.01"
+    assert _main([*common, "--arms", arms, "--log", str(tmp_path / "two.npz")]) == 0
     one, two = np.load(tmp_path / "one.npz"), np.load(tmp_path / "two.npz")
     n = min(len(one["x"]), len(two["x"]))
     assert n > 100

@@ -3,12 +3,12 @@
 The first tests need no host: the checkpoints a history names, the cache's key, the table and the
 metric chart, and side-by-side run logs. The rest deploy a copy of the coef-train fixture history
 (tests/fixtures/learning_history/coef_train_history.jsonl), whose four checkpoints' blobs the test
-writes, on the flat square on nav's kinematic plant (no download, no grl-snam-weights), and skip
-without pycvc_gl's Python host and its multi-car template. They check that a checkpoint deployed
-twice gives the same run, that checkpoint 0 deployed is the untrained arm of ``live --arms``, that
-the cache is read back, and the view's controls. The view-only mode (``--view``) reads the
-deploy's report back, moved elsewhere and without torch, and pages/assemble.py deploys a scrub
-page.
+writes, on the flat square, each a vehicle of the document's world on the kinematic plant (no
+download, no grl-snam-weights), and skip without pycvc_gl's Python host and HostCars(scale=)
+(libcvc after 4.0.17). They check that a checkpoint deployed twice gives the same run, that
+checkpoint 0 deployed is the untrained arm of ``live --arms``, that the cache is read back, and
+the view's controls. The view-only mode (``--view``) reads the deploy's report back, moved
+elsewhere and without torch, and pages/assemble.py deploys a scrub page.
 """
 
 from __future__ import annotations
@@ -368,11 +368,13 @@ def test_load_report_refuses_what_it_cannot_show(tmp_path):
 def _host_ready() -> bool:
     from grl_snam.ariadne import _cars, _host
 
-    return _host.HAS_HOST and _cars.HAS_CARS
+    return _host.HAS_HOST and _cars.HAS_CARS and not _cars.plant_why()
 
 
 needs_host = pytest.mark.skipif(
-    not _host_ready(), reason="needs pycvc_gl's Python host and pycvc_gl.cars (pycvc-gl 3.7.12+)"
+    not _host_ready(),
+    reason="needs pycvc_gl's Python host and pycvc_gl.cars' HostCars(scale=) (libcvc after 4.0.17): "
+    "the deploys are vehicles of the document's world",
 )
 
 
@@ -383,7 +385,8 @@ def _main(args):
 
 
 def _run(args, actions=None):
-    """``main(args)``, keeping the hosts it opens and running ``actions`` ({frame: fn(host)})."""
+    """``main(args)``, keeping the hosts it opens and running ``actions`` ({frame: fn(host)}) on the
+    view's frames: a deploy steps the host a tick a frame first, and those frames do not count."""
     from grl_snam.ariadne import _host
 
     hosts = []
@@ -396,6 +399,8 @@ def _run(args, actions=None):
 
         @host.on_frame
         def act(dt):
+            if not host.get("scrub.now"):  # still deploying: the view shows its first checkpoint
+                return
             frames[0] += 1
             if frames[0] in (actions or {}):
                 actions[frames[0]](host)
@@ -555,7 +560,7 @@ def test_refusals(tmp_path, capsys):
     assert _main(["scrub", str(hist), "--headless", "--world", "flat", "--plant", "torch"]) == 2
     assert _main(["scrub", str(tmp_path / "none.jsonl"), "--headless"]) == 2
     err = capsys.readouterr().err
-    assert "names a saved policy" in err and "sim_world" in err and "none.jsonl" in err
+    assert "names a saved policy" in err and "world's vehicles" in err and "none.jsonl" in err
 
 
 def _moved(deployed, dest: Path, history_name=None) -> Path:

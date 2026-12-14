@@ -372,9 +372,7 @@ def main(argv=None) -> int:
                 host.scene.removeGraphics(name)
         st["nodes"] = []
         st["camera"] = None  # the document draws the world
-        model_mesh = C.humvee_model(host, _host.HUMVEE_LEN_M) or _host.humvee_model(
-            _host.bundle_or_none(args.bundle), host=host
-        )
+        model_mesh = _host.humvee_model(host, bundle=_host.bundle_or_none(args.bundle))
         st["model"] = model_mesh
         z = fleet.world.z
         for a in fleet.agents:
@@ -535,7 +533,7 @@ def main(argv=None) -> int:
                     f"track_{a.key}", [(x, y, z(x, y) + 0.6) for x, y in pts], a.color
                 )
                 _style(host.scene, f"track_{a.key}", color=a.color, mode="lines", line_width=3)
-        if st["model"] is None and host.frame_count % 30 == 0 and C.humvee_model_path(host):
+        if st["model"] is None and host.frame_count % 30 == 0 and _host.humvee_model_path(host):
             draw(fleet)  # the Humvee's model has come since: draw the agents with it
         k = C.chosen(host, len(fleet.agents))
         rk = fleet.recs.get(fleet.agents[k].key)

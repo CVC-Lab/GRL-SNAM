@@ -25,11 +25,13 @@ What each demo takes:
   austin-planner (its own coefficients) take none. On a plant every ``nav.*``, ``nav.vehicle.*``
   and ``nav_plant.*`` key applies, as libcvc reads it.
 - **Plant**, ``nav_plant.vehicle`` (``--plant``): ``torch`` (the default) is the demo's own
-  stepping. austin-freedrive also runs on libcvc's sim_world on any plant ``plant_host`` names
-  (``kinematic``, ``humvee``, ``roboracer``, ``dynamic:humvee``, ...): libcvc's navigator (the
-  same CoefMLP policy, GRL-SNAM's ``grl-snam-weights`` exported to ``.cvcnav``, in its trained
-  frame) drives the vehicle from the same start to the same goal, switching plants live. The
-  others stay on their own stepping (:data:`REASONS` says why).
+  stepping. austin-freedrive also runs on any plant ``plant_host`` names (``kinematic``,
+  ``humvee``, ``roboracer``, ``dynamic:humvee``, ...), as one of the document's own world's
+  vehicles (pycvc_gl.cars' ``HostCars``): libcvc's navigator (nav@1, with the same CoefMLP policy,
+  GRL-SNAM's ``grl-snam-weights`` exported to ``.cvcnav``, planning in its trained frame) drives
+  it from the same start to the same goal, the world drawing it and running it on its clock. That
+  needs ``HostCars(scale=)`` (libcvc after 4.0.17), and is refused without it. The others stay on
+  their own stepping (:data:`REASONS` says why).
 - **World**: the document's world node (``docs/live.ari``'s scene, :mod:`grl_snam.ariadne._world`),
   which libcvc's world runtime runs: Austin from its ``data:`` block by default. ``--world`` picks
   another of its worlds (``scene.world.source``: ``generated``, libcvc's terrain generator with the
@@ -43,17 +45,19 @@ What each demo takes:
 - **Headless**: ``--headless --log run.npz`` writes what libcvc's template writes, one row a frame
   (a plant run: one a tick); the exit code is 0, 1 when the run failed, 3 below
   ``--min-arrivals`` (1 for reaching the goal).
-- **Arms** (``--arms trained,untrained,constant``, austin-freedrive on a plant): one libcvc
-  sim_world per arm, with the same world, start, goal and seed, each a ghost in its own colour; a
-  Retarget (the button, or ``--retarget-at``) that moves every arm's goal on the same tick; and
-  the Stats and Ledger windows (``docs/stats_panels.ari``). An arm is a bare name or
+- **Arms** (``--arms trained,untrained,constant``, austin-freedrive on a plant): one vehicle of the
+  document's world per arm (:func:`make_fleet`), each in a collision group of its own (they drive
+  through one another) and its arm's colour, from the same start to the same goal, the world
+  stepping them a navigator tick at a time; a Retarget (the button, or ``--retarget-at``) that
+  moves every arm's goal on the same tick; and the Stats and Ledger windows
+  (``docs/stats_panels.ari``). An arm is a bare name or
   ``grl-snam arms-eval``'s ``NAME=PATH.cvcnav|PATH.pt|const:...`` (:mod:`grl_snam.ariadne._arms`
   says what each bare name is, and what the windows show). ``--log`` then writes a run log
   (:mod:`grl_snam.learning.runlog`) that ``grl-snam ariadne replay`` plays back. The torch path
   refuses arms (:data:`TORCH_ARMS`).
-- **Traces** (``--record-trace S.trace``, ``--replay-trace S.trace [--arms ...]``, on the kinematic
-  plant): the session's inputs recorded by the world clock's tick and replayed exactly, or with
-  other policies to see where they part (:mod:`grl_snam.ariadne._trace`).
+- **Traces** (``--record-trace S.trace``, ``--replay-trace S.trace [--arms ...]``, with arms): the
+  session as a world trace, its inputs recorded by the world clock's tick and replayed exactly, or
+  with other policies to see where they part (:mod:`grl_snam.ariadne._trace`).
 
 The learned demos need ``grl-snam-weights``, as ``grl-snam demo`` does. ``lab`` stays a VolRover3
 demo. Needs pycvc-gl 3.7.12+ (libcvc's pycvc_gl.cars); with an older one it says what to install.
@@ -179,6 +183,13 @@ def main(argv=None) -> int:
     if not _cars.HAS_CARS:
         return _refuse(f"needs {_cars.INSTALL}")
     args = _host.parse(argv, _args)
+    given = list(argv) if argv is not None else sys.argv[1:]
+    if (
+        args.replay_trace
+        and args.mode != "window"
+        and not any(a.split("=")[0] == "--frames" for a in given)
+    ):  # a replay steps a tick a frame and closes at the trace's end, not the host's default 30
+        args.frames = 0
     demo = args.demo
     bundle = args.bundle or os.environ.get("GRL_SNAM_SCENE_BUNDLE") or None
     planner = demo == "austin-planner"
@@ -303,9 +314,7 @@ def run_demo(host, args, demo, world, kind) -> int:
             st["settings"] = _cars.TorchSettings(host, [nav], getattr(module, "SETTINGS", None))
             st["settings"].seed()
         if drawn and demo in HUMVEE_DEMOS:  # the demo's box -> a Humvee, posed by its VehiclePose
-            model = C.humvee_model(host, _host.HUMVEE_LEN_M) or _host.humvee_model(
-                _host.bundle_or_none(args.bundle), host=host
-            )
+            model = _host.humvee_model(host, bundle=_host.bundle_or_none(args.bundle))
             _host.add_vehicle(host, "agent0", model)
         # The published policy's metric (scale 1/300) lets it drive at up to 270 m/s on Austin,
         # so the chase sits well back and catches up quickly.
@@ -397,26 +406,37 @@ def panels(host, args, module, demo_host, world, st, log, dt):
 
 
 def run_on_plant(host, args, world, plant, kind) -> int:
-    """austin-freedrive on libcvc's sim_world: libcvc's navigator, with GRL-SNAM's published
-    policy, drives one vehicle on ``plant`` from the demo's start to its goal (pycvc_gl.cars'
-    Cars, its scene and panels)."""
+    """austin-freedrive on a plant: one of the document's own world's vehicles (live.ari's
+    ``world: vehicles:``, pycvc_gl.cars' HostCars) on ``plant``, from the demo's start to its goal,
+    libcvc's navigator driving it with GRL-SNAM's published policy in the frame it was trained in.
+    The world draws it and runs it on its clock, from its tick 0 (:func:`fresh_world`): headless,
+    lockstep, a navigator tick a frame; drawn, on the clock, View's pause and speed its own. The log
+    has a row for each tick the world has stepped."""
     from grl_snam.ariadne.cars import grl_policy
-    from grl_snam.demos._common import SimPacer
 
     C = _cars.C
+    why = _cars.plant_why()
+    if why:
+        host.close()
+        return _refuse(f"--plant {plant}: {why}")
     path, scale = grl_policy()
     start, goal = start_and_goal(world, kind, _world.city_uri(host))
-    cars = C.Cars(world, 1, plant, navigator=True, nav_weights=path, scale=scale, app=host.app,
-                  prefix=host.prefix, starts=[start], goals=[goal])  # fmt: skip
     drawn = host.mode != "headless"
+    try:
+        fresh_world(host)  # paused: headless, the ticks this asks for, one a frame (lockstep)
+        cars = C.HostCars(host, 1, plant, navigator=True, nav_weights=path, prefix=host.prefix,
+                          starts=[start], goals=[goal], scale=scale)  # fmt: skip
+    except RuntimeError as e:
+        host.close()
+        return _refuse(f"--plant {plant}: {e}")
     log = C.CarsLog() if args.log else None
     st = {"cars": cars, "world": world, "nodes": [], "tracks": [[]], "paths": None,
           "camera": None, "coef": {}, "series": {"clearance": [], "speed": []}, "error": None,
-          "pacer": SimPacer(), "d0": None, "reached": False}  # fmt: skip
+          "d0": None, "reached": False, "t": None}  # fmt: skip
     host.set("demo.title", f"austin-freedrive on {plant}: libcvc's navigator, GRL-SNAM's policy")
     if log is not None:
         log.meta.update(world=world.info, demo="austin-freedrive", plant=plant, nav_weights=path,
-                        nav_scale=scale, start=start, goal=goal)  # fmt: skip
+                        nav_scale=cars.scale, start=start, goal=goal)  # fmt: skip
     if drawn:
         host.lab.add_markers("start", [(start[0], start[1], world.z(*start) + 1.0)],
                              color=(0.15, 0.85, 0.25))  # fmt: skip
@@ -425,20 +445,22 @@ def run_on_plant(host, args, world, plant, kind) -> int:
 
     @host.on_frame
     def tick(dt):
+        # The world has run this frame's ticks before this: the state is theirs.
         try:
-            cars.pull()
-            s = cars.state()
-            if not host.get_bool("view.paused"):
-                speed = max(host.get_float("view.speed", 1.0), 0.0)
-                for _ in range(st["pacer"].ticks(dt, C.DT, speed)):
-                    s = cars.step_navigator()
-                    if log is not None:
-                        log.record(s, cars.last_command)
-                        log.coeffs(s.nav, s.n)
-                        every = max(1, args.raster_every)
-                        if cars.tick % every == 1 or every == 1:
-                            log.raster(s.t, **pictures(cars, s, for_log=True))
-            cars.publish()
+            if drawn:  # the world's clock: View's pause and speed
+                host.set("sim.paused", "1" if host.get_bool("view.paused") else "0")
+                host.set("sim.speed", f"{max(host.get_float('view.speed', 1.0), 0.0):g}")
+            s = cars.step_navigator()
+            ticked = st["t"] is not None and s.t > st["t"]  # not the start: the state before
+            st["t"] = s.t
+            if log is not None and ticked:
+                log.record(s, cars.last_command)
+                log.coeffs(s.nav, s.n)
+                every = max(1, args.raster_every)
+                if cars.tick % every == 1 or every == 1:
+                    log.raster(s.t, **belief_rasters(host, cars, s))
+            if not drawn:
+                step_world(host)  # the next frame's tick
             st["reached"] = st["reached"] or bool(s.reached[0])
             st["d0"] = st["d0"] or float(s.goal_dist[0]) or 1.0
             m = plant_metrics(cars, s, st["d0"])
@@ -452,7 +474,7 @@ def run_on_plant(host, args, world, plant, kind) -> int:
             if drawn:
                 if host.frame_count % 4 == 0:
                     size = C.raster_size(host, s.length[0])
-                    r = pictures(cars, s)
+                    r = belief_rasters(host, cars, s)
                     for name, img in C.raster_pictures(r, s, 0, size).items():
                         host.publish_image(name, img)
                 C.update_scene(host, cars, st)
@@ -463,9 +485,6 @@ def run_on_plant(host, args, world, plant, kind) -> int:
             st["error"] = str(e)
             host.request_close()
 
-    def pictures(cars, s, for_log=False):
-        return belief_rasters(host, world, cars, s)
-
     host.run(fps=30, frames=args.frames or None)
     if args.png and drawn:
         host.snapshot(args.png)
@@ -474,7 +493,7 @@ def run_on_plant(host, args, world, plant, kind) -> int:
         out = C.save_log(log, host, args.log, arrivals=arrivals, error=st["error"])
         print(f"live: {len(log)} ticks to {out}")
     s = cars.state()
-    print(f"live: austin-freedrive on {s.driving} ({s.world}), {s.t:.1f} s, "
+    print(f"live: austin-freedrive on {s.driving} ({kind}), {s.t:.1f} s, "
           f"{float(s.goal_dist[0]):.0f} m to go")  # fmt: skip
     code = host.exit_code()
     host.close()
@@ -497,37 +516,68 @@ def plant_metrics(cars, s, d0):
                       mode="arrived" if s.reached[0] else "seek",
                       progress=max(0.0, 1.0 - float(s.goal_dist[0]) / d0),
                       reached=bool(s.reached[0]), heading_rad=float(s.heading[0]),
-                      plant={"name": s.driving} if cars.host.kind() == "kinematic" else None)  # fmt: skip
+                      plant={"name": s.driving} if _plant_of(cars) == "kinematic" else None)  # fmt: skip
 
 
-def belief_rasters(host, world, cars, s):
-    """The rasters around the vehicle of ``cars``: its signed distance, and its navigator's
-    belief as the second picture."""
-    import pycvc
+def _plant_of(cars) -> str:
+    """The plant the first vehicle of ``cars`` drives on: a HostCars' entity's, a sim_world's
+    plant_host's."""
+    plants = getattr(cars, "plants", None)
+    return plants[0] if plants else cars.host.kind()
 
+
+def belief_rasters(host, cars, s):
+    """The rasters around the vehicle of ``cars`` (a ``HostCars``): its signed distance, and its
+    navigator's belief as the second picture (libcvc after 4.0.17), on the grid that navigator
+    plans on (``cars.world``)."""
+    b = cars.belief() if hasattr(cars, "belief") else None
     size = _cars.C.raster_size(host, s.length[0])
-    return _cars.C.raster_arrays(world, s, 0, size,
-                                 belief=np.asarray(pycvc.nav_sim_world_belief_occ(cars.sim, 0)))  # fmt: skip
+    return _cars.C.raster_arrays(cars.world, s, 0, size,
+                                 belief=None if b is None else np.asarray(b))  # fmt: skip
 
 
-# ── austin-freedrive's arms, side by side ──────────────────────────────────────────────────────
+# â”€â”€ austin-freedrive's arms, side by side â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+
+def quanta() -> int:
+    """The world clock's quanta in one navigator tick (``pycvc_gl.cars.DT``): what
+    ``step_world`` is given for a tick."""
+    C = _cars.C
+    return max(1, int(round(C.DT / C.QUANTUM)))
+
+
+def fresh_world(host) -> None:
+    """The host's world as at its tick 0, from outside a frame: every entity gone, its clock and
+    physics started again (``AriApp.restart_world``), paused, and one frame to anchor it on the
+    clock. A run on the world's vehicles starts here, so a run, its trace's replay and each
+    checkpoint the scrubber deploys start from the same world."""
+    ents = host.entities
+    for d in ents.list():
+        ents.despawn(int(d["id"]))
+    host.set("sim.paused", "1")
+    host.runtime.restart_world()
+    host.step(1.0 / 60.0)
 
 
 def run_arms(host, args, world, plant, kind, arms, retarget_at=(), replay=None) -> int:
-    """Each arm in its own libcvc sim_world on ``plant``, from the demo's start to its goal, all
-    stepped tick for tick together (:mod:`grl_snam.ariadne._arms`): their ghosts, the Retarget,
-    the Stats and Ledger windows, the HUD and the rasters around the arm the camera follows.
+    """Each arm a vehicle of the document's own world on ``plant`` (:func:`make_fleet`: one
+    ``HostCars`` per arm, in a collision group of its own), from the demo's start to its goal: the
+    world draws them, each in its arm's colour, and steps them together a navigator tick at a time
+    (:func:`step_world`), each tick recorded (:mod:`grl_snam.ariadne._arms`); the Retarget, the
+    Stats and Ledger windows, the HUD and the rasters around the arm the camera follows.
 
-    With ``--record-trace`` the session's inputs are recorded (:class:`~grl_snam.ariadne._trace.
-    Recorder`); with ``replay`` (a :class:`~grl_snam.ariadne._trace.Player`, rewound) a trace's
-    are played back, and the worlds step as the trace's clock says."""
+    With ``--record-trace`` the session is recorded as a world trace (:class:`~grl_snam.ariadne.
+    _trace.Recorder`); with ``replay`` (a :class:`~grl_snam.ariadne._trace.Player`, rewound) a
+    trace is played back on the host's world, a tick a frame."""
     import tempfile
-
-    import pycvc
 
     from grl_snam.demos._common import SimPacer
 
     C = _cars.C
+    why = _cars.plant_why()
+    if why:
+        host.close()
+        return _refuse(f"--arms: {why}")
     meta = replay.meta if replay is not None else {}
     seed = int(meta.get("seed", args.seed))
     if replay is not None and meta.get("start") and meta.get("goal"):
@@ -539,27 +589,31 @@ def run_arms(host, args, world, plant, kind, arms, retarget_at=(), replay=None) 
     except (RuntimeError, ValueError, OSError) as e:
         host.close()
         return _refuse(f"--arms: {e}")
-    if replay is not None:
+    if replay is not None:  # the trace's frame: a world trace does not record the nav scale
         scale = float(meta.get("scale", scale))
-    S = {}  # the worlds and the run, which a seek backwards in a replay builds again
+    S = {}  # the arms and the run, which a seek backwards in a replay makes again
 
     def build():
-        S["fleet"] = make_fleet(world, plant, arms, start, goal, seed=seed, scale=scale,
-                                app=host.app, prefix=host.prefix)  # fmt: skip
+        S["fleet"] = make_fleet(host, plant, arms, start, goal, seed=seed, scale=scale)
         S["run"] = _arms.ArmsRun(arms, start=start, goal=goal, seed=seed, dt=C.DT, scale=scale,
                                  world=world.info, plant=plant)  # fmt: skip
-        begin_stats(S["fleet"], arms, world.kind, seed)
+        begin_stats(host, S["fleet"], arms, world.kind, seed)
 
-    build()
     rec = None
-    if args.record_trace:
-        try:
-            rec = _trace.Recorder(host, S["fleet"], arms, args.record_trace,
-                                  world_id=f"grl-snam:{kind}", seed=seed, dt=C.DT,
-                                  meta=trace_meta(arms, start, goal, seed, plant, scale, world))  # fmt: skip
-        except RuntimeError as e:
-            host.close()
-            return _refuse(f"--record-trace: {e}")
+    try:
+        fresh_world(host)
+        if args.record_trace:  # before the spawns: they are the trace's first events
+            try:
+                rec = _trace.Recorder(host, args.record_trace, world_id=f"grl-snam:{kind}",
+                                      seed=seed, meta=trace_meta(arms, start, goal, seed, plant,
+                                                                 scale, world))  # fmt: skip
+            except (RuntimeError, ValueError) as e:
+                host.close()
+                return _refuse(f"--record-trace: {e}")
+        build()
+    except RuntimeError as e:
+        host.close()
+        return _refuse(f"--arms: {e}")
     recorded = [a.get("sha256") for a in meta.get("arms", [])]
     same = replay is not None and recorded == [a.sha256 for a in arms]
     if replay is not None and not same:
@@ -570,9 +624,11 @@ def run_arms(host, args, world, plant, kind, arms, retarget_at=(), replay=None) 
     st = {"pending": None, "due": list(retarget_at), "nodes": [], "tracks": [[] for _ in arms],
           "world": world, "camera": None, "follow": None, "coef": {},
           "series": {"clearance": [], "speed": []}, "error": None, "pacer": SimPacer(),
-          "d0": None, "modeled": None, "quanta": 0.0, "seek": None, "unknown": set()}  # fmt: skip
+          "d0": None, "modeled": None, "seek": None, "pos": None, "rebuild": None,
+          "stepped": False, "cars": False}  # fmt: skip
     drawn = host.mode != "headless"
     charts = hasattr(host, "set_plot")
+    q = quanta()  # a tick of the world's clock
     host.set_many({"on": "1", "live": "0" if replay is not None else "1",
                    "names": "\n".join(a.name for a in arms), "status": "", "plant": plant,
                    "scale": f"{scale:.6g}", "seed": str(seed)}, prefix="arms")  # fmt: skip
@@ -584,18 +640,17 @@ def run_arms(host, args, world, plant, kind, arms, retarget_at=(), replay=None) 
                            f"{', '.join(a.name for a in arms)}{how}")  # fmt: skip
 
     def goal_moved(to):
-        """The bookkeeping of a goal that every arm's world now has: the cars', each arm's
-        collector armed again (a new leg), the run's legs and the status."""
+        """The bookkeeping of a goal every arm's vehicle now has: each arm's collector armed again
+        (a new leg), the run's legs and the status."""
         run = S["run"]
-        for cars in S["fleet"]:
-            cars.goals[0] = to
-        begin_stats(S["fleet"], arms, world.kind, seed)
+        begin_stats(host, S["fleet"], arms, world.kind, seed)
         run.retarget(to)
         host.set("arms.status", f"leg {len(run.legs)}: every arm to ({to[0]:.0f}, {to[1]:.0f}), "
                                 f"from tick {run.tick}")  # fmt: skip
 
     def retarget(to=None):
-        """Every arm's goal moves to ``to`` (else a drawn one) before the next tick."""
+        """Every arm's goal moves to ``to`` (else a drawn one) from the next tick: the world's
+        ``set_goal`` on each arm's vehicle (a trace records each as ``entity.goal``)."""
         fleet = S["fleet"]
         pos = [(c.state().x[0], c.state().y[0]) for c in fleet]
         if to is None:
@@ -605,44 +660,30 @@ def run_arms(host, args, world, plant, kind, arms, retarget_at=(), replay=None) 
             if why:
                 host.set("arms.status", f"not there: {why}")
                 return
-        c0 = fleet[0]
-        gx_n, gy_n = (to[0] - c0.cx) * c0.scale, (to[1] - c0.cy) * c0.scale
-        if rec is not None:
-            rec.retarget(gx_n, gy_n)
-            # The goal the worlds have (a float32 in nav's frame), in metres, as a replay of the
-            # trace's event works it out: the two runs keep the same goal, bit for bit.
-            gx_n, gy_n = float(np.float32(gx_n)), float(np.float32(gy_n))
-            to = (gx_n / c0.scale + c0.cx, gy_n / c0.scale + c0.cy)
-        else:
-            for cars in fleet:
-                pycvc.nav_sim_world_retarget(cars.sim, 0, gx_n, gy_n)
+        to = (float(to[0]), float(to[1]))
+        for cars in fleet:
+            if not host.entities.set_goal(cars.ids[0], to[0], to[1]):
+                raise RuntimeError(f"the world refused a goal: {host.entities.why()}")
         goal_moved(to)
 
-    def on_event(e, args_):
-        """A played-back event: nav's own go to every arm's world (a retarget moves every arm's
-        goal); a host's own this port does not know is named once."""
-        fleet = S["fleet"]
-        if not e.name.startswith("nav."):
-            if e.name not in st["unknown"]:
-                st["unknown"].add(e.name)
-                print(f"live: the trace's event {e.name} is not nav's: left out", file=sys.stderr)
-            return
-        for cars in fleet:
-            pycvc.nav_trace_apply_event(cars.sim, e)
-        if e.name == "nav.retarget":
-            gx, gy = args_["goal"]
-            c0 = fleet[0]
-            goal_moved((gx / c0.scale + c0.cx, gy / c0.scale + c0.cy))
-
-    def step_once():  # one navigator step of every arm, each pulling the tree's settings first
-        for cars in S["fleet"]:
-            cars.pull()
-        tick_arms(S["fleet"], S["run"])
+    def apply_due():
+        """A replay's records due at this tick: the sets go to the tree, the events to the world.
+        The start tick's events are the arms' spawns and first goals, which :func:`make_fleet` has
+        made (with this replay's arms); a later goal is a Retarget's."""
+        moved = None
+        for e in replay.due():
+            if replay.tick() == replay.start_tick:
+                continue
+            host.runtime.apply_trace_event(e)
+            if e.name == "entity.goal":
+                moved = tuple(float(v) for v in json.loads(e.args)["goal"])
+        if moved is not None:
+            goal_moved(moved)
 
     def press():  # the Retarget button: to arms.goal when it names a point, else a drawn one
         st["pending"] = _arms.parse_point(host.get("arms.goal")) or "draw"
 
-    def restart():  # a replay from its start again: the worlds rebuilt, the trace rewound
+    def restart():  # a replay from its start again: the world loaded again, the trace rewound
         st["seek"] = 0
 
     host.on("arms_retarget", press)
@@ -651,33 +692,85 @@ def run_arms(host, args, world, plant, kind, arms, retarget_at=(), replay=None) 
     if rec is not None or replay is not None:
         host.set_many({"on": "1", "mode": "replay" if replay is not None else "record",
                        "file": str(args.replay_trace or args.record_trace)}, prefix="trace")  # fmt: skip
-    if drawn:
-        host.lab.add_markers("start", [(start[0], start[1], world.z(*start) + 1.0)],
-                             color=(0.15, 0.85, 0.25))  # fmt: skip
 
-    def replay_frame(dt):
-        """The trace's quanta this frame: all of them headless, else the wall time at the sim
-        speed; a seek runs them from where the replay is, or from tick 0 when it goes back."""
+    def mark_start():
+        if drawn:
+            host.lab.add_markers("start", [(start[0], start[1], world.z(*start) + 1.0)],
+                                 color=(0.15, 0.85, 0.25))  # fmt: skip
+
+    mark_start()
+
+    def due_now(dt) -> bool:
+        """A tick falls due this frame (live): at View's speed, one a frame at most."""
+        if host.get_bool("view.paused"):
+            return False
+        return st["pacer"].ticks(dt, C.DT, max(host.get_float("view.speed", 1.0), 0.0)) > 0
+
+    def rebuild() -> bool:
+        """A seek back, a step a frame: the document loaded again (so the world's entities are
+        numbered from 1 again), the trace's settings, the world once it is there, started again at
+        tick 0, and the arms spawned again. True once the replay can go on."""
+        stage = st["rebuild"]
+        if stage == "load":
+            _host.load_document(host, "live.ari")  # at the frame's end
+            st["rebuild"] = "settings"
+        elif stage == "settings":
+            _world.apply_settings(host, args, {"nav_plant.vehicle": plant})
+            replay.rewind()
+            st["rebuild"] = "world"
+        elif stage == "world":
+            if _world.ready(host) and host.entities.grid() is not None:
+                host.runtime.restart_world()
+                st["rebuild"] = "spawn"
+        elif stage == "spawn":
+            build()
+            st.update(
+                rebuild=None,
+                tracks=[[] for _ in arms],
+                nodes=[],
+                modeled=None,
+                camera=None,
+                follow=None,
+                legend=None,
+            )  # the scene's nodes went with it
+            mark_start()
+            return True
+        return False
+
+    def replay_frame(dt) -> bool:
+        """The trace's tick this frame: the world has stepped to it (the hash compared), the run
+        records it and the records due at it are applied; then the next tick is asked for, at
+        the sim speed, or straight on headless or to a seek's target. A seek back loads the
+        document again and runs from tick 0. False while a seek back is still rebuilding."""
         total = max(replay.end_tick - replay.start_tick, 1)
-        pos = host.get_float("play.pos", math.nan)
-        if math.isfinite(pos) and st.get("pos") is not None and abs(pos - st["pos"]) > 1e-6:
-            st["seek"] = replay.start_tick + round(pos * total)
-        if st["seek"] is not None:
-            target, st["seek"] = st["seek"], None
-            if target < replay.tick():  # back: sim_world has no restore, so from tick 0 again
-                replay.rewind()
-                build()
-                st["tracks"] = [[] for _ in arms]
-            while replay.tick() < target and not replay.done():
-                replay.quantum(on_event, step_once, lambda: _trace.session_hash(S["fleet"]))
-        elif host.mode == "headless" and not host.get_bool("view.paused"):
-            while not replay.done():
-                replay.quantum(on_event, step_once, lambda: _trace.session_hash(S["fleet"]))
-        elif not host.get_bool("view.paused"):
-            st["quanta"] += dt * max(host.get_float("view.speed", 1.0), 0.0) / replay.fixed_dt
-            while st["quanta"] >= 1.0 and not replay.done():
-                replay.quantum(on_event, step_once, lambda: _trace.session_hash(S["fleet"]))
-                st["quanta"] -= 1.0
+        if st["rebuild"] is not None:  # the play head is the seek's until it is rebuilt
+            if not rebuild():
+                return False
+        else:
+            pos = host.get_float("play.pos", math.nan)
+            if math.isfinite(pos) and st["pos"] is not None and abs(pos - st["pos"]) > 1e-6:
+                st["seek"] = replay.start_tick + round(pos * total)
+            if st["seek"] is not None and st["seek"] < replay.tick():
+                st.update(rebuild="load", stepped=False)
+                return False
+        if st["stepped"]:
+            st["stepped"] = False
+            if not replay.done():
+                replay.verify(lambda: _trace.state_hash(host))
+            record_arms(host, S["fleet"], S["run"])
+        apply_due()
+        if replay.done():  # the end's hash is the state after the last tick's records
+            replay.verify(lambda: _trace.state_hash(host))
+        if st["seek"] is not None and replay.tick() >= st["seek"]:
+            st["seek"] = None
+        if st["seek"] is not None or (host.mode == "headless"
+                                      and not host.get_bool("view.paused")):  # fmt: skip
+            go = True
+        else:
+            go = due_now(dt)
+        if go and not replay.done():
+            replay.step(q)
+            st["stepped"] = True
         done = (replay.tick() - replay.start_tick) / total
         host.set("play.pos", round(min(done, 1.0), 6))
         st["pos"] = host.get_float("play.pos", 0.0)
@@ -685,41 +778,37 @@ def run_arms(host, args, world, plant, kind, arms, retarget_at=(), replay=None) 
         host.set("trace.status", f"tick {replay.tick()} of {replay.end_tick}, "
                  f"{replay.compared} hashes compared, "
                  + ("all matched" if first is None else f"departs at tick {first}"))  # fmt: skip
-        if replay.done() and host.mode == "headless" and not host.get_bool("view.paused"):
+        if (replay.done() and not st["stepped"] and host.mode == "headless"
+                and not host.get_bool("view.paused")):  # fmt: skip
             host.request_close()
+        return True
 
     @host.on_frame
     def tick(dt):
+        # The world has run the tick the last frame asked for before this: the state is its.
         try:
-            fleet, run = S["fleet"], S["run"]
             if replay is not None:
-                replay_frame(dt)
-                fleet, run = S["fleet"], S["run"]
-            elif rec is not None:
-                if st["pending"] is not None:  # at the frame's start: the clock has not moved
+                if not replay_frame(dt):
+                    return
+            else:
+                run = S["run"]
+                if st["stepped"]:
+                    st["stepped"] = False
+                    if rec is not None:  # the state the step left, before this tick's verbs
+                        rec.check()
+                    record_arms(host, S["fleet"], run)
+                if st["pending"] is not None:  # between ticks: every arm's goal moves at once
                     to, st["pending"] = st["pending"], None
                     retarget(None if to == "draw" else to)
                 if st["due"] and run.tick * C.DT >= st["due"][0] - 1e-9:
                     st["due"].pop(0)
                     retarget(_arms.parse_point(host.get("arms.goal")))
-                speed = max(host.get_float("view.speed", 1.0), 0.0)
-                paused = host.get_bool("view.paused")
-                rec.frame(0.0 if paused else dt * speed, step_once)
-                host.set("trace.status", f"recording: tick {rec.clock.tick()}, {run.tick} steps")
-            else:
-                if st["pending"] is not None:  # between ticks: every arm's goal moves at once
-                    to, st["pending"] = st["pending"], None
-                    retarget(None if to == "draw" else to)
-                for cars in fleet:
-                    cars.pull()
-                if not host.get_bool("view.paused"):
-                    speed = max(host.get_float("view.speed", 1.0), 0.0)
-                    for _ in range(st["pacer"].ticks(dt, C.DT, speed)):
-                        if st["due"] and run.tick * C.DT >= st["due"][0] - 1e-9:
-                            st["due"].pop(0)
-                            retarget(_arms.parse_point(host.get("arms.goal")))
-                        tick_arms(fleet, run)
-            fleet[0].publish()
+                if due_now(dt):
+                    step_world(host)  # the next frame's tick
+                    st["stepped"] = True
+                if rec is not None:
+                    host.set("trace.status", f"recording: tick {rec.tick()}, {run.tick} steps")
+            fleet, run = S["fleet"], S["run"]
             publish_arms(host, run, fleet, st, charts)
             if drawn:
                 states = [c.state() for c in fleet]
@@ -741,7 +830,7 @@ def run_arms(host, args, world, plant, kind, arms, retarget_at=(), replay=None) 
         host.snapshot(args.png)
     if rec is not None and st["error"] is None:
         final = rec.finish()
-        print(f"live: the session's inputs, {rec.clock.tick()} ticks, to {rec.path} (final "
+        print(f"live: the session, {rec.tick()} ticks of the world's clock, to {rec.path} (final "
               f"{final[:19]}...)")  # fmt: skip
     if args.log:
         out = run.save(args.log, history=args.history or None, error=st["error"],
@@ -771,8 +860,9 @@ def run_arms(host, args, world, plant, kind, arms, retarget_at=(), replay=None) 
 
 def trace_meta(arms, start, goal, seed, plant, scale, world) -> dict:
     """What a trace's header keeps for the port beside libcvc's own: the arms (each one's spec
-    and its ``.cvcnav``'s sha256), the start, the goal, the seed, the plant, the frame, the
-    world's description and the GRL-SNAM build."""
+    and its ``.cvcnav``'s sha256), the start, the goal, the seed, the plant, the frame (``scale``:
+    the world's navigators' nav scale, which a world trace does not record itself), the world's
+    description and the GRL-SNAM build."""
     from grl_snam.learning.runlog import provenance
 
     return {"demo": "austin-freedrive", "arms": [a.describe() for a in arms], "seed": int(seed),
@@ -781,50 +871,57 @@ def trace_meta(arms, start, goal, seed, plant, scale, world) -> dict:
             "provenance": provenance()}  # fmt: skip
 
 
-def make_fleet(world, plant, arms, start, goal, *, seed=0, scale=_arms.POLICY_SCALE, app=None,
-               prefix="") -> list:  # fmt: skip
-    """One ``pycvc_gl.cars.Cars`` per arm (a libcvc sim_world with one vehicle on ``plant``), from
-    ``start`` to ``goal`` on ``world``, driven by the arm's policy (its ``.cvcnav``, loaded with
-    ``nav_sim_world_set_policy`` from one library; the arm's ``key`` is set). With ``app`` the
-    settings come from its state tree, as the template's cars read them."""
-    import pycvc
-
+def make_fleet(host, plant, arms, start, goal, *, seed=0, scale=_arms.POLICY_SCALE) -> list:
+    """One ``pycvc_gl.cars.HostCars`` per arm: a vehicle of the host's world on ``plant``, from
+    ``start`` to ``goal``, its navigator (nav@1) driving it with the arm's policy (its ``.cvcnav``;
+    the arm's ``key`` is its sha256) in the arm's colour. Each arm is in a collision group of its
+    own (the j-th arm's is j + 1): the arms drive through one another, and each has a navigator of
+    its own, so its ``nav_stats`` are its own. Every navigator plans at ``scale`` (nav's normalized
+    units per metre, the policy's frame). Make it at the world's tick 0 (:func:`fresh_world`)."""
     C = _cars.C
-    library = pycvc.nav_policy_library_create()
     fleet = []
-    for a in arms:
-        cars = C.Cars(world, 1, plant, navigator=True, scale=scale, seed=seed, app=app,
-                      prefix=prefix, starts=[start], goals=[goal])  # fmt: skip
-        a.key = pycvc.nav_sim_world_set_policy(cars.sim, 0, library, a.path, a.sha256)
+    for j, a in enumerate(arms):
+        cars = C.HostCars(host, 1, plant, seed=seed, navigator=True, starts=[start], goals=[goal],
+                          nav_weights=a.path, sha256=a.sha256, collision_group=j + 1,
+                          prefix=host.prefix, color=_arms.slot_rgb(a.slot), scale=scale)  # fmt: skip
+        a.key = f"sha256:{a.sha256}"
         fleet.append(cars)
     return fleet
 
 
-def begin_stats(fleet, arms, scene: str, seed: int) -> None:
-    """Every arm's ``nav_stats`` collector armed from where it stands, to its current goal."""
-    import pycvc
-
+def begin_stats(host, fleet, arms, scene: str, seed: int) -> None:
+    """Every arm's ``nav_stats`` collector armed from where it stands, to its current goal (the
+    world's ``begin_nav_stats`` on its navigator)."""
+    ents = host.entities
     for a, cars in zip(arms, fleet, strict=True):
-        pycvc.nav_sim_world_begin_nav_stats(cars.sim, 0.10, 0.20, 2.0, 0.0, 0.0, 0.0, 0.0, 0.0,
-                                            scene, int(seed), a.name)  # fmt: skip
+        if not ents.begin_nav_stats(cars.ids[0], 0.10, 0.20, 2.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                                    scene, int(seed), a.name):  # fmt: skip
+            raise RuntimeError(f"{a.name}'s nav_stats: {ents.why()}")
 
 
-def tick_arms(fleet, run) -> None:
-    """One tick of every arm's world (each first in turn, so no arm's wall time always pays for
-    going first), recorded in ``run`` (an :class:`~grl_snam.ariadne._arms.ArmsRun`)."""
-    import time
+def step_world(host) -> None:
+    """One navigator tick of the host's world, run at its next frame (the world paused)."""
+    host.runtime.step_world(quanta())
 
-    import pycvc
 
-    for j in np.roll(np.arange(len(fleet)), -run.tick):
-        cars = fleet[j]
-        t0 = time.perf_counter()
-        s = cars.step_navigator()
-        ms = 1e3 * (time.perf_counter() - t0)
+def record_arms(host, fleet, run) -> None:
+    """The tick the world has just stepped, recorded in ``run`` (an :class:`~grl_snam.ariadne.
+    _arms.ArmsRun`) for every arm: its pose, its drive telemetry and its leg's ``nav_stats``. One
+    world ticks every arm's navigator together, so no arm has a wall time of its own: ``ms`` is
+    NaN (the Stats window's ms reads n/a)."""
+    ents = host.entities
+    tel = ents.drive_telemetry() or {}
+    rows = {int(i): k for k, i in enumerate(np.asarray(tel.get("id", []), np.int64).reshape(-1))}
+    for j, cars in enumerate(fleet):
+        s = cars.state()
+        i = cars.ids[0]
+        k = rows.get(i)
+        one = {} if k is None else {f: float(np.asarray(v, float).reshape(-1)[k])
+                                    for f, v in tel.items() if f != "id"}  # fmt: skip
+        ns = ents.nav_stats(i)
         run.record(j, x=s.x[0], y=s.y[0], heading=s.heading[0], speed=s.speed[0], goal=s.goal[0],
-                   ms=ms, size=(s.length[0], s.width[0], s.wheelbase[0]),
-                   tel=pycvc.nav_sim_world_drive_telemetry(cars.sim),
-                   nav_stats=json.loads(pycvc.nav_sim_world_nav_stats(cars.sim)))  # fmt: skip
+                   ms=math.nan, size=(s.length[0], s.width[0], s.wheelbase[0]), tel=one,
+                   nav_stats=None if ns is None else json.loads(ns))  # fmt: skip
     run.end_tick()
 
 
@@ -905,7 +1002,7 @@ def publish_arms(host, run, fleet, st, charts):
     host.set("arms.time", f"t = {run.tick * run.dt:.1f} s, tick {run.tick}, leg {len(run.legs)}")
     if host.mode != "headless" and host.frame_count % 4 == 0:
         size = C.raster_size(host, s.length[0])
-        r = belief_rasters(host, fleet[k].world, cars, s)
+        r = belief_rasters(host, cars, s)
         for name, img in C.raster_pictures(r, s, 0, size).items():
             host.publish_image(name, img)
     if charts and len(run) and (host.frame_count % CHART_EVERY == 0 or len(run) <= 2):
@@ -916,15 +1013,20 @@ def draw_ghosts(host, st, arms, sizes, presets):
     """Each arm's ghost: the Humvee's model (or a box its size) in the arm's colour, see-through
     (``st["opacity"]``, one per arm, when given; else 0.55); a tag above it; and the goal's post.
     ``sizes`` are each arm's (length, width, wheelbase) (m), ``presets`` its vehicle preset (None on
-    nav's bicycle, which has a Humvee's body)."""
-    C = _cars.C
+    nav's bicycle, which has a Humvee's body). With ``st["cars"]`` False the world draws the arms'
+    vehicles itself (a live run's), so only their tags are drawn."""
     for name in st["nodes"]:
         if host.scene.hasGraphics(name):
             host.scene.removeGraphics(name)
     st["nodes"], modeled = [], []
     for j, (a, (length, width, _), preset) in enumerate(zip(arms, sizes, presets, strict=True)):
         col = _arms.slot_rgb(a.slot)
-        model = C.humvee_model(host, float(length)) if preset in (None, "humvee") else None
+        host.lab.add_mesh(f"arm{j}_tag", *_host.humvee_box(0.7, 0.7, 0.5), color=col)
+        st["nodes"].append(f"arm{j}_tag")
+        if not st.get("cars", True):  # the world's own vehicles
+            modeled.append(True)
+            continue
+        model = _host.humvee_model(host, float(length)) if preset in (None, "humvee") else None
         name = f"arm{j}_car"
         if model is not None:
             model.add(host.scene, name, col)
@@ -935,8 +1037,7 @@ def draw_ghosts(host, st, arms, sizes, presets):
         gn.setUseSingleColor(True)
         gn.setColor(*col)
         gn.setOpacity(float((st.get("opacity") or [0.55] * len(arms))[j]))
-        host.lab.add_mesh(f"arm{j}_tag", *_host.humvee_box(0.7, 0.7, 0.5), color=col)
-        st["nodes"] += [name, f"arm{j}_tag"]
+        st["nodes"].append(name)
         modeled.append(model is not None)
     u = float(max(sz[0] for sz in sizes))
     host.lab.add_mesh("arms_goal", *_host.humvee_box(0.16 * u, 0.16 * u, 2 * u),
@@ -975,14 +1076,14 @@ def update_ghosts(host, st, world, arms, poses, sizes, goal, follow, presets=Non
     import pycvc_gl
     from pycvc_gl.vehicle import seat_transform
 
-    C = _cars.C
     presets = presets if presets is not None else [None] * len(arms)
     sampler = None if world.height is None else world.z
     sized = [round(float(sz[0]), 3) for sz in sizes]
     if (
         st.get("modeled") is None
         or st.get("sized") != sized
-        or (not all(st["modeled"]) and host.frame_count % 30 == 0 and C.humvee_model_path(host))
+        or (not all(st["modeled"]) and host.frame_count % 30 == 0
+            and _host.humvee_model_path(host))  # fmt: skip
     ):  # a new plant's vehicles, or the model has come since
         draw_ghosts(host, st, arms, sizes, presets)
         st["sized"] = sized
@@ -995,9 +1096,10 @@ def update_ghosts(host, st, world, arms, poses, sizes, goal, follow, presets=Non
         h = 0.5 * float(wheelbase)
         cx, cy = float(x) + h * math.cos(heading), float(y) + h * math.sin(heading)
         centers.append((cx, cy))
-        host.scene.getGraphics(f"arm{j}_car").setTransform(
-            seat_transform(cx, cy, float(heading), sampler)
-        )
+        if host.scene.hasGraphics(f"arm{j}_car"):  # not where the world draws the vehicles
+            host.scene.getGraphics(f"arm{j}_car").setTransform(
+                seat_transform(cx, cy, float(heading), sampler)
+            )
         host.scene.getGraphics(f"arm{j}_tag").setTransform(
             seat_transform(cx, cy, float(heading), sampler, lift=2.3 + 0.6 * j)
         )
