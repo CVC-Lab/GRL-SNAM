@@ -298,16 +298,25 @@ def test_an_episode_on_the_template_logs_the_ledger(tmp_path):
 @needs_template
 def test_the_templates_own_rollout_leaves_the_learners_alone():
     C = cc._template()
-    world = C.flat_world(cc.roboracer_length())
-    fleet = C.Cars(world, 2, "kinematic", seed=1)
-    ctl = cc.CophCars(world, arm="off", seed=1)
-    s = fleet.state()
-    for _ in range(3):
-        steer, accel, _ = ctl(s, dict(cc.PARAMS))
-        s = fleet.step(steer, accel)
-    run, ticks = ctl.run, ctl.run.ticks
-    paths = C.rollout(ctl, s, dict(cc.PARAMS), world, steps=20)
+    with cc.ArmsWorld(cc.roboracer_length()) as arms:
+        fleet = arms.cars(2, "roboracer", seed=1)
+        ctl = cc.CophCars(fleet.world, arm="off", seed=1)
+        s = fleet.state()
+        for _ in range(3):
+            steer, accel, _ = ctl(s, dict(cc.PARAMS))
+            s = arms.step(fleet, steer, accel)
+        run, ticks = ctl.run, ctl.run.ticks
+        paths = C.rollout(ctl, s, dict(cc.PARAMS), fleet.world, steps=20)
     assert paths.shape == (2, 21, 2) and ctl.run is run and run.ticks == ticks
+    assert s.tick == 3 and s.t == pytest.approx(3 * C.DT)
+
+
+def test_the_arms_world_is_a_square_of_forty_car_lengths_walled_at_its_edge():
+    doc = cc.world_doc(0.5)
+    assert "source: flat, cell: 0.25" in doc and "size: [20, 20, 1]" in doc
+    assert doc.count("body: static") == 5 and "size: [20, 0.25, 0.6]" in doc
+    assert "position: [0, -9.875, 0.3]" in doc and "position: [9.875, 0, 0.3]" in doc
+    assert all(f"{a}: {{ vehicle: {a}," in doc for a in ("humvee", "roboracer"))
 
 
 @needs_template

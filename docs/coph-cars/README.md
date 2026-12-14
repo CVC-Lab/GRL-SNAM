@@ -4,6 +4,12 @@
 2026-11-19 on Windows. The interpreter was cvcpkg's Python 3.11.13 with torch 2.8.0 (CPU), and
 pycvc and pycvc_gl came from a local libcvc Release build at f3cecaf2 (2026-11-15).
 
+These runs drove libcvc's `pycvc_gl.cars.Cars`, which libcvc's OW7k removes. The arms now run
+on `pycvc_gl.cars.HostCars` in a world document of their own (`coph_cars.ArmsWorld`: the same
+21 m walled square), so a rerun will not repeat these numbers exactly. On the port (libcvc at
+transfix/libcvc#1871's head, 2026-12-14), seed 1 with four cars: all four arrive with no
+collisions, at 44.5 s on random starts (arms off and coph) and 35.5 s in the convoy.
+
 ```bash
 python -m grl_snam.ariadne coph-cars --arms --seeds 1 2 3 --cars 4 --frames 2000 --workers 3 --out runs/random
 python -m grl_snam.ariadne coph-cars --arms --layout convoy --seeds 1 2 3 --cars 4 --frames 2000 --workers 3 --out runs/convoy
