@@ -122,7 +122,9 @@ The numbers refer to the picture at the top.
      arm. After you have moved the camera, switching to Follow and back to Overview puts it back.
    - *Learning panels* shows or hides the Learning window.
    - *Walkthrough*, the step counter, and *Back*, *Next* and *Restart* drive the scripted
-     walkthrough (below). Unticking Walkthrough hands the run back to you.
+     walkthrough (below). Unticking Walkthrough hands the run back to you. The walkthrough picks
+     the heat map and the Learning panels for each step until you change one; after that it
+     leaves that one as you set it, until *Restart*.
 3. **Learning**: what one agent's learner (*Agent*) measured at each of its updates, in both
    arms.
    - The top chart is the held-out field loss before (dots) and after (line) each update. The gate

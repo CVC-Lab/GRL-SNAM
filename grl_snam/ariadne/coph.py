@@ -196,6 +196,7 @@ ARC_SECONDS = 2.5  # how long a delivered packet's arc stays up (simulated time)
 ARCS = 12  # arc nodes per arm
 COVERAGE_ARC = (0.20, 0.82, 0.92)  # demo 2c: a coverage message's arc
 ROBOT = (0.30, 0.14)  # every demo's agent: a round omnidirectional robot's radius, height (m)
+RING = (0.09, 0.015)  # an agent's sensor ring, a mesh of its own: its width, its height (m)
 SPILL_RING, CLEANED_RING = (0.10, 0.55, 0.95), (0.20, 0.78, 0.30)  # demo 2c: out, cleaned
 COVERAGE_ARMS = 3  # demo 2c shows its three arms side by side
 
@@ -486,6 +487,27 @@ class Transport:
         self._pos = host.get_float("play.pos", self._pos)  # as the state text reads it back
         host.set("play.time", f"{self.t:6.1f} / {head:.1f} s" + ("  (live)" if live else ""))
         return self.t
+
+
+class Pace:
+    """How much time a frame plays: the frame's own time, capped and smoothed.
+
+    A page's Host passes each frame the wall-clock time since the last one. Played as it comes,
+    a slow frame (100-200 ms in a browser) jumps the run ahead after it has stood still, so the
+    robots lag, then rush. Smoothed, the run plays at the frames' average rate, an even amount
+    each frame. Capped at :attr:`CAP`, a stall (a hidden tab, the first frame's setup) is not
+    played as one jump. A fixed ``dt`` (a window, a recording) comes back unchanged."""
+
+    CAP = 0.1  # seconds: at most a tenth of a second a frame
+    WEIGHT = 0.1  # how far each frame moves the average towards its own time
+
+    def __init__(self):
+        self.dt = None
+
+    def __call__(self, dt):
+        dt = min(max(float(dt), 0.0), self.CAP)
+        self.dt = dt if self.dt is None else self.dt + self.WEIGHT * (dt - self.dt)
+        return self.dt
 
 
 # ── the readouts ───────────────────────────────────────────────────────────────────────────────
@@ -1054,6 +1076,8 @@ class View:
         self.arc_keys = {}  # arc node -> the delivery it draws, (identity, time)
         self.coverage = demo == "coverage"  # demo 2c: robots, goals that move, a coverage floor
         self.bases = {}  # arm -> (the heat map's key, its floor image without overlays)
+        self.shown = {}  # arm -> what its floor image on screen shows (:meth:`_floor_key`)
+        self.tracks = {}  # (arm, agent) -> the track on screen, as (points, last point)
         self.pose, self.last_view = None, ("overview",)
         self.sync_size(refit=False)
         lab = host.lab
@@ -1078,6 +1102,9 @@ class View:
             for i in range(2):
                 colour = COLORS[i]
                 lab.add_mesh(f"car_{k}_{i}", *_robot(*ROBOT), color=colour)
+                lab.add_mesh(f"ring_{k}_{i}", *_annulus(feed_sensor_radius(), RING[0]),
+                             color=colour)  # fmt: skip
+                host.scene.getGraphics(f"ring_{k}_{i}").setTransform(HIDDEN)
                 gx, gy = tl.spec["goals"][i]
                 lab.add_mesh(f"goal_{k}_{i}", *_pyramid(0.35), color=colour)
                 host.scene.getGraphics(f"goal_{k}_{i}").setTransform(
@@ -1182,45 +1209,84 @@ class View:
         host, lab, frame = self.host, self.host.lab, self.frame
         if frame % 15 == 0:
             self.sync_size()
-        heat = host.get("view.heat", "truth")
-        redraw = frame % 2 == 0 or heat != getattr(self, "_last_heat", heat)
-        self._last_heat = heat
+        # Each frame does about the same work, so the run plays evenly: a floor's image is
+        # redrawn only when what it shows changed, one arm's a frame (the arms take turns), and
+        # one agent's track a frame.
+        n = len(self.timelines)
+        track = divmod(frame % (2 * n), 2)  # (arm, agent) whose track is redrawn this frame
+        states = [[tl.state(i, t, track=(k, i) == track) for i in range(2)]
+                  for k, tl in enumerate(self.timelines)]  # fmt: skip
+        keys = [self._floor_key(k, tl, t, states[k]) for k, tl in enumerate(self.timelines)]
+        stale = [k for k in range(n) if self.shown.get(k) != keys[k]]
+        redraw = min(stale, key=lambda k: (k - frame) % n) if stale else None
+        if redraw is not None:
+            self.shown[redraw] = keys[redraw]
         for k, (tl, floor, ox) in enumerate(zip(self.timelines, self.floors, self.offsets)):
-            states = [tl.state(i, t, track=frame % 6 == 0) for i in range(2)]
+            self._rings(k, states[k], ox)
             if self.coverage:
-                self._draw_coverage(k, tl, floor, ox, t, states, redraw)
+                self._draw_coverage(k, tl, floor, ox, t, states[k], k == redraw, track)
                 continue
-            if redraw:
+            if k == redraw:
                 overlays = []
-                for s in states:
+                for s in states[k]:
                     colour = COLORS[s.agent]
                     for age, st in enumerate(sorted(s.stages, key=lambda x: -x["id"])):
                         overlays.append(
                             (floor.outline(st["bounds"]), colour, (0.9, 0.55, 0.3)[age % 3])
                         )
-                    if s.active and s.outcome is None:
-                        overlays.append((floor.ring(s.q, feed_sensor_radius()), colour, 0.85))
-                image = floor.compose(self._base(k, states), overlays)
+                image = floor.compose(self._base(k, states[k]), overlays)
                 lab.set_texture(f"floor_{k}", texture(image))
-            known = set().union(*(s.known for s in states))
+            known = set().union(*(s.known for s in states[k]))
             for name, door in tl.doors().items():
                 cx, cy, r, hx, hy = door
                 node = host.scene.getGraphics(f"door_{k}_{name}")
                 node.setTransform(
                     _pose(cx + ox, cy, math.atan2(hy, hx)) if door in known else HIDDEN
                 )
-            for s in states:
+            for s in states[k]:
                 host.scene.getGraphics(f"car_{k}_{s.agent}").setTransform(
                     _pose(s.q[0] + ox, s.q[1], s.heading, z=0.02)
                 )
-                if frame % 6 == 0 and len(s.track) >= 2:
-                    step = max(1, len(s.track) // 400)
-                    pts = [(float(x) + ox, float(y), 0.05) for x, y in s.track[::step]]
-                    pts.append((s.q[0] + ox, s.q[1], 0.05))
-                    self._path(f"track_{k}_{s.agent}", pts, COLORS[s.agent], 2)
+                if (k, s.agent) == track:
+                    self._track(k, s, ox)
             self._arcs(k, tl, t, ox)
         camera.update(self._follow_target(t))
         self.frame += 1
+
+    def _floor_key(self, k, tl, t, states):
+        """What arm ``k``'s floor image shows at ``t``: the heat map, each agent's stages (their
+        outlines, and its own field's), and in demo 2c the cells covered and the spills. The
+        image is redrawn only when this changes. (The agents' sensor rings are meshes of their
+        own, :meth:`_rings`, so an agent moving does not change it.)"""
+        heat = self.host.get("view.heat", "truth")
+        stages = tuple((s.agent, s.version, tuple(st["id"] for st in s.stages)) for s in states)
+        if not self.coverage:
+            return heat, stages
+        covered = tl.covered(t)  # each agent's covered cells only grow, so a count names them
+        out, gone = tl.spills_at(t)
+        return (heat, stages, int(covered[0].sum()), int(covered[1].sum()),
+                tuple(s["id"] for s in out), tuple(s["id"] for s in gone))  # fmt: skip
+
+    def _rings(self, k, states, ox):
+        """Arm ``k``'s agents' sensor rings, under each agent while it is on its way."""
+        for s in states:
+            on = s.active and s.outcome is None
+            self.host.scene.getGraphics(f"ring_{k}_{s.agent}").setTransform(
+                _pose(s.q[0] + ox, s.q[1], 0.0, z=RING[1]) if on else HIDDEN
+            )
+
+    def _track(self, k, s, ox):
+        """Agent ``s``'s track on arm ``k``, redrawn when it has grown or moved."""
+        if len(s.track) < 2:
+            return
+        key = (len(s.track), tuple(s.q))
+        if self.tracks.get((k, s.agent)) == key:
+            return
+        self.tracks[(k, s.agent)] = key
+        step = max(1, len(s.track) // 400)
+        pts = [(float(x) + ox, float(y), 0.05) for x, y in s.track[::step]]
+        pts.append((s.q[0] + ox, s.q[1], 0.05))
+        self._path(f"track_{k}_{s.agent}", pts, COLORS[s.agent], 2)
 
     # ── demo 2c ────────────────────────────────────────────────────────────────────────────
 
@@ -1239,9 +1305,9 @@ class View:
             self.risk_cache[key] = tl.risk_at(floor.points, t)
         return key, self.risk_cache[key]
 
-    def _draw_coverage(self, k, tl, floor, ox, t, states, redraw):
-        """Arm ``k`` of demo 2c: its floor (who covered what, the spills), robots, goals,
-        tracks and both kinds of arcs."""
+    def _draw_coverage(self, k, tl, floor, ox, t, states, redraw, track):
+        """Arm ``k`` of demo 2c: its floor (who covered what, the spills) when ``redraw``,
+        robots, goals, the track of ``track`` (an (arm, agent)) and both kinds of arcs."""
         host = self.host
         if redraw:
             covered = tl.covered(t)
@@ -1256,8 +1322,6 @@ class View:
                 for age, st in enumerate(sorted(s.stages, key=lambda x: -x["id"])):
                     overlays.append((floor.outline(st["bounds"], 1.0), colour,
                                      (0.6, 0.35, 0.2)[age % 3]))  # fmt: skip
-                if s.active and s.outcome is None:
-                    overlays.append((floor.ring(s.q, feed_sensor_radius()), colour, 0.7))
             out, gone = tl.spills_at(t)
             for sp in out:
                 overlays.append(
@@ -1277,11 +1341,8 @@ class View:
             else:
                 (gx, gy), lift = g[0], 0.45 + 0.12 * s.agent
                 node.setTransform(_pose(gx + ox, gy, 0.0, z=lift))
-            if self.frame % 6 == 0 and len(s.track) >= 2:
-                step = max(1, len(s.track) // 400)
-                pts = [(float(x) + ox, float(y), 0.05) for x, y in s.track[::step]]
-                pts.append((s.q[0] + ox, s.q[1], 0.05))
-                self._path(f"track_{k}_{s.agent}", pts, COLORS[s.agent], 2)
+            if (k, s.agent) == track:
+                self._track(k, s, ox)
         self._arcs(k, tl, t, ox)
         self._coverage_arcs(k, tl, t, ox)
 
@@ -1358,6 +1419,20 @@ def _robot(radius, height, segments=24):
           bx0, -hy, z1, bx1, -hy, z1, bx1, hy, z1, bx0, hy, z1]  # fmt: skip
     t += [base + i for i in (4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7,
                              6, 3, 0, 4, 3, 4, 7)]  # fmt: skip
+    return [float(x) for x in v], t
+
+
+def _annulus(radius, width, segments=64):
+    """A flat ring about the origin at z = 0, ``width`` wide, centred on ``radius``: an agent's
+    sensor range, moved with the agent instead of painted into its floor's image."""
+    r0, r1 = radius - width / 2, radius + width / 2
+    v, t = [], []
+    for k in range(segments):
+        a = 2 * math.pi * k / segments
+        v += [r0 * math.cos(a), r0 * math.sin(a), 0.0, r1 * math.cos(a), r1 * math.sin(a), 0.0]
+    for k in range(segments):
+        i, o, i2, o2 = 2 * k, 2 * k + 1, 2 * ((k + 1) % segments), 2 * ((k + 1) % segments) + 1
+        t += [i, o, o2, i, o2, i2]
     return [float(x) for x in v], t
 
 
@@ -1778,12 +1853,19 @@ class Tour:
     """Plays :func:`tour_steps` over the transport: ``view.tour`` on, it owns the play head, the
     camera, the heat map and the Learning window; Next, Back and Restart (``tour_next``,
     ``tour_back``, ``tour_restart``) move between steps. Playing, or a drag of the position
-    slider, turns it off and hands the run back."""
+    slider, turns it off and hands the run back.
+
+    The heat map and the Learning panels are the presenter's once they change one
+    (:data:`CHOICES`): later steps leave that one as the presenter set it, until Restart."""
+
+    #: The view choices a step makes, which the presenter can take over.
+    CHOICES = ("view.heat", "view.learning")
 
     def __init__(self, host, view, transport, steps, *, demo, shots=None, close_at_end=False):
         self.host, self.view, self.transport, self.steps = host, view, transport, steps
         self.demo, self.shots, self.close_at_end = demo, shots, close_at_end
         self.want_shot = None
+        self.chosen, self.taken = {}, set()  # what the tour last set; what the presenter took
         self.starts, t = [], 0.0
         for s in steps:
             self.starts.append(t)
@@ -1797,8 +1879,22 @@ class Tour:
             Path(shots).mkdir(parents=True, exist_ok=True)
         self.begin(0)
 
+    def _notice(self):
+        """Take note of a choice the presenter changed since the tour made it."""
+        for key, value in self.chosen.items():
+            if key not in self.taken and self.host.get(key) != value:
+                self.taken.add(key)
+
+    def _choose(self, key, value):
+        """Make a step's choice, unless the presenter has taken it over."""
+        if key in self.taken:
+            return
+        self.host.set(key, value)
+        self.chosen[key] = self.host.get(key)
+
     def begin(self, i, seek=False):
         host, step = self.host, self.steps[i]
+        self._notice()
         self.index, self.phase, self.phase_t = i, "move", 0.0
         if seek:
             self.transport.seek(self.starts[i])
@@ -1806,8 +1902,8 @@ class Tour:
         host.set("play.playing", False)
         host.set("play.live", False)
         host.set("view.camera", "overview")
-        host.set("view.heat", step.heat)
-        host.set("view.learning", "1" if step.learn else "0")
+        self._choose("view.heat", step.heat)
+        self._choose("view.learning", "1" if step.learn else "0")
         if step.learn:
             host.set("learn.agent", str(step.learn[0]))
             host.set("learn.show", step.learn[1])
@@ -1833,6 +1929,8 @@ class Tour:
             self.begin(max(self.index - 1, 0), seek=True)
 
     def restart(self):
+        """Step 1 again, with the step's own choices back (the presenter's are dropped)."""
+        self.chosen, self.taken = {}, set()
         self.begin(0, seek=True)
 
     def _end(self):
@@ -1853,6 +1951,7 @@ class Tour:
             return False
         if not host.get_bool("view.tour"):
             return False
+        self._notice()
         if host.get_bool("play.playing") or self.transport.dragged:
             host.set("view.tour", "0")  # the presenter took the run back
             host.set("tour.step", "Walkthrough off: Restart or Next to resume")
@@ -2211,9 +2310,11 @@ def main(argv=None) -> int:
             )
         else:
             host.set("view.tour", "0")
+        pace = Pace()
 
         @host.on_frame
         def _frame(dt):
+            dt = pace(dt)
             if not source.poll() and not drawn and source.live_running:
                 time.sleep(0.02)  # headless frames are not paced: wait for the workers
             if source.error:

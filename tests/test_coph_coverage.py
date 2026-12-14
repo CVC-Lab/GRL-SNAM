@@ -617,3 +617,100 @@ def test_the_run_file_plays_back_without_torch(episodes):
     assert lines[0] == "8 True 3"
     assert lines[1].startswith(f"This run (seed {SEED}): the task") and "not done" in lines[1]
     assert lines[2] == "False False"
+
+
+class _Graphics:
+    """A scene node: where it was last put."""
+
+    def __init__(self):
+        self.where = None
+
+    def setTransform(self, matrix):
+        self.where = list(matrix)
+
+
+class _SceneHost:
+    """The calls View makes on a Host, its scene and its Lab, counted a frame at a time."""
+
+    def __init__(self):
+        self.state, self.nodes, self.work = {}, {}, []
+        self.scene = self.lab = self
+
+    # the Host
+    def get(self, key, default=None):
+        return self.state.get(key, default)
+
+    def set(self, key, value):
+        self.state[key] = str(value)
+
+    def set_many(self, values, prefix=""):
+        self.state.update({f"{prefix}.{k}": str(v) for k, v in values.items()})
+
+    def frame_bounds(self, lo, hi):
+        pass
+
+    # the scene
+    def getGraphics(self, name):
+        return self.nodes.setdefault(name, _Graphics())
+
+    def hasGraphics(self, name):
+        return name in self.nodes
+
+    def removeGraphics(self, name):
+        self.nodes.pop(name, None)
+
+    # the Lab
+    def add_mesh(self, name, *mesh, **kw):
+        self.nodes[name] = _Graphics()
+
+    def add_path(self, name, points, colour):
+        self.nodes[name] = _Graphics()
+        self.work.append(("path", name))
+
+    def set_texture(self, name, image):
+        self.work.append(("texture", name))
+
+
+class _Camera:
+    def update(self, target):
+        pass
+
+
+def test_each_frame_redraws_at_most_one_floor_and_one_track(episodes, monkeypatch):
+    """The page plays evenly when no frame does much more than the others: a floor's image is
+    redrawn only when what it shows changed, one arm's a frame, and one robot's track a frame.
+    The sensor rings are meshes that follow the robots, so their floors need no redraw."""
+    import grl_snam.fog_scene
+
+    monkeypatch.setattr(grl_snam.fog_scene, "_style", lambda *a, **k: None)
+    timelines = [
+        Timeline("coverage", e["record"]["spec"], arm).ingest(e["live"])
+        for arm, e in episodes["arms"].items()
+    ]
+    host = _SceneHost()
+    view = coph.View(host, "coverage", timelines)
+    host.work.clear()
+    end, frames, redrawn = max(tl.duration for tl in timelines), 0, set()
+    t = 0.0
+    while t <= end:
+        view.draw(t, _Camera())
+        textures = [n for kind, n in host.work if kind == "texture"]
+        tracks = [n for kind, n in host.work if kind == "path" and n.startswith("track_")]
+        assert len(textures) <= 1 and len(tracks) <= 1, (t, host.work)
+        redrawn.update(textures)
+        host.work.clear()
+        for k, tl in enumerate(timelines):  # each moving robot's ring sits under it
+            for i in range(2):
+                s = tl.state(i, t)
+                ring = host.nodes[f"ring_{k}_{i}"].where
+                if s.active and s.outcome is None:
+                    assert ring[3] == pytest.approx(s.q[0] + view.offsets[k]), (t, k, i)
+                    assert ring[7] == pytest.approx(s.q[1]), (t, k, i)
+        t, frames = t + 1.0 / coph.FPS, frames + 1
+    assert redrawn == {f"floor_{k}" for k in range(len(timelines))}
+    for _ in range(len(timelines)):  # the end: each floor catches up once
+        view.draw(end, _Camera())
+    host.work.clear()
+    for _ in range(10):  # then, with nothing changing, no floor is redrawn
+        view.draw(end, _Camera())
+    assert not [n for kind, n in host.work if kind == "texture"]

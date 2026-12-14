@@ -277,3 +277,36 @@ def test_the_pose_tween_zooms_evenly_and_turns_the_short_way():
     mid = coph._lerp_pose(a, b, 0.5)
     assert mid["azimuth"] == pytest.approx(180.0) and mid["distance"] == pytest.approx(20.0)
     assert mid["center.x"] == pytest.approx(2.0)
+
+
+def test_the_presenter_keeps_the_heat_map_and_learning_panels_they_chose(timelines):
+    """A step chooses the heat map and whether the Learning panels show. Once the presenter
+    changes one, later steps leave it as they set it; Restart hands it back to the tour."""
+    host, view = _Host(), _View()
+    transport = coph.Transport(host, "title")
+    steps = coph.tour_steps("crossing", timelines, 76000, "severe")
+    tour = coph.Tour(host, view, transport, steps, demo="crossing")
+    head = max(tl.duration for tl in timelines)
+    assert {s.learn is None for s in steps} == {True, False}  # some steps show them, some not
+    host.set("view.learning", "1" if steps[0].learn is None else "0")  # the presenter flips it
+    mine = host.get("view.learning")
+    heat = "agent1" if steps[0].heat != "agent1" else "agent0"
+    host.set("view.heat", heat)
+    for _ in range(len(steps) - 1):
+        tour.frame(1.0 / coph.FPS, head)
+        host.handlers["tour_next"]()
+        assert host.get("view.learning") == mine and host.get("view.heat") == heat
+    host.handlers["tour_restart"]()
+    assert host.get("view.learning") == ("1" if steps[0].learn else "0")
+    assert host.get("view.heat") == steps[0].heat
+
+
+def test_pace_plays_frames_evenly_and_a_stall_as_no_jump():
+    pace = coph.Pace()
+    assert [pace(1 / 30) for _ in range(5)] == pytest.approx([1 / 30] * 5)  # a fixed dt stays
+    pace = coph.Pace()
+    uneven = [pace(dt) for dt in [0.03, 0.03, 0.03, 0.12] * 50]  # a slow frame every fourth
+    settled = uneven[100:]
+    assert max(settled) - min(settled) < 0.015  # each frame plays about the same
+    assert sum(settled) / len(settled) == pytest.approx(0.0525, rel=0.1)  # at the frames' rate
+    assert coph.Pace()(5.0) == coph.Pace.CAP  # a hidden tab's 5 s comes back as one capped frame

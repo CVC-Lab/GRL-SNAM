@@ -542,6 +542,8 @@ class Floor:
         if spills:
             self.vmax = max(self.vmax, max(float(s["amplitude"]) for s in spills))
         self._cells = None
+        self._ground = None  # coverage_base's floor before coverage: (rgb, inside, block edges)
+        self._heat_layer = None  # coverage_base's last field and its (alpha, colours)
 
     def agent_risk(self, stages):
         """An agent's own risk field ``r`` over its kept stages (the newest stage wins where they
@@ -614,31 +616,58 @@ class Floor:
         """Demo 2c's floor without overlays, uint8 RGB: the cells each robot has covered (the
         cleaner's orange, the avoider's blue, both purple) with the 1 m blocks' edges, and
         ``field`` (the true risk now, or a robot's own ``r``; NaN where none) as a heat map over
-        them, transparent where it is dry."""
+        them, transparent where it is dry.
+
+        A viewer redraws this each time a robot covers a cell, so what does not change with the
+        coverage is kept: the floor before coverage and its block edges, and the heat map's
+        colours for the last ``field`` passed (the same array again reuses them)."""
+        rgb0, inside, edge = self._ground_layers()
         cells = self.cells()
-        inside = cells >= 0
         idx = np.where(inside, cells, 0)
         a = np.asarray(covered[0], bool)[idx] & inside
         b = np.asarray(covered[1], bool)[idx] & inside
-        rgb = np.empty(self.points.shape[:2] + (3,))
-        rgb[:] = _OFF
-        rgb[self.corridor] = _STOPS[0]
+        rgb = rgb0.copy()
         for mask, (colour, alpha) in zip((a & ~b, b & ~a, a & b), _COVER):
             rgb[mask] = rgb[mask] * (1 - alpha) + colour * alpha
-        c = self.spec.get("coverage")
-        if c is not None:
-            fx = (self.points[..., 0] - c["x0"]) % 1.0
-            fy = (self.points[..., 1] - c["y0"]) % 1.0
-            edge = inside & (
-                (np.minimum(fx, 1 - fx) * self.px < 0.5) | (np.minimum(fy, 1 - fy) * self.px < 0.5)
-            )
+        if edge is not None:
             rgb[edge] *= _BLOCK_LINE
         if field is not None:
+            keep, tint = self._heat_of(field)
+            rgb = rgb * keep + tint
+        return (np.clip(rgb, 0, 1) * 255).astype(np.uint8)
+
+    def _ground_layers(self):
+        """coverage_base's parts that never change: the floor's colours before any coverage,
+        which pixels are in the coverage area, and the 1 m blocks' edges (None without a
+        coverage area)."""
+        if self._ground is None:
+            inside = self.cells() >= 0
+            rgb = np.empty(self.points.shape[:2] + (3,))
+            rgb[:] = _OFF
+            rgb[self.corridor] = _STOPS[0]
+            edge = None
+            c = self.spec.get("coverage")
+            if c is not None:
+                fx = (self.points[..., 0] - c["x0"]) % 1.0
+                fy = (self.points[..., 1] - c["y0"]) % 1.0
+                edge = inside & (
+                    (np.minimum(fx, 1 - fx) * self.px < 0.5)
+                    | (np.minimum(fy, 1 - fy) * self.px < 0.5)
+                )
+            self._ground = (rgb, inside, edge)
+        return self._ground
+
+    def _heat_of(self, field):
+        """``field``'s heat map over the corridors, to blend as ``rgb * keep + tint`` (keep is
+        1 - alpha, tint the colours times alpha). It is kept for the last field (the same array
+        object), since the spills, and so the field, change far less often than the coverage."""
+        held = self._heat_layer
+        if held is None or held[0] is not field:
             f = np.nan_to_num(np.asarray(field, float), nan=0.0)
             level = np.clip((f - 0.02) / max(self.vmax - 0.02, 1e-9), 0.0, 1.0)
             alpha = (0.9 * np.sqrt(level) * self.corridor)[..., None]
-            rgb = rgb * (1 - alpha) + heat(f, self.vmax) * alpha
-        return (np.clip(rgb, 0, 1) * 255).astype(np.uint8)
+            held = self._heat_layer = (field, 1 - alpha, heat(f, self.vmax) * alpha)
+        return held[1], held[2]
 
     def _window(self, x0, x1, y0, y1):
         """The rows and columns whose pixel centres can lie in ``[x0, x1] x [y0, y1]`` (with a
