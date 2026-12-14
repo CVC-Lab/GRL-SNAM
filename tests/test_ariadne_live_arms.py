@@ -222,9 +222,9 @@ def test_resolve_writes_each_arms_policy(tmp_path):
 
 # ── the port, headless ─────────────────────────────────────────────────────────────────────────
 
-#: ``bold``'s barrier weights are next to nothing. On open ground the world's vehicles show a
-#: policy where its terms act: bold keeps closer to the square's walls than the others, while
-#: untrained and constant (barrier weights of 3 and more) drive alike there.
+#: ``bold``'s goal pull and damping are next to nothing (beta and gamma 0.01). On open ground the
+#: world's vehicles drive at the plant's acceleration limit while an arm's goal pull asks for more:
+#: untrained and constant (beta 3) drive alike there, and bold drives its own way.
 ARMS = "untrained,constant,bold=const:1,0.01,0.01"
 #: The frame the test presses Retarget on, how long it runs, and where the Retarget sends every
 #: arm. Far from walls and goal, every arm accelerates at the plant's limit straight at its goal.

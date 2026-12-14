@@ -23,8 +23,8 @@ import pytest
 
 from grl_snam.ariadne import _trace, live
 
-#: bold's barrier weights are next to nothing: on the square it keeps nearer the walls than the
-#: others, which drive alike there (tests/test_ariadne_live_arms.py).
+#: bold's goal pull is next to nothing (beta 0.01): on the square it drives its own way, while the
+#: others drive alike at the plant's acceleration limit (tests/test_ariadne_live_arms.py).
 ARMS = "untrained,constant,bold=const:1,0.01,0.01"
 GOAL = "-20, -5"
 #: The recorded session's frames, at 30 a second.
@@ -249,9 +249,9 @@ def _gated_nets(tmp_path):
     goal (the unit is exactly 0 until the goal is near: SiLU of a large negative number), passed
     on alone by one unit of the next layer, whose weights to the coefficients are 0 in the first
     build and pull beta and gamma down in the second. Until the gate opens they are bit for bit the
-    same net; once it is open the second build's barrier falls to next to nothing, which a Humvee's
-    drive shows at once (an arm whose barrier is 2 or more drives as another on open ground: the
-    plant's accel limit binds)."""
+    same net; once it is open the second build's goal pull and damping fall to next to nothing,
+    which a Humvee's drive shows at once (while an arm's goal pull asks for more than the plant's
+    acceleration limit, the limit drives it, and the arms drive alike)."""
     torch = pytest.importorskip("torch")
     import grl_snam.sdf_nav as sdf_nav
     from grl_snam.tools.coef_export import write_coef_mlp
@@ -263,8 +263,7 @@ def _gated_nets(tmp_path):
         first.weight[0].zero_()
         first.weight[0, 1] = -2000.0  # feature 1: the distance to the goal (normalized)
         # Open below 0.37 (111 m at 1/300): the arm starts 120 m out and gets there about 50 ticks
-        # in. (Its navigator's carrot leaves the goal about 110 ticks in, the world's tracked drive
-        # taking a Humvee at 1/300 for stalled, so a gate nearer the goal never opens.)
+        # in.
         first.bias[0] = 2000.0 * 0.41 - 100.0
         relay = net.net[2]  # its unit 0 is the gate's alone
         relay.weight[0].zero_()

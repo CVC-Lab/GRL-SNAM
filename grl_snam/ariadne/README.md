@@ -82,9 +82,6 @@ On Austin the box becomes a Humvee. The published policy's metric (scale 1/300) 
   (`HostCars(scale=)`, libcvc after 4.0.17: without it the port refuses the plant rather than
   drive the policy at the world's default scale). The world draws the vehicle and runs it on its
   clock; headless, a navigator tick a frame. Between plants the Plant combo switches live.
-  At 1/300 the vehicle does not reach its goal yet: libcvc's drive takes a Humvee for stalled
-  (its carrot's thresholds are in the navigator's units, 0.15 of them in 40 ticks, 45 m at 1/300)
-  and circles the goal some 40 m out, where at libcvc's 0.05 it parks there.
 
 - **with several policies side by side** (`--arms`, on a plant). This is the Laboratory's
   comparison view; see [Arms](#arms-policies-side-by-side) below.
@@ -191,9 +188,10 @@ runs), so a second arm would drive the first one's demo.
 
 On open ground the policies tell apart only near walls and near the goal. Elsewhere every arm
 accelerates at the plant's limit straight at its goal. On the world's vehicles that is starker
-than it was on a sim_world per arm: on the flat square, arms whose barrier weights are 2 or more
-(`untrained`, `constant`, `const:1,6,2`, even `const:20,6,2`) drive alike tick for tick, and one
-whose barrier weights are next to nothing (`const:1,0.01,0.01`) keeps nearer the walls. The
+than it was on a sim_world per arm. While an arm's goal pull (beta) asks for more than the
+plant's acceleration limit, the limit drives it: on the flat square `untrained`, `constant`,
+`const:1,1,1`, `const:1,1,0.05` and `const:1,0.05,0.05` drive alike tick for tick. An arm parts
+from them with a weak pull (`const:1,0.01,0.01`) or a weak one damped hard (`const:1,0.05,1`). The
 published policy sits close to CoefMLP's bias (`docs/learning-validation.md`), so on Austin the
 rows part after tens of seconds: `--set view.speed=4` gets there in 300 frames.
 

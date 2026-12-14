@@ -30,8 +30,10 @@ from grl_snam.learning import load
 
 REPO = Path(__file__).resolve().parent.parent
 FIXTURE = Path(__file__).parent / "fixtures" / "learning_history" / "coef_train_history.jsonl"
-#: Each checkpoint's policy: step 0 a seeded CoefMLP (the untrained net), then constants.
-CONSTANTS = {2: (1.0, 4.0, 3.0), 4: (1.0, 6.0, 2.0), 6: (0.5, 8.0, 1.5)}
+#: Each checkpoint's policy: step 0 a seeded CoefMLP (the untrained net), then constants. The
+#: world's drive holds a Humvee to its acceleration limit under a strong goal pull, so these pull
+#: weakly (beta 0.05) and damp differently: each drives its own path.
+CONSTANTS = {2: (1.0, 0.05, 0.5), 4: (1.0, 0.05, 1.0), 6: (0.5, 0.05, 2.0)}
 TICKS = 300  # past the approach to the goal, where the policies part
 
 
@@ -495,7 +497,7 @@ def test_the_view_picks_a_checkpoint(deployed):
     assert host.get("scrub.now").startswith("checkpoint 3 of 4: step 4, the pick")
     assert [r["arm"] for r in host.get_tree("arms.stats")] == ["step 0", "step 4"]
     coef = host.get_tree("ledger.coef")
-    assert (coef[1]["beta"], coef[1]["gamma"]) == ("6.000", "2.000")  # step 4's constants
+    assert (coef[1]["beta"], coef[1]["gamma"]) == tuple(f"{v:.3f}" for v in CONSTANTS[4][1:])
 
     def click(step):
         def act(h):
