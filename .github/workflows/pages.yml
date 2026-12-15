@@ -68,8 +68,10 @@ env:
   # must be one release. 4.0.7: Ariadne's chart: widget (3.7.14+), so the pages draw charts, and
   # arigl-web fetches a download that broke off again past the browser's cache (libcvc#1505).
   # 4.0.10: pycvc's CoPH bindings and libcvc's crossing demo on them (libcvc#1504, #1519), which
-  # the CoPH page's native arm (coph/native/) runs.
-  LIBCVC_REF: v4.0.10
+  # the CoPH page's native arm (coph/native/) runs. 4.0.18: pycvc_gl.cars.HostCars(scale=)
+  # (libcvc#1900), world vehicles at the policy's nav scale, which the scrub deploy needs once
+  # the ports leave pycvc_gl.cars.Cars (#245).
+  LIBCVC_REF: v4.0.18
 
 jobs:
   build:
