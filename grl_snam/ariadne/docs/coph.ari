@@ -18,10 +18,11 @@
 # - Headline: the claims as the roadmap's §8 labels them: what the reference established, with its
 #   own seed counts (green); this run's number once both arms finish; what it has not established
 #   (amber); and that the validation gate cannot reject at its slack, with this run's count.
-# - Agents: one row per agent per arm: its learner, its packet bytes and its energy ledger. In demo
-#   2c (coph.demo "coverage") the Robots table stands in for it, one row per arm: its floor
-#   (covered, both, spills cleaned) and, cleaner / avoider, what each is doing, the floor it
-#   covered, its idle time, its learner, its bytes (field packets, coverage messages) and work.
+# - Agents: a table (libcvc's type: table, 4.0.11), one row per agent per arm: its learner, its
+#   packet bytes and its energy ledger. In demo 2c (coph.demo "coverage") the robots' table stands
+#   in for it, one row per arm: its floor (covered, both, spills cleaned) and, cleaner / avoider,
+#   what each is doing, the floor it covered, its idle time, its learner, its bytes (field
+#   packets, coverage messages) and work. The columns' seams drag; the table fills the window.
 # - Headline, demo 2c: the reference has no coverage demo, so its green line is empty and the
 #   measured line (cyan) says what GRL-SNAM's own paired seeds measured.
 # - Learning (pycvc_gl's chart:, libcvc 3.7.14; hidden without it): for one agent, what each
@@ -31,7 +32,7 @@
 
 meta:
   name: GRL-SNAM CoPH
-  min_libcvc: 3.4.0
+  min_libcvc: 4.0.11   # the Agents window's type: table
 
 requires:
   - {name: chart, optional: true}   # the Learning window (libcvc 3.7.14)
@@ -213,28 +214,26 @@ windows:
         visible_when: (not (= (state-get "coph.demo") "coverage"))
       - text: "per arm: the floor covered (by either robot, by both) and the spills cleaned of those out; then cleaner / avoider: doing, floor it covered itself, idle (s), learner version, accepts / rejects, bytes sent (CoPH field packets, coverage messages), work (J, unit mass); the ledger's largest residual"
         visible_when: (= (state-get "coph.demo") "coverage")
-      - type: group
+      - type: table
+        id: robot_table
         visible_when: (= (state-get "coph.demo") "coverage")
-        layout: { kind: grid, col_widths: [62, 62, 46, 50, 120, 82, 62, 72, 112, 126, 110, 82, 56] }
-        children:
-          - text: "arm"
-          - text: "covered"
-          - text: "both"
-          - text: "spills"
-          - text: "doing"
-          - text: "own"
-          - text: "idle s"
-          - text: "ver"
-          - text: "acc/rej"
-          - text: "field B"
-          - text: "cover B"
-          - text: "work"
-          - text: "residual"
-      - type: group
-        visible_when: (= (state-get "coph.demo") "coverage")
-        repeat: (state-get "robots")
-        layout: { kind: grid, col_widths: [62, 62, 46, 50, 120, 82, 62, 72, 112, 126, 110, 82, 56] }
-        children:
+        rows: (state-get "robots")
+        fill: true
+        columns:
+          - { label: "arm", width: 62 }
+          - { label: "covered", width: 62 }
+          - { label: "both", width: 46 }
+          - { label: "spills", width: 50 }
+          - { label: "doing", width: 110 }
+          - { label: "own", width: 76 }
+          - { label: "idle s", width: 56 }
+          - { label: "ver", width: 52 }
+          - { label: "acc/rej", width: 84 }
+          - { label: "field B", width: 118 }
+          - { label: "cover B", width: 96 }
+          - { label: "work", width: 82 }
+          - { label: "residual", width: 56 }
+        cells:
           - text: ""
             bind: robots.{i}.arm
           - text: ""
@@ -261,31 +260,29 @@ windows:
             bind: robots.{i}.work
           - text: ""
             bind: robots.{i}.residual
-      - type: group
+      - type: table
+        id: agent_table
         visible_when: (not (= (state-get "coph.demo") "coverage"))
-        layout: { kind: grid, col_widths: [64, 76, 62, 34, 48, 48, 46, 58, 82, 66, 66, 56, 56, 50, 60, 72] }
-        children:
-          - text: "arm"
-          - text: "agent"
-          - text: "status"
-          - text: "ver"
-          - text: "pi r*"
-          - text: "pi b*"
-          - text: "d"
-          - text: "acc/rej"
-          - text: "last"
-          - text: "sent B"
-          - text: "recv B*"
-          - text: "work"
-          - text: "heat"
-          - text: "dKE"
-          - text: "shaping"
-          - text: "residual"
-      - type: group
-        visible_when: (not (= (state-get "coph.demo") "coverage"))
-        repeat: (state-get "agents")
-        layout: { kind: grid, col_widths: [64, 76, 62, 34, 48, 48, 46, 58, 82, 66, 66, 56, 56, 50, 60, 72] }
-        children:
+        rows: (state-get "agents")
+        fill: true
+        columns:
+          - { label: "arm", width: 64 }
+          - { label: "agent", width: 76 }
+          - { label: "status", width: 62 }
+          - { label: "ver", width: 34 }
+          - { label: "pi r*", width: 48 }
+          - { label: "pi b*", width: 48 }
+          - { label: "d", width: 46 }
+          - { label: "acc/rej", width: 58 }
+          - { label: "last", width: 82 }
+          - { label: "sent B", width: 66 }
+          - { label: "recv B*", width: 66 }
+          - { label: "work", width: 56 }
+          - { label: "heat", width: 56 }
+          - { label: "dKE", width: 50 }
+          - { label: "shaping", width: 60 }
+          - { label: "residual", width: 72 }
+        cells:
           - text: ""
             bind: agents.{i}.arm
           - text: ""
