@@ -699,9 +699,9 @@ def test_each_frame_redraws_at_most_one_floor_and_one_track(episodes, monkeypatc
         assert len(textures) <= 1 and len(tracks) <= 1, (t, host.work)
         redrawn.update(textures)
         host.work.clear()
-        for k, tl in enumerate(timelines):  # each moving robot's ring sits under it
+        for k, tl in enumerate(timelines):  # each moving robot's ring sits under it, as drawn
             for i in range(2):
-                s = tl.state(i, t)
+                s = tl.state(i, t, smooth=True)
                 ring = host.nodes[f"ring_{k}_{i}"].where
                 if s.active and s.outcome is None:
                     assert ring[3] == pytest.approx(s.q[0] + view.offsets[k]), (t, k, i)
