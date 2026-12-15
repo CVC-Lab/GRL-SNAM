@@ -144,6 +144,10 @@ class _Agent:
 #: The agents' drawn body, for contacts: a round robot 0.30 m in radius, in every demo.
 ROBOT_RADIUS = 0.30
 
+#: The longest step between two recorded poses that :meth:`Timeline.state` (``smooth``) draws as
+#: a slide (m). A robot moves about 0.04 m a boundary; a longer step is a jump and is drawn as one.
+SMOOTH_STEP = 1.0
+
 
 class Timeline:
     """One arm of one episode, built from :mod:`~grl_snam.coph.feed` messages."""
@@ -304,9 +308,14 @@ class Timeline:
             contacts.append(tuple(run))
         return dict(contacts=contacts, closest=closest)
 
-    def state(self, i, t, *, track=False):
+    def state(self, i, t, *, track=False, smooth=False):
         """Agent ``i`` at time ``t``: the last boundary at or before ``t`` (before its first, its
-        start pose, inactive)."""
+        start pose, inactive).
+
+        With ``smooth``, where it is drawn: its position, velocity, heading and path length move
+        on towards the next boundary in proportion to ``t``'s place between the two, so a robot
+        recorded every 0.12 s glides rather than steps. Everything else (stage, learner, ledger,
+        what it knows) is still the last boundary's."""
         a = self.agents[i]
         ix = a.index()
         k = bisect.bisect_right(ix["pose_t"], t + 1e-9) - 1
@@ -317,6 +326,8 @@ class Timeline:
         else:
             _, x, stage, version, done = a.poses[k]
             heading, path = ix["heading"][k], float(ix["path"][k])
+            if smooth and k + 1 < len(a.poses):
+                x, heading, path = _between(a, ix, k, t, x, heading, path)
         s = bisect.bisect_right(ix["step_t"], t + 1e-9) - 1
         sums = ix["step_sum"][s] if s >= 0 else np.zeros(5)
         u = bisect.bisect_right(ix["update_t"], t + 1e-9) - 1
@@ -453,6 +464,19 @@ class Timeline:
 
 
 # ── the floor ──────────────────────────────────────────────────────────────────────────────────
+
+
+def _between(a, ix, k, t, x, heading, path):
+    """Agent ``a``'s pose ``k`` (``x``, ``heading``, ``path``) moved on towards pose ``k + 1`` by
+    how far ``t`` is between their times: unchanged where the step is longer than
+    :data:`SMOOTH_STEP`."""
+    t0, (t1, x1) = a.poses[k][0], a.poses[k + 1][:2]
+    if t1 <= t0 or math.hypot(x1[0] - x[0], x1[1] - x[1]) > SMOOTH_STEP:
+        return x, heading, path
+    f = min(max((t - t0) / (t1 - t0), 0.0), 1.0)
+    x = [float(x[j]) + f * (float(x1[j]) - float(x[j])) for j in range(4)]
+    turn = (ix["heading"][k + 1] - heading + math.pi) % (2 * math.pi) - math.pi
+    return x, heading + f * turn, path + f * (float(ix["path"][k + 1]) - path)
 
 
 def bounds(spec, margin=1.0):
