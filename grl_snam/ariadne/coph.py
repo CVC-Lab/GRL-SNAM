@@ -1291,7 +1291,7 @@ class View:
         n = len(self.timelines)
         track = divmod(frame % (2 * n), 2)  # (arm, agent) whose track is redrawn this frame
         self.builds = ARC_BUILDS
-        states = [[tl.state(i, t, track=(k, i) == track) for i in range(2)]
+        states = [[tl.state(i, t, track=(k, i) == track, smooth=True) for i in range(2)]
                   for k, tl in enumerate(self.timelines)]  # fmt: skip
         keys = [self._floor_key(k, tl, t, states[k]) for k, tl in enumerate(self.timelines)]
         stale = [k for k in range(n) if self.shown.get(k) != keys[k]]
@@ -1437,7 +1437,7 @@ class View:
         self._arc_slots("carc", k, recent, shape, ox)
 
     def _follow_target(self, t):
-        s = self.timelines[-1].state(0, t)
+        s = self.timelines[-1].state(0, t, smooth=True)
         return (s.q[0] + self.offsets[-1], s.q[1], 0.0)
 
     def _arcs(self, k, tl, t, ox):
