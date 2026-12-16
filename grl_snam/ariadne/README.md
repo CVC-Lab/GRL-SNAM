@@ -39,8 +39,8 @@ Every port takes `--offscreen` (GL, no window), `--headless` (no GL: the readout
     `vehicle-humvee` (`share/cvc-scenes/shared/Humvee.glb`) or the bundle's own copy.
 - The published policy (`grl-snam-weights`) for `live austin-freedrive` / `austin-learned`; `fleet`
   uses it when installed.
-- `scrub` deploys on libcvc's sim_world, so it needs `pycvc_gl.cars`, and torch for `.pt`
-  checkpoints. `scrub --view` needs neither. The learning check's checkpoints (every one its
+- `scrub` deploys on the document's world's vehicles, so it needs `pycvc_gl.cars`'
+  `HostCars(scale=)` (libcvc after 4.0.17), and torch for `.pt` checkpoints. `scrub --view` needs neither. The learning check's checkpoints (every one its
   retrains saved) are the `grl-snam-learning-checkpoints` package.
 
 ```bash
@@ -76,9 +76,12 @@ On Austin the box becomes a Humvee. The published policy's metric (scale 1/300) 
 - **in another world:** another city (`--uri`), libcvc's terrain generator (`--world generated`)
   or the flat square (`--world flat`). Its start and goal are picked far apart there.
 - **on a plant:** `--plant kinematic`, `humvee`, `roboracer`, `dynamic:humvee`. libcvc's
-  navigator then drives a vehicle in its sim_world from the same start to the same goal, with
-  the same policy (`grl-snam-weights`, exported to `.cvcnav`, in its trained frame). Between
-  plants the Plant combo switches live.
+  navigator (nav@1) then drives one of the document's own world's vehicles (`docs/live.ari`'s
+  `world: vehicles:`, `pycvc_gl.cars.HostCars`) from the same start to the same goal, with the
+  same policy (`grl-snam-weights`, exported to `.cvcnav`), planning in its trained frame
+  (`HostCars(scale=)`, libcvc after 4.0.17: without it the port refuses the plant rather than
+  drive the policy at the world's default scale). The world draws the vehicle and runs it on its
+  clock; headless, a navigator tick a frame. Between plants the Plant combo switches live.
 
 - **with several policies side by side** (`--arms`, on a plant). This is the Laboratory's
   comparison view; see [Arms](#arms-policies-side-by-side) below.
@@ -118,9 +121,11 @@ python -m grl_snam.ariadne live austin-freedrive --plant kinematic --world flat 
     --arms trained,untrained,constant --set arms.goal=-20,-5 --retarget-at 12 --log arms.npz
 ```
 
-Each arm drives its own libcvc sim_world, with the same world, start, goal and seed as the
-others. All the worlds step tick for tick together, and each arm is a see-through ghost in its own
-colour (its chart colour: blue, orange, green, ...).
+Each arm is a vehicle of the document's own world (`pycvc_gl.cars.HostCars`), with the same
+start, goal and seed as the others, in a collision group of its own: the arms drive through one
+another, and each has a navigator of its own. The world draws each in its arm's colour (its chart
+colour: blue, orange, green, ...), with a tag above it, and steps them together a navigator tick at
+a time (paused, one tick a frame at most).
 - **An arm** is a bare name or what `grl-snam arms-eval --arm` takes, `NAME=PATH.cvcnav`,
   `NAME=PATH.pt` or `NAME=const:...` (`--arm` adds one more). The bare names are:
   - `trained`: the published policy, which `--plant` without `--arms` drives (needs
@@ -130,8 +135,9 @@ colour (its chart colour: blue, orange, green, ...).
   - `constant`: `const:bias`, CoefMLP's output bias everywhere (alpha 1, beta 3, gamma 4).
 
   As in `arms-eval`, a constant arm takes its input layout from the first arm with a net. Each
-  policy is exported to `.cvcnav` and loaded with `nav_sim_world_set_policy`. Every arm runs in
-  the frame of the first `.pt` arm that records one, else the published policy's (1/300).
+  policy is exported to `.cvcnav` and is its vehicle's nav@1 policy. Every arm runs in the frame
+  of the first `.pt` arm that records one, else the published policy's (1/300): the world's
+  navigators plan at that nav scale (`WorldEntities.set_nav_scale`).
 - **Retarget** (the Stats window's button, the Demo menu, or `--retarget-at S,...`) moves every
   arm's goal on the same tick. It goes to the Goal field's `x, y` (`arms.goal`) once that point
   is clear of buildings by the vehicle's half-width, read from the world's signed distance;
@@ -140,14 +146,14 @@ colour (its chart colour: blue, orange, green, ...).
 - **Stats**: one row per arm for the current leg (Laboratory §6.5):
   - the minimum and mean clearance (m) and the ticks penetrating;
   - the path length (m) and the elapsed time (s, to the goal once there);
-  - the wall time per tick (ms; the arms take turns stepping first) and whether it reached the
-    goal.
+  - the wall time per tick (ms) and whether it reached the goal. One world ticks every arm's
+    navigator together, so no arm has a wall time of its own: ms reads n/a.
 
-  The rows come from libcvc's `nav_stats` (`nav_sim_world_begin_nav_stats`). The mean clearance
-  is the drive telemetry's, and the wall time the port's own.
+  The rows come from libcvc's `nav_stats` (`WorldEntities.begin_nav_stats`, each arm's
+  navigator's). The mean clearance is the drive telemetry's.
 - **Ledger**, per arm:
-  - the coefficients in force and the terms of U_nav, from `nav_sim_world_drive_telemetry`
-    (every field; `pycvc_gl.cars` keeps only the coefficients);
+  - the coefficients in force and the terms of U_nav, from the world's drive telemetry
+    (`WorldEntities.drive_telemetry`, every field; `pycvc_gl.cars` keeps only the coefficients);
   - the books against U_nav, summed over the run and for this tick: `dU`, `drive`, `projection`
     (`projection_work`), `context` (`context_work`: a Retarget books here), `dKE` and the
     `residual`, with `dU = drive + projection + context + residual`. The residual is zero while
@@ -163,7 +169,7 @@ colour (its chart colour: blue, orange, green, ...).
 - **`--log run.npz`** writes a run log (`grl_snam.run_log/v1`, `grl_snam.learning.runlog`), which
   [`replay`](#replay-a-recorded-run-played-back) plays back. Per tick and arm it holds:
   - the pose, in the `cars` template's log fields (each arm a car);
-  - the wall time and the vehicle's size;
+  - the wall time (NaN: see Stats) and the vehicle's size;
   - every drive telemetry field, the books, the Stats row and the plant ledger's items.
 
   It also keeps the legs. Its `meta` has:
@@ -181,9 +187,13 @@ demo's state is module-level (`grl_snam.demos._common._STANDALONE` holds the one
 runs), so a second arm would drive the first one's demo.
 
 On open ground the policies tell apart only near walls and near the goal. Elsewhere every arm
-accelerates at the plant's limit straight at its goal. The published policy sits close to
-CoefMLP's bias (`docs/learning-validation.md`), so on Austin the rows part after tens of
-seconds: `--set view.speed=4` gets there in 300 frames.
+accelerates at the plant's limit straight at its goal. On the world's vehicles that is starker
+than it was on a sim_world per arm. While an arm's goal pull (beta) asks for more than the
+plant's acceleration limit, the limit drives it: on the flat square `untrained`, `constant`,
+`const:1,1,1`, `const:1,1,0.05` and `const:1,0.05,0.05` drive alike tick for tick. An arm parts
+from them with a weak pull (`const:1,0.01,0.01`) or a weak one damped hard (`const:1,0.05,1`). The
+published policy sits close to CoefMLP's bias (`docs/learning-validation.md`), so on Austin the
+rows part after tens of seconds: `--set view.speed=4` gets there in 300 frames.
 
 #### Traces: a session recorded and replayed exactly
 
@@ -194,38 +204,48 @@ python -m grl_snam.ariadne live austin-freedrive --replay-trace session.trace
 python -m grl_snam.ariadne live austin-freedrive --replay-trace session.trace --arms trained=other.cvcnav,untrained,constant
 ```
 
-This is the Laboratory's live/replay harness (R49). It uses libcvc's input trace,
-`cvc.input_trace/v1` (libcvc's `docs/INPUT_TRACE.md`, transfix/libcvc#1168). That needs a pycvc
-after 3.7.14; with an older one, the flags say so.
-- **What is recorded:** the session's inputs.
-  - The starting state: the world, the start and goal, the settings, and the policies' sha256.
-    The arms, the seed and the frame go in the header's `meta`.
-  - Every write to the `nav`, `nav_plant`, `run` and `world` keys (a slider, `--set`), stamped
-    with the world clock's tick.
-  - Each Retarget, as nav's own `nav.retarget` event.
-  - The state's hash after each frame.
+This is the Laboratory's live/replay harness (R49). The arms are vehicles of the document's
+world, so the trace is the world's: libcvc's world trace (OW7j), an input trace
+(`cvc.input_trace/v1`, libcvc's `docs/INPUT_TRACE.md`) with the world's header and the world's own
+verbs as events. Without world traces in the installed pycvc, the flags say so.
+- **What is recorded:** the session's inputs, from the world's tick 0.
+  - The header: the document and its sha256, the prefix and the world clock. The arms (each one's
+    spec and its `.cvcnav`'s sha256), the start, the goal, the seed, the plant and the frame go in
+    its `meta`.
+  - The world's verbs, as its own events: each arm's spawn and first goal at the start tick, then
+    each Retarget's goals (`entity.goal`, every arm's on one tick).
+  - Every write to the `nav`, `nav_plant`, `nav_grid` and `world` keys and to
+    `scene.world.source` (a slider, `--set`), stamped with the world clock's tick. On its first
+    tick the world writes its navigators' keys under the port's prefix (`live.nav.*`), as they
+    first read them: the trace keeps those too, and a replay's world writes the same.
+  - The world's state hash (`AriApp.world_state_hash`: the physics and every entity's pose, goal,
+    command and intent) after each tick.
 
-  A recording steps on the app's world clock (a 0.01 s quantum, the navigator every 5 quanta),
-  so every input carries the tick that consumed it. Without `--arms` it records one arm, the
-  trained policy.
-- **What a replay does:** it rebuilds the worlds from the trace and puts the clock in replay
-  mode. It writes the recorded settings at their ticks, applies the events, and compares every
-  hash.
-  - Headless, it runs to the end and prints whether the replay matches and, if not, the tick
-    where it departs. The exit code is 1 when the replay departs with the recorded policies.
+  The world steps paused, a navigator tick (7 quanta of 1/120 s) a frame at most, so every input
+  carries the tick that consumed it.
+- **What it leaves out:** the nav scale the arms plan at. A world trace does not record
+  `WorldEntities.set_nav_scale` yet, so the scale is in `meta`, and this port's replay sets it
+  before the arms are spawned. libcvc's own replay of the trace (`pycvc.world_trace_replay`,
+  `cvc trace verify`) plans at the world's default scale, so it departs from the recording.
+- **What a replay does:** it starts the world at tick 0, puts the app's clock in replay mode and
+  spawns the arms itself (the start tick's events are their spawns). It writes the recorded
+  settings at their ticks, gives the later events to the world, and compares every hash.
+  - Headless, it runs to the end, a tick a frame, and prints whether the replay matches and, if
+    not, the tick where it departs. The exit code is 1 when the replay departs with the recorded
+    policies.
   - In a window, it plays at the sim speed. The Trace window shows the hashes compared, and has
-    a Position slider and Restart. `sim_world` has no save and restore, so a seek back rebuilds
-    the worlds and runs again from tick 0.
+    a Position slider and Restart. A seek plays the ticks to the play head, a tick a frame; a seek
+    back loads the document again (so the world's entities are numbered from 1 again) and runs
+    from tick 0.
 - **`--arms` on a replay** runs other policies on the same inputs. The run is the recording's
-  until the first tick where the policies' coefficients differ. The replay says where it
-  departs, and exits 0.
-- **A one-arm trace** is libcvc's own: `cvc trace verify session.trace` replays it headlessly.
-  With several arms the hash is over every arm's world, which only this port replays.
-- **v1 covers the kinematic plant.** libcvc refuses to describe a world on a vehicle plant: Jolt
-  is deterministic only within one binary.
+  until the first tick where the policies drive apart. The replay says where it departs, and
+  exits 0.
+- **A vehicle plant** (`humvee`) replays on the binary that recorded it: Jolt is deterministic
+  only within one binary.
 
 `tests/test_lab_acceptance.py` holds the Laboratory's acceptance tests 5 and 6 (§9):
-- one Retarget moves every arm's goal on the same tick, and the Stats rows differ;
+- one Retarget moves every arm's goal on the same tick, and the Stats rows tell apart the arms
+  that drive apart;
 - the replay gives byte-identical poses and the same final hash;
 - with another build of a policy, the run matches until the first tick where the coefficients
   differ.
@@ -306,8 +326,9 @@ navigator is sized for the story's bodies, not a 4.7 m Humvee). So torch is the 
 - with `--set KEY=VALUE` / `--params FILE.json`;
 - from Python (`host.set`).
 
-On libcvc's sim_world (fleet on a plant, `live austin-freedrive` on a plant) every `nav.*`,
-`nav.vehicle.*` and `nav_plant.*` key applies, as libcvc reads it. libcvc's
+On libcvc's navigator (fleet's sim_world on a plant; `live austin-freedrive` on a plant, whose
+world's navigators read the port's keys) every `nav.*`, `nav.vehicle.*` and `nav_plant.*` key
+applies, as libcvc reads it. libcvc's
 [docs/CARS.md](https://github.com/transfix/libcvc/blob/master/docs/CARS.md#settings-the-state-tree)
 lists them with their units and ranges.
 
@@ -362,16 +383,18 @@ nodes with `world:`:
   world is. From libcvc 4.0.11, SceneWorld's grid of that world (`scene.world.grid.*`) also
   blocks the four walls that stand on the square (transfix/libcvc#1547), and `_world.standing`
   and `_world.check` count them.
+- **The vehicles:** `live austin-freedrive` on a plant, its arms and `scrub`'s deploys drive the
+  document's own world's vehicles (`world: vehicles:`, `pycvc_gl.cars.HostCars`), which the world
+  runs on its clock and collides with its own bodies.
 - **Still beside SceneWorld until libcvc's OW7:**
-  - **The plants** are the `cars` template's (`pycvc_gl.cars.Cars`: libcvc's `sim_world` with
-    `plant_host`), not vehicles in the document's world, so a port hands them a
+  - **`fleet`'s squad** is a `sim_world` with `plant_host` of its own, so it is handed a
     `pycvc_gl.cars.World` over that grid and that geometry.
   - **A drawn host's grid:** under a window, offscreen or in a page, `pycvc.AriApp.grid` finds no
     world (libcvc 4.0 reads `AppRuntime::scene_world()`, empty when a renderer runs it). The port
     makes the grid as SceneWorld does (`cvc::nav::make_grid`) over the same world, and checks it
     against what SceneWorld publishes (`scene.world.grid.*`).
-  - **A generated world's geometry** is generated again from the node's own keys, since
-    SceneWorld's colliders are not reachable from Python.
+  - **A generated world's geometry** is SceneWorld's own (`AriApp.world_geometry`,
+    `_world.generated_geometry`); a port no longer generates it again from the node's keys.
   - **The crop** (`nav_grid.half`) cuts the grid only; the city's bodies and what is drawn are the
     whole city. It becomes the data node's region with libcvc's world bundles (GB2,
     transfix/libcvc#1380), which cuts all three.
@@ -690,9 +713,10 @@ python -m grl_snam.ariadne scrub --view scrub.json [more.json ...]          # de
 `scrub` deploys every checkpoint of a training run. The learning history names the policy each
 checkpoint saved: its `blob`, a `.cvcnav` or a `.pt`. A relative path is the history's
 directory's, and blobs that are not there are listed and skipped.
-- **The scenario:** each policy drives libcvc's sim_world on `--plant` from the scenario's start
-  to its goal for `--ticks` ticks, as `live --arms` drives an arm, tick for tick. So checkpoint 0
-  deployed here is the untrained arm deployed there (on the same plant), which the tests check.
+- **The scenario:** each policy drives a vehicle of the document's world (`docs/scrub.ari`'s
+  `world: vehicles:`) on `--plant` from the scenario's start to its goal for `--ticks` ticks, from
+  the world's tick 0, as `live --arms` drives an arm, tick for tick. So checkpoint 0 deployed here
+  is the untrained arm deployed there (on the same plant), which the tests check.
 - **The plant:** `humvee` by default, the Jolt Humvee, which collides with the world's buildings.
   A car that drives into one stops against it. `kinematic`, nav's bicycle, has no collision
   response, so its cars drive through buildings: the scrubber's default until 2026-11-19.

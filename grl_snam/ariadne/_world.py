@@ -20,20 +20,16 @@ never builds a world of its own choosing:
 
 :func:`world` is what a port drives on: the navigator's grid of the world on (SceneWorld's,
 ``pycvc.AriApp.grid``), cut to the document's ``nav_grid.half``, the terrain's height, and the
-world's geometry for the plant's colliders (``AriApp.world_geometry``: SceneWorld's own). It is
-a ``pycvc_gl.cars.World`` because the plants are still the Cars template's (``nav_sim_world`` with
-``plant_host``, which collides with that geometry) until libcvc's OW7 puts them in the document's
-world. In a page (mode ``embedded``) the world is made in the page's frames, after the port's
-program returns, so a port there takes it in a frame (:func:`when_ready`).
+world's geometry (``AriApp.world_geometry``: SceneWorld's own), which a plant of the port's own
+collides with (fleet's squad). It is a ``pycvc_gl.cars.World``, what the template's rasters,
+goals and logs read, with the geometry beside it. In a page (mode ``embedded``) the world is made
+in the page's frames, after the port's program returns, so a port there takes it in a frame
+(:func:`when_ready`).
 
 On a libcvc whose pycvc has no ``AriApp.world_geometry`` (4.0.2 and before), ``AriApp`` reads only
-a headless host's world, so two things are made beside SceneWorld, and :func:`check` holds them to
-what SceneWorld publishes (``scene.world.grid.*``):
-
-- **a drawn host's grid**, made as SceneWorld makes it (``cvc::nav::make_grid``) over the same
-  world;
-- **a generated world's geometry**, generated again from the node's own ``world.*`` keys: the
-  same generator, the same settings.
+a headless host's world, so a drawn host's grid is made beside SceneWorld, as SceneWorld makes it
+(``cvc::nav::make_grid``) over the same world, and :func:`check` holds it to what SceneWorld
+publishes (``scene.world.grid.*``). A generated world's geometry is only ever SceneWorld's.
 """
 
 from __future__ import annotations
@@ -372,8 +368,7 @@ def made_grid(host, cell, half):
     if k == "data":
         return pycvc.nav_world_grid(pycvc.data_world(host.app, city_path(host)), cell, half)
     if k == "generated":
-        geometry = scene_geometry(host) or generated(host).world()
-        return pycvc.nav_world_grid(geometry, cell, half)
+        return pycvc.nav_world_grid(generated_geometry(host), cell, half)
     if k == "flat":
         return pycvc.nav_flat_grid(flat_half(host), cell)
     raise RuntimeError(f"a {k or 'missing'} world: the ports drive on data, generated or flat")
@@ -481,13 +476,6 @@ def standing(host, g) -> np.ndarray:
     return occ
 
 
-_GENERATED = {}  # the generator's settings (as JSON) -> the world generated from them
-#: The generator's settings it takes by name, and ``world.edge``'s names by the index the node's key
-#: holds (libcvc 4.0.2's ``cvc::world::world_edge``: wall, shore, none).
-NAMED = ("terrain", "city", "terrain_file")
-EDGES = ("wall", "shore", "none")
-
-
 def world_keys(host) -> dict:
     """The generator's settings: the generated_world node's ``world.*`` keys (those it has)."""
     keys = {}
@@ -498,27 +486,14 @@ def world_keys(host) -> dict:
     return keys
 
 
-def generated(host):
-    """The generated world on, generated here from the node's own keys (:func:`world_keys`), once
-    per setting: on a libcvc without ``AriApp.world_geometry``, what the plant's colliders and the
-    terrain's height come from (:func:`scene_geometry` is SceneWorld's own)."""
-    C = _cars()
-    params = {}
-    for k, v in world_keys(host).items():
-        if k in NAMED:
-            params[k] = v
-        elif k == "edge":  # the node holds the edge's index, the generator takes its name
-            try:
-                params[k] = EDGES[int(float(v))]
-            except (ValueError, IndexError):
-                params[k] = v
-        else:
-            params[k] = float(v)
-    key = json.dumps(params, sort_keys=True)
-    if key not in _GENERATED:
-        _GENERATED.clear()
-        _GENERATED[key] = C.generate(params, app=host.app)
-    return _GENERATED[key]
+def generated_geometry(host):
+    """The generated world on, as SceneWorld made it (:func:`scene_geometry`): its colliders and
+    its terrain. Raises RuntimeError while it has made none."""
+    geometry = scene_geometry(host)
+    if geometry is None:
+        raise RuntimeError("SceneWorld holds no generated world yet "
+                           f"({host.get('scene.world.status') or 'no status'})")  # fmt: skip
+    return geometry
 
 
 def check(host, g=None) -> str:
@@ -668,9 +643,9 @@ def grid_changes(packed, occ, bounds) -> np.ndarray | None:
 
 def world(host, cell=None, half=None, *, timeout=900.0):
     """The world on, as a port drives on it (a ``pycvc_gl.cars.World``): the navigator's grid
-    (:func:`grid`), the terrain's height, and the geometry the plant collides with (the data
-    world's dataset; a generated world's colliders, SceneWorld's (:func:`scene_geometry`), else
-    generated from the node's keys; none on flat ground). Waits for the world (:func:`wait`).
+    (:func:`grid`), the terrain's height, and, as its ``geometry``, what a plant of the port's
+    own collides with (the data world's dataset; a generated world's colliders, SceneWorld's
+    (:func:`generated_geometry`); None on flat ground). Waits for the world (:func:`wait`).
     Its ``info`` is what a run log keeps of it: the dataset (package, version, archive sha256)
     or the generator's settings and stats, and the grid's fingerprint (:func:`grid_fingerprint`)."""
     C = _cars()
@@ -687,16 +662,15 @@ def world(host, cell=None, half=None, *, timeout=900.0):
         info = {"source": "data", "uri": city_uri(host), "canonical": city_key(host, "canonical"),
                 "sha256": city_key(host, "sha256"), "path": path}  # fmt: skip
     elif k == "generated":
-        geometry = scene_geometry(host)
-        if geometry is None:
-            geometry = generated(host).world()
+        geometry = generated_geometry(host)
         height = geometry.terrain().height
         info = generated_info(host)
     else:
         geometry = height = None
         info = {"source": k}
     info["grid"] = grid_fingerprint(occ, bounds)
-    w = C.World(k, occ, bounds, height, geometry, info)
+    w = C.World(k, occ, bounds, height, info=info)
+    w.geometry = geometry  # the port's: pycvc_gl.cars' World keeps none (libcvc after 4.0.17)
     if not _headless(host) and not reads_drawn_worlds():
         why = check(host)
         if why:

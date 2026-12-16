@@ -128,21 +128,56 @@ def finish(host, args) -> int:
 HUMVEE_LEN_M = 4.72
 
 
-def humvee_model(bundle=None, host=None):
-    """A ``Humvee.glb`` as a ``pycvc_gl.vehicle.VehicleModel`` at its real length.
+_MODELS: dict = {}  # (the host's app, the model's path, its length) -> its VehicleModel, or None
 
-    It comes from the document's city when ``host`` is given and the city's package carries one
-    (the small Austin package does). Otherwise it is the ``vehicle-humvee`` package's (beside the
-    scene bundle, or in a prefix's ``share/cvc-scenes/shared``). None when there is none, and then
-    :func:`add_vehicle` draws a box of its size."""
+
+def humvee_model_path(host, bundle=None):
+    """A local path to the Humvee's model (``Humvee.glb``), or None while there is none.
+
+    It is the document's city's (the small Austin package carries one), else the ``vehicle-humvee``
+    package's (beside ``bundle``, a scene bundle, or in a prefix's ``share/cvc-scenes/shared``).
+    With neither, the Austin package is asked for once as the document's ``data.vehicles`` (from
+    the data cache after its first download), and its copy is the model once it has loaded: ask
+    again a few frames later."""
+    import pycvc
+
+    path = city_file(host, "Humvee.glb") or city_file(host, "Humvee.glb", name="vehicles")
+    if path:
+        return path
     try:
         from pycvc_gl.scenes import find_vehicle_model
-        from pycvc_gl.vehicle import VehicleModel
-    except ImportError:  # pragma: no cover - an older pycvc_gl
+
+        path = find_vehicle_model(bundle)
+    except Exception:  # noqa: BLE001 - an older pycvc_gl, or no vehicle-humvee installed
+        path = None
+    if path:
+        return str(path)
+    asked = pycvc.data_status(host.app, f"{host.prefix}.data.vehicles")
+    if hasattr(pycvc, "data_load") and not asked:
+        from grl_snam.ariadne._world import AUSTIN, AUSTIN_PATH
+
+        pycvc.data_load(host.app, AUSTIN[0], path=AUSTIN_PATH, decoder="files", name="vehicles",
+                        prefix=host.prefix)  # fmt: skip
+    return None
+
+
+def humvee_model(host, length=HUMVEE_LEN_M, bundle=None):
+    """The Humvee's model (:func:`humvee_model_path`) as a ``pycvc_gl.vehicle.VehicleModel``
+    ``length`` m long, or None while there is none: :func:`add_vehicle` then draws a box of its
+    size. A model that does not load says why once, and boxes stand in for it."""
+    path = humvee_model_path(host, bundle)
+    if not path:
         return None
-    path = city_file(host, "Humvee.glb") if host is not None else None
-    path = path or find_vehicle_model(bundle)
-    return VehicleModel(path, HUMVEE_LEN_M) if path else None
+    key = (id(host.app), path, round(float(length), 3))
+    if key not in _MODELS:
+        try:
+            from pycvc_gl.vehicle import VehicleModel
+
+            _MODELS[key] = VehicleModel(host.app, path, float(length))
+        except Exception as e:  # noqa: BLE001 - say why once, then draw boxes
+            print(f"grl_snam: the Humvee's model did not load ({e}); boxes", file=sys.stderr)
+            _MODELS[key] = None
+    return _MODELS[key]
 
 
 def humvee_box(length=4.84, width=2.18, height=1.9):

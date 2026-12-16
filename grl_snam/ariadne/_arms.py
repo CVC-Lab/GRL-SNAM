@@ -1,13 +1,14 @@
-"""``live austin-freedrive --arms``: several policies side by side, one libcvc sim_world each.
+"""``live austin-freedrive --arms``: several policies side by side, one vehicle of the world each.
 
 The Laboratory's comparison view (the engagement docs' Laboratory, section 6.5, Phase 5): the
-same world, start, goal and seed for every arm, one ghost vehicle per arm in its own colour, a
+same world, start, goal and seed for every arm, one vehicle of the document's world per arm in its
+own colour (each in a collision group of its own, with a navigator of its own), a
 Retarget that moves every arm's goal on the same tick, and two windows, Stats and Ledger
 (``docs/stats_panels.ari``). This module is the part that needs no host: what an arm is, the
-policy each world loads, the ledger's books, the Stats rows, the plant ledger, and
+policy each vehicle drives with, the ledger's books, the Stats rows, the plant ledger, and
 :class:`ArmsRun`, the one object that holds every arm's run, which ``--log`` saves as a run log
-(:mod:`grl_snam.learning.runlog`). ``grl_snam/ariadne/live.py`` steps the worlds, draws them and
-writes the panels from it; ``grl_snam/ariadne/replay.py`` writes the same panels from a run log,
+(:mod:`grl_snam.learning.runlog`). ``grl_snam/ariadne/live.py`` spawns the vehicles, steps the
+world and writes the panels from it; ``grl_snam/ariadne/replay.py`` writes the same panels from a run log,
 through the same :func:`panel_tables` and :func:`chart_series`.
 
 **Arms.** ``--arms trained,untrained,constant`` names them; each is a bare name or
@@ -21,19 +22,19 @@ through the same :func:`panel_tables` and :func:`chart_series`.
 - ``constant``: ``const:bias``, CoefMLP's output bias everywhere (alpha 1, beta 3, gamma 4).
 
 As in ``arms-eval``, a constant arm takes its input layout from the first arm with a net. Each
-arm's policy is written to a ``.cvcnav`` (``write_coef_mlp``) and loaded with
-``nav_sim_world_set_policy``. Every arm runs in the frame of the first ``.pt`` arm that records
+arm's policy is written to a ``.cvcnav`` (``write_coef_mlp``), its vehicle's nav@1 policy. Every arm runs in the frame of the first ``.pt`` arm that records
 one (``meta.scale``), else the published policy's, 1/300.
 
 **Stats** (one row per arm): the minimum and mean clearance (m), the penetration steps, the path
 length (m), the elapsed time (s: to the goal once there), the wall time per tick (ms) and whether
-it reached the goal. libcvc's ``nav_stats`` collector (``nav_sim_world_begin_nav_stats``) gives
-all but the mean clearance, which is the mean of the drive telemetry's per-tick clearance, and
-the wall time, which the port measures. A Retarget starts a new leg: every arm's collector is
+it reached the goal. libcvc's ``nav_stats`` collector (``WorldEntities.begin_nav_stats``, the
+arm's navigator's) gives all but the mean clearance, which is the mean of the drive telemetry's
+per-tick clearance, and the wall time: one world ticks every arm's navigator together, so an
+arm has none of its own (NaN, n/a). A Retarget starts a new leg: every arm's collector is
 armed again at the new goal on the same tick, so a row is the current leg's.
 
 **The ledger** (per arm): the coefficients in force and the terms of U_nav from the drive
-telemetry (``nav_sim_world_drive_telemetry``), and the tick's books against U_nav (the vehicle pH
+telemetry (``WorldEntities.drive_telemetry``), and the tick's books against U_nav (the vehicle pH
 white paper, ``docs/vehicle-ph-plant.tex``, "Context work and projection work"), per unit mass
 in the drive's normalized units:
 

@@ -123,7 +123,7 @@ def main(argv=None) -> int:
 
         if bundle is not None:
             sample = add_city(host, bundle)
-        model = _host.humvee_model(bundle)
+        model = _host.humvee_model(host, bundle=bundle)
         for k in keys:
             _host.add_vehicle(host, f"car_{k}", model)
             host.lab.add_mesh(f"pole_{k}", *_host.humvee_box(0.35, 0.35, 7.0), color=colors[k])

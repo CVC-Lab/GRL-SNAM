@@ -180,6 +180,8 @@ def test_live_freedrive_headless(tmp_path, plant):
         pytest.skip("no grl-snam-weights")
     if plant == "humvee" and not _jolt():
         pytest.skip("this pycvc has no Jolt plant")
+    if plant != "torch" and _cars.plant_why():
+        pytest.skip(_cars.plant_why())
     out = tmp_path / "live.npz"
     rc = ports_main(["live", "austin-freedrive", "--headless", "--frames", "20", "--world", "flat",
                      "--plant", plant, "--log", str(out), "--raster-every", "5"])  # fmt: skip
@@ -188,6 +190,10 @@ def test_live_freedrive_headless(tmp_path, plant):
     assert z["x"].shape[1] == 1 and "coef_alpha" in z.files and "raster_sdf" in z.files
     assert meta["settings"]["nav_plant.vehicle"] == plant
     assert not any(k.startswith("nav.hud") for k in meta["settings"])  # the HUD is apart
+    if plant != "torch":  # the document's own vehicle, its navigators in the policy's frame
+        # A tick a frame, each run in the next frame's drain: the last frame's is not run.
+        assert z["x"].shape[0] == 19 and abs(meta["nav_scale"] - 1.0 / 300.0) < 1e-9
+        assert np.hypot(z["x"][-1, 0] - z["x"][0, 0], z["y"][-1, 0] - z["y"][0, 0]) > 1.0
 
 
 @needs_cars

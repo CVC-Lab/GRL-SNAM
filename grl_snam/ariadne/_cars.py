@@ -10,10 +10,10 @@ ports reuse those pieces rather than copying them:
   (:class:`~grl_snam.nav.SdfNavigator`, normalized units) maps them with :class:`TorchSettings`
   where they mean the same thing (:data:`TORCH_KEYS`).
 - **Panels, cars, log.** ``pycvc_gl.cars``'s panels (``cars_panels.ari``, imported by ``cvc://``
-  with :func:`component_paths` on the host), its ``Cars`` (the plants, until libcvc's OW7 puts them
-  in the document's world), ``state_from`` / ``raster_arrays`` / ``raster_pictures`` /
-  ``plot_coefficients``, ``CarsLog``, ``save_log`` and ``exit_code``. The world is the document's
-  (:mod:`grl_snam.ariadne._world`), not the template's ``make_world``.
+  with :func:`component_paths` on the host), its ``HostCars`` (a plant run's vehicle: the
+  document's own world's, ``world: vehicles:``, :func:`plant_why`), ``state_from`` /
+  ``raster_arrays`` / ``raster_pictures`` / ``plot_coefficients``, ``CarsLog``, ``save_log`` and
+  ``exit_code``. The world is the document's (:mod:`grl_snam.ariadne._world`).
 
 They need pycvc-gl 3.7.12+. :data:`HAS_CARS` says whether the installed pycvc_gl has them; without
 them the ports run as they did, and an option that needs them says what to install
@@ -53,6 +53,26 @@ def require(what: str):
     if not HAS_CARS:
         raise RuntimeError(f"{what} needs {INSTALL}")
     return C
+
+
+#: What a plant run needs: pycvc_gl.cars' ``HostCars`` with ``scale=``, so the document's world's
+#: navigators plan in the frame GRL-SNAM's policy was trained in (1/300; libcvc's own is 0.05).
+PLANT_INSTALL = (
+    "a pycvc-gl whose pycvc_gl.cars.HostCars takes scale= (libcvc after 4.0.17, "
+    "transfix/libcvc#1900): cvcpkg install pycvc-gl-cp312, or your Python's column"
+)
+
+
+def plant_why() -> str:
+    """What a plant run needs to drive GRL-SNAM's policy in the document's own world, in the
+    frame it was trained in (``HostCars(scale=)``); "" when this pycvc_gl has it."""
+    import inspect
+
+    if not HAS_CARS or not hasattr(C, "HostCars"):
+        return f"needs {PLANT_INSTALL}"
+    if "scale" not in inspect.signature(C.HostCars).parameters:
+        return f"needs {PLANT_INSTALL}: this one's world plans only in its own frame"
+    return ""
 
 
 def component_paths() -> list[str]:
