@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import os
 import re
+import time
 import types
 from pathlib import Path
 
@@ -132,6 +133,16 @@ def _open(doc="live.ari", mode="headless", path=None, **flags):
     host.load(str(path or Path(_host.DOCS) / doc))
     _world.apply_settings(host, args, flags)
     return host
+
+
+def _frames_until(host, got, timeout=30.0):
+    """Run ``host``'s frames until ``got`` holds something or ``timeout`` seconds pass. The world
+    comes on SceneWorld's and the dataset's own threads, so how many frames it takes depends on
+    the machine: a headless frame can take well under a millisecond."""
+    deadline = time.monotonic() + timeout
+    while not got and time.monotonic() < deadline:
+        host.step(1.0 / 60.0)
+        time.sleep(0.005)
 
 
 class _Spy:
@@ -292,10 +303,7 @@ def test_a_page_takes_its_world_in_a_frame(monkeypatch):
         monkeypatch.setattr(_world, "steps", lambda h: False)
         got = []
         assert _world.when_ready(host, got.append) is None and got == []
-        for _ in range(30):
-            if got:
-                break
-            host.step(1.0 / 60.0)
+        _frames_until(host, got)
         assert len(got) == 1 and got[0].kind == "flat" and got[0].occ.shape == (81, 81)
     finally:
         host.close()
@@ -311,10 +319,7 @@ def test_a_page_says_why_its_city_did_not_come(tmp_path, monkeypatch):
         monkeypatch.setattr(_world, "steps", lambda h: False)
         got = []
         assert _world.when_ready(host, got.append) is None
-        for _ in range(60):
-            if got:
-                break
-            host.step(1.0 / 60.0)
+        _frames_until(host, got)
         assert len(got) == 1 and isinstance(got[0], RuntimeError), got
         assert str(got[0]).startswith("the city did not load: ")
     finally:
