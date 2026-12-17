@@ -374,11 +374,12 @@ def test_a_route_runs_along_the_lanes_and_never_through_a_wall():
     assert C.polyline_distance((2.0, 2.5), route) == pytest.approx(0.5)
 
 
-def test_the_cleaner_goes_to_look_at_the_spill_node_it_is_heading_for():
+def test_a_robot_finds_a_node_it_believes_wet_dry_only_close_up():
     """Seed 81002 (off) on the aisles: the cleaner, covering aisle 1, read node (5, 2) across the
     wall at a spill's edge, 0.31 from one spot and 0.146 from the next on the sensor's moving
-    grid, and turned to clean it and back 65 times. Heading there now, it finds it dry only from
-    within LOOK: it goes and looks."""
+    grid, and turned to clean it and back 65 times. In seed 81000 (off) the avoider did the same
+    with (5, 1) in its own aisle, between covering it and leaving it to the cleaner. A node either
+    robot believes wet is now found dry only from within LOOK."""
     C, spec, (cleaner, avoider) = _planners("aisles")
     node = cleaner.index[(5, 2)]
 
@@ -388,13 +389,13 @@ def test_the_cleaner_goes_to_look_at_the_spill_node_it_is_heading_for():
     for planner in (cleaner, avoider):
         planner.sense(look((5.18, 1.0), (5.18, 1.62), 0.31), 72.12)
         assert node in planner.wet
-    cleaner.mode, cleaner.goal = "clean", node  # it heads there
-    for planner in (cleaner, avoider):
         planner.sense(look((4.97, 1.0), (4.97, 1.62), 0.146), 73.56)
-    assert node in cleaner.wet  # 1.0 m away: it keeps its goal
-    assert node not in avoider.wet  # not heading there: as before
-    cleaner.sense(look((5.1, 2.2), (4.97, 1.62), 0.10), 90.0)  # there: dry
-    assert node not in cleaner.wet
+        assert node in planner.wet  # 1.0 m away: still wet
+        planner.sense(look((5.1, 2.2), (4.97, 1.62), 0.10), 90.0)  # close up: dry
+        assert node not in planner.wet
+    far = cleaner.index[(2, 4)]  # never believed wet: a far reading still says dry
+    cleaner.sense(look((1.0, 4.0), (1.9, 4.0), 0.01), 91.0)
+    assert far in cleaner.cleaned
 
 
 def test_a_robot_that_cannot_reach_its_give_way_node_gives_up():
