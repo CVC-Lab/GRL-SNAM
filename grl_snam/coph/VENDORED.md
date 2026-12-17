@@ -79,13 +79,14 @@ whose learners run in the vendored `Learner`'s existing `mode="frozen"`. `covera
 plans full-knowledge coverage (greedy, and the min-max two-route travelling-salesman problem), and
 `coverage_ladder.py` runs every floor and reports. None of this changes a vendored module.
 
-**Demo 2c's episode series** (GRL-SNAM code; libcvc workstream, step 2 of the plan for Dr. Bajaj's
-ask: learning across episodes): `coverage_series.py` runs episodes one after another, each starting
+**Demo 2c's episode series** (GRL-SNAM code; step 2 of the plan for Dr. Bajaj's ask, learning
+across episodes): `coverage_series.py` runs episodes one after another, each starting
 from one kind of state the episode before ended with. `coverage_demo.execute` takes a `carry`
 (`carry_in`, `carry_out`): a learner's policy and damping, its route-field cells
 (`TerrainLearner.local_cells`, each kept with its age), or the coverage layer's division of labour
 (`Planner.set_prior`). It sets the attributes a learner already has, on a learner built as before,
-so no vendored module changes. Without a `carry` an episode is as it was.
+so no vendored module changes. Without a `carry` an episode is as it was. The results are in
+[`docs/coph-series/`](../../docs/coph-series/README.md).
 
 This is 25 of upstream's 120 modules. It is more than the roadmap's estimate of about 15 because
 the demos call into `staggered_demo`, `cooperative_evaluation`, `maze_family`, `terrain_warning`,

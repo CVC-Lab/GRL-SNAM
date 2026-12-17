@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 300" width="560" height="300" font-family="sans-serif" font-size="12">
+<text x="64" y="16" fill="#2f2c28">covered by both (%)</text>
+<line x1="64" y1="260" x2="440" y2="260" stroke="#9a9488"/>
+<line x1="64" y1="28" x2="64" y2="260" stroke="#9a9488"/>
+<text x="58" y="259.7" text-anchor="end" fill="#6b665e">10</text>
+<line x1="64" y1="255.7" x2="440" y2="255.7" stroke="#eee"/>
+<text x="58" y="199.9" text-anchor="end" fill="#6b665e">20</text>
+<line x1="64" y1="195.9" x2="440" y2="195.9" stroke="#eee"/>
+<text x="58" y="140.2" text-anchor="end" fill="#6b665e">30</text>
+<line x1="64" y1="136.2" x2="440" y2="136.2" stroke="#eee"/>
+<text x="58" y="80.4" text-anchor="end" fill="#6b665e">40</text>
+<line x1="64" y1="76.4" x2="440" y2="76.4" stroke="#eee"/>
+<text x="64.0" y="278" text-anchor="middle" fill="#6b665e">1</text>
+<text x="139.2" y="278" text-anchor="middle" fill="#6b665e">2</text>
+<text x="214.4" y="278" text-anchor="middle" fill="#6b665e">3</text>
+<text x="289.6" y="278" text-anchor="middle" fill="#6b665e">4</text>
+<text x="364.8" y="278" text-anchor="middle" fill="#6b665e">5</text>
+<text x="440.0" y="278" text-anchor="middle" fill="#6b665e">6</text>
+<text x="252.0" y="296" text-anchor="middle" fill="#6b665e">episode</text>
+<polyline fill="none" stroke="#6b665e" stroke-width="2" points="58.0,196.8 133.2,121.3 208.4,121.3 283.6,141.1 358.8,155.5 434.0,160.2"/>
+<line x1="58.0" y1="244.0" x2="58.0" y2="149.6" stroke="#6b665e" stroke-width="1"/>
+<circle cx="58.0" cy="196.8" r="3" fill="#6b665e"/>
+<line x1="133.2" y1="178.3" x2="133.2" y2="64.3" stroke="#6b665e" stroke-width="1"/>
+<circle cx="133.2" cy="121.3" r="3" fill="#6b665e"/>
+<line x1="208.4" y1="181.5" x2="208.4" y2="61.1" stroke="#6b665e" stroke-width="1"/>
+<circle cx="208.4" cy="121.3" r="3" fill="#6b665e"/>
+<line x1="283.6" y1="187.0" x2="283.6" y2="95.3" stroke="#6b665e" stroke-width="1"/>
+<circle cx="283.6" cy="141.1" r="3" fill="#6b665e"/>
+<line x1="358.8" y1="239.6" x2="358.8" y2="71.5" stroke="#6b665e" stroke-width="1"/>
+<circle cx="358.8" cy="155.5" r="3" fill="#6b665e"/>
+<line x1="434.0" y1="212.1" x2="434.0" y2="108.3" stroke="#6b665e" stroke-width="1"/>
+<circle cx="434.0" cy="160.2" r="3" fill="#6b665e"/>
+<text x="452" y="38" fill="#6b665e">fresh</text>
+<polyline fill="none" stroke="#2a7fbf" stroke-width="2" points="62.0,196.8 137.2,121.3 212.4,121.3 287.6,141.1 362.8,155.5 438.0,160.2"/>
+<line x1="62.0" y1="244.0" x2="62.0" y2="149.6" stroke="#2a7fbf" stroke-width="1"/>
+<circle cx="62.0" cy="196.8" r="3" fill="#2a7fbf"/>
+<line x1="137.2" y1="178.3" x2="137.2" y2="64.3" stroke="#2a7fbf" stroke-width="1"/>
+<circle cx="137.2" cy="121.3" r="3" fill="#2a7fbf"/>
+<line x1="212.4" y1="181.5" x2="212.4" y2="61.1" stroke="#2a7fbf" stroke-width="1"/>
+<circle cx="212.4" cy="121.3" r="3" fill="#2a7fbf"/>
+<line x1="287.6" y1="187.0" x2="287.6" y2="95.3" stroke="#2a7fbf" stroke-width="1"/>
+<circle cx="287.6" cy="141.1" r="3" fill="#2a7fbf"/>
+<line x1="362.8" y1="239.6" x2="362.8" y2="71.5" stroke="#2a7fbf" stroke-width="1"/>
+<circle cx="362.8" cy="155.5" r="3" fill="#2a7fbf"/>
+<line x1="438.0" y1="212.1" x2="438.0" y2="108.3" stroke="#2a7fbf" stroke-width="1"/>
+<circle cx="438.0" cy="160.2" r="3" fill="#2a7fbf"/>
+<text x="452" y="54" fill="#2a7fbf">controller</text>
+<polyline fill="none" stroke="#c23b22" stroke-width="2" points="66.0,196.8 141.2,127.9 216.4,122.9 291.6,150.1 366.8,150.9 442.0,155.5"/>
+<line x1="66.0" y1="244.0" x2="66.0" y2="149.6" stroke="#c23b22" stroke-width="1"/>
+<circle cx="66.0" cy="196.8" r="3" fill="#c23b22"/>
+<line x1="141.2" y1="192.8" x2="141.2" y2="63.0" stroke="#c23b22" stroke-width="1"/>
+<circle cx="141.2" cy="127.9" r="3" fill="#c23b22"/>
+<line x1="216.4" y1="182.6" x2="216.4" y2="63.1" stroke="#c23b22" stroke-width="1"/>
+<circle cx="216.4" cy="122.9" r="3" fill="#c23b22"/>
+<line x1="291.6" y1="182.9" x2="291.6" y2="117.3" stroke="#c23b22" stroke-width="1"/>
+<circle cx="291.6" cy="150.1" r="3" fill="#c23b22"/>
+<line x1="366.8" y1="232.8" x2="366.8" y2="69.0" stroke="#c23b22" stroke-width="1"/>
+<circle cx="366.8" cy="150.9" r="3" fill="#c23b22"/>
+<line x1="442.0" y1="198.0" x2="442.0" y2="113.1" stroke="#c23b22" stroke-width="1"/>
+<circle cx="442.0" cy="155.5" r="3" fill="#c23b22"/>
+<text x="452" y="70" fill="#c23b22">field</text>
+<polyline fill="none" stroke="#2e8b57" stroke-width="2" points="70.0,196.8 145.2,148.5 220.4,120.1 295.6,129.9 370.8,106.1 446.0,150.9"/>
+<line x1="70.0" y1="244.0" x2="70.0" y2="149.6" stroke="#2e8b57" stroke-width="1"/>
+<circle cx="70.0" cy="196.8" r="3" fill="#2e8b57"/>
+<line x1="145.2" y1="185.8" x2="145.2" y2="111.3" stroke="#2e8b57" stroke-width="1"/>
+<circle cx="145.2" cy="148.5" r="3" fill="#2e8b57"/>
+<line x1="220.4" y1="176.2" x2="220.4" y2="64.1" stroke="#2e8b57" stroke-width="1"/>
+<circle cx="220.4" cy="120.1" r="3" fill="#2e8b57"/>
+<line x1="295.6" y1="196.9" x2="295.6" y2="62.9" stroke="#2e8b57" stroke-width="1"/>
+<circle cx="295.6" cy="129.9" r="3" fill="#2e8b57"/>
+<line x1="370.8" y1="168.3" x2="370.8" y2="44.0" stroke="#2e8b57" stroke-width="1"/>
+<circle cx="370.8" cy="106.1" r="3" fill="#2e8b57"/>
+<line x1="446.0" y1="180.4" x2="446.0" y2="121.4" stroke="#2e8b57" stroke-width="1"/>
+<circle cx="446.0" cy="150.9" r="3" fill="#2e8b57"/>
+<text x="452" y="86" fill="#2e8b57">prior</text>
+</svg>
