@@ -149,6 +149,7 @@ CLEAN_RADIUS = 0.5  # the cleaner cleans a spill whose centre comes within its b
 WET = 0.3  # a route-field value at or above this counts as wet floor
 REACHED = 0.3  # a goal is reached within this (m); a patrol goal, when its block is swept
 REACHED_CLEAN = 0.15  # a spill node, closer: its spill is within CLEAN_RADIUS of it
+LOOK = 0.5  # the cleaner finds the spill node it is heading for dry only from this close (m)
 SPILL_PRIORITY = 3.0  # vtask: a known spill's route cost counts a third of a block's
 TTL = 300.0  # the hazard demo's packet lifetime (s)
 ROBOT_RADIUS = 0.30  # a robot's drawn radius (m; ariadne's coph.ROBOT)
@@ -402,8 +403,8 @@ class Planner:
     - ``visits``: its own last visit per cell; ``heard``: the other's, from coverage messages.
     - ``wet``: the nodes it believes wet, {node: dict(first, last, value, source)}. Its own sensor
       readings make a node wet (a reading at or above :data:`WET` nearest it) or dry (every reading
-      nearest it below half that), each at the reading's time. It takes only the readings it has a
-      clear line to: it does not see floor through a wall. A field packet the robot's CoPH
+      nearest it below half that), each at the reading's time; the spill node the cleaner is
+      heading for, dry only from within :data:`LOOK`. A field packet the robot's CoPH
       learner accepted makes a node wet too ("told"): an anchor at or above :data:`WET` nearest it.
       An anchor inside the sender's sensor disc when it sent is fresh, sensed then. Any other anchor
       is the sender's older evidence (its retained stages), which is not taken against a node the
@@ -491,28 +492,26 @@ class Planner:
             self.events.append(dict(kind="dry", time=t, node=node, source=source))
 
     def sense(self, observation, t):
-        """Its own sensor readings at ``t``: only those it has a clear line to, none through a wall.
+        """Its own sensor readings at ``t``. The cleaner finds the spill node it is heading for
+        dry only from within :data:`LOOK` of it: it goes and looks.
 
-        The sensor samples a coarse grid that moves with the robot (``world.sense``), and on the
-        aisles a node across a wall, at the edge of a spill, read wet from one spot and dry from
-        the next. Until 2026-12-17 the cleaner then turned from covering its aisle to cleaning the
-        next one and back, every second or two, for the rest of the episode (4 of the topology
-        ladder's 11 stalled aisles episodes, re-run with the give-way fixes). The robot's CoPH
-        learner still takes every reading, as vendored."""
-        from .maze_geometry import obstacle_clear
-
+        The sensor samples a coarse grid that moves with the robot (``world.sense``), so a node at
+        a spill's edge, a metre or more away, reads wet from one spot and dry from the next. Until
+        2026-12-17 the cleaner then turned from cleaning it to covering and back, every second or
+        two, for the rest of the episode (5 of the topology ladder's 11 stalled aisles episodes,
+        re-run with the give-way fixes, the node across a wall in 4)."""
         here = getattr(observation, "sensor_center", None)
         best = {}
         for r in observation.readings:
-            if self.walls and here is not None:
-                if not obstacle_clear(here, r.q, self.walls, margin=0.0):
-                    continue
             n = self.nearest_node(r.q)
             best[n] = max(best.get(n, -math.inf), float(r.value))
         for n, v in sorted(best.items()):
             if v >= WET:
                 self._wet(n, t, v, "sensed")
             elif v < WET / 2:
+                if self.mode == "clean" and n == self.goal and here is not None:
+                    if float(np.linalg.norm(np.asarray(here, float) - self.nodes[n])) > LOOK:
+                        continue  # heading there: it looks for itself
                 self._dry(n, t, "sensed")
 
     def told(self, packet, t):
