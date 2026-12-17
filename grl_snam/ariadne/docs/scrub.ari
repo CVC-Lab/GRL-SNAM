@@ -21,8 +21,8 @@
 # A window has no size: it fits what it shows, as far as the view's edge. A table is one grid
 # whose cells are its columns, each a header over its values, so the columns are the table's. The worlds are the scene's nodes with `world:` (data,
 #   the city data: names; generated, libcvc's generator with the node's settings; flat), the one
-#   on named by scene.world.source; libcvc's world runtime runs it, and the deploy drives on its
-#   grid (grl_snam/ariadne/_world.py).
+#   on named by scene.world.source; libcvc's world runtime runs it, and the deploy drives one of its
+#   vehicles (world: vehicles:, below) on its grid (grl_snam/ariadne/_world.py).
 # The charts are pycvc_gl's chart: (libcvc 3.7.14); on an older host the text and the table show
 # the same numbers. Without a world (--no-world, or a view whose city is not there) the windows
 # are all there is, and scrub.world_note says why.
@@ -37,6 +37,16 @@ import:
 
 requires:
   - {name: chart, optional: true}   # the metric, training and Stats/Ledger charts (libcvc 3.7.14)
+
+world:
+  vehicles:
+    archetypes:   # the deploy's vehicle (scrub.py --plant): kinematic and dynamic over a Humvee's body, or these
+      humvee:
+        vehicle: humvee
+        controllers: [nav@1, none, external]
+      roboracer:
+        vehicle: roboracer
+        controllers: [nav@1, none, external]
 
 units:
   sim_transport:                    # where the host has no libcvc component library

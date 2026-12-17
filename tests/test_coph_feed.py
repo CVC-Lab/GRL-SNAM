@@ -149,6 +149,46 @@ def test_timeline_state_is_the_episodes(crossing):
     )
 
 
+def test_a_drawn_agent_glides_between_its_boundaries(crossing):
+    """``smooth``: between two recorded poses an agent is drawn that far along the step, in
+    proportion to the time; everything but where it is stays the last boundary's."""
+    import math
+
+    from grl_snam.coph.timeline import Timeline
+
+    tl = Timeline.from_episode("crossing", crossing["t1"])
+    poses = tl.agents[0].poses
+    k = next(j for j in range(len(poses) - 1)
+             if math.dist(poses[j][1][:2], poses[j + 1][1][:2]) > 1e-3)  # fmt: skip
+    (t0, x0), (t1, x1) = poses[k][:2], poses[k + 1][:2]
+    at = t0 + 0.25 * (t1 - t0)
+    drawn, held = tl.state(0, at, smooth=True), tl.state(0, at)
+    assert drawn.q == pytest.approx([x0[j] + 0.25 * (x1[j] - x0[j]) for j in range(2)])
+    assert held.q == pytest.approx(x0[:2])  # unsmoothed: the last boundary, as before
+    assert held.path < drawn.path < tl.state(0, t1).path
+    assert (drawn.stage, drawn.version, drawn.ledger, drawn.accepts) == (
+        held.stage, held.version, held.ledger, held.accepts)  # fmt: skip
+    assert tl.state(0, t0, smooth=True).q == pytest.approx(x0[:2])  # at a boundary, on it
+    end = poses[-1]
+    assert tl.state(0, end[0] + 5.0, smooth=True).q == pytest.approx(end[1][:2])
+
+
+def test_a_drawn_agent_turns_the_short_way_and_jumps_a_jump():
+    import math
+
+    from grl_snam.coph.timeline import SMOOTH_STEP, Timeline
+
+    spec = dict(initials=[[0.0, 0.0], [5.0, 5.0]], goals=[[-10.0, 0.0], [5.0, 0.0]])
+    tl = Timeline("crossing", spec, "off").ingest([
+        ("pose", 0, 0.0, [0.0, 0.0, -1.0, 0.01], 0, 0, False),  # heading just under +pi
+        ("pose", 0, 0.12, [-0.04, 0.0, -1.0, -0.01], 0, 0, False),  # just over -pi
+        ("pose", 0, 0.24, [-0.04 - 2 * SMOOTH_STEP, 0.0, -1.0, 0.0], 0, 0, False),
+    ])  # fmt: skip
+    mid = tl.state(0, 0.06, smooth=True)
+    assert math.cos(mid.heading) == pytest.approx(-1.0) and mid.q == pytest.approx((-0.02, 0.0))
+    assert tl.state(0, 0.18, smooth=True).q == pytest.approx((-0.04, 0.0))  # a jump stays one
+
+
 def test_floor_draws_the_corridors_and_fields(crossing):
     import numpy as np
 

@@ -16,8 +16,13 @@
 #   a flat walled square. scene.world.source is the one on, and libcvc's world runtime runs it:
 #   what is drawn, the bodies and the navigator's grid (cut to nav_grid.half) all come from it
 #   (grl_snam/ariadne/_world.py). austin-freedrive drives in any of them;
+# - Vehicles: austin-freedrive on a plant (--plant kinematic, humvee, roboracer, dynamic:humvee)
+#   drives one of this document's own world's vehicles (world: vehicles:, below), as libcvc's cars
+#   template drives its cars (pycvc_gl.cars.HostCars): the world draws it and runs it on its clock,
+#   and its navigator (nav@1) drives it with GRL-SNAM's policy, in the frame it was trained in;
 # - Trace: with --record-trace or --replay-trace only (trace.on): the file, the ticks and the
-#   hashes compared; in a replay a Position slider and Restart (a seek back runs from tick 0);
+#   hashes compared; in a replay a Position slider and Restart (a seek plays the ticks to it, one
+#   a frame; a seek back loads this document again and runs from tick 0);
 # - Stats and Ledger (stats_panels.ari, beside this file): with --arms only (arms.on), one row per
 #   arm, the Retarget, and each arm's coefficients, U terms, books and plant ledger, with charts
 #   on a host with chart: (libcvc 3.7.14; text rows without it):
@@ -39,6 +44,16 @@ import: [cvc://cars_panels.ari, cvc://components/world_source.ari, stats_panels.
 
 requires:
   - {name: chart, optional: true}   # the arms' charts (libcvc 3.7.14)
+
+world:
+  vehicles:
+    archetypes:   # nav_plant.vehicle's names: kinematic and dynamic over a Humvee's body, or these
+      humvee:
+        vehicle: humvee
+        controllers: [nav@1, none, external]
+      roboracer:
+        vehicle: roboracer
+        controllers: [nav@1, none, external]
 
 data:
   city:

@@ -8,12 +8,14 @@
 
 A learning history (:mod:`grl_snam.learning.history`) names the policy each checkpoint saved, its
 ``blob`` (a ``.cvcnav`` or a ``.pt``; a relative path is the history's directory's). The scrubber
-deploys every one of them on one scenario: libcvc's sim_world on ``--plant`` (the Jolt Humvee by
-default, which collides with the world's buildings; nav's kinematic bicycle, ``kinematic``, drives
-through them), from the scenario's start to its goal, for ``--ticks`` ticks. ``--plant`` given
-again deploys on each, and a Plant combo switches between them. It drives them as
+deploys every one of them on one scenario: a vehicle of the document's own world (``docs/scrub.ari``'s
+``world: vehicles:``) on ``--plant`` (the Jolt Humvee by default, which collides with the world's
+buildings; nav's kinematic bicycle, ``kinematic``, drives through them), its navigator driving it
+with the checkpoint's policy, from the scenario's start to its goal, for ``--ticks`` ticks. Each
+deploy starts from the world's tick 0, and the world steps a navigator tick a frame. ``--plant``
+given again deploys on each, and a Plant combo switches between them. It drives them as
 ``live --arms`` does, tick for tick (:func:`grl_snam.ariadne.live.make_fleet`,
-:func:`~grl_snam.ariadne.live.tick_arms`), so checkpoint 0 deployed here is the untrained arm
+:func:`~grl_snam.ariadne.live.record_arms`), so checkpoint 0 deployed here is the untrained arm
 deployed there.
 
 Each run is a run log (:mod:`grl_snam.learning.runlog`), cached at
@@ -51,7 +53,7 @@ of 1200 ticks) for a page.
 
 **View only.** ``--view R.json ...`` shows runs already deployed: it reads the reports, the run log
 each checkpoint lists and the history each report names, and deploys nothing, so it needs neither
-torch nor the policies, and no sim_world steps. A file a report names is found as given, then
+torch nor the policies, and no vehicle drives. A file a report names is found as given, then
 relative to the report, then by its file name beside the report, so a report travels with its
 files. A report may also be a run's bundle, one zip with the report, the history and the logs
 (the Pages site's scrub page ships those). ``--data-set`` and ``--plant`` pick the run it opens
@@ -82,7 +84,8 @@ deploy in 0.15% of the generated city's cells); the Scrub window says how many, 
 two runs shown come to them.
 
 The exit code is 0, and 2 when the history names no saved policy or the plant is torch (the
-scrubber deploys on libcvc's sim_world), or when a report or a file it names is not there.
+scrubber deploys on the world's vehicles), when a checkpoint has to be deployed without
+``HostCars(scale=)`` (libcvc after 4.0.17), or when a report or a file it names is not there.
 """
 
 from __future__ import annotations
@@ -104,8 +107,9 @@ import numpy as np
 from grl_snam.ariadne import _arms, _cars, _host, _world
 
 REPORT_SCHEMA = "grl_snam.scrub/v1"
-#: Bumped when the scrubber's runs would change, so older caches are not read.
-SCRUB_VERSION = 1
+#: Bumped when the scrubber's runs would change, so older caches are not read. 2: each run is a
+#: vehicle of the document's world (HostCars), not a sim_world of its own.
+SCRUB_VERSION = 2
 #: docs/scrub.ari's windows, by id.
 WINDOWS = ("scrub", "checkpoints", "training", "episode", "sim_transport", "arms_stats",
            "arms_ledger")  # fmt: skip
@@ -353,22 +357,32 @@ def stack(logs, names):
 
 
 def run_checkpoint(host, world, plant, row, scenario, shash, history, work):
-    """Deploy one checkpoint (``row``) on the scenario: a run log of its one arm."""
+    """Deploy one checkpoint (``row``) on the scenario: a run log of its one arm, a vehicle of the
+    host's world from its tick 0, the world stepped a tick a frame (out of the host's run)."""
     from grl_snam.ariadne import live
     from grl_snam.learning.runlog import RunLog
 
     C = _cars.C
+    why = _cars.plant_why()
+    if why:
+        raise RuntimeError(f"deploying a checkpoint {why}")
     arm = _arms.Arm(name=f"step {row['step']:g}", spec=row["blob"],
                     kind="cvcnav" if row["blob"].endswith(".cvcnav") else "pt")  # fmt: skip
     _arms.resolve([arm], work, seed=scenario["seed"])
     start, goal = tuple(scenario["start"]), tuple(scenario["goal"])
-    fleet = live.make_fleet(world, plant, [arm], start, goal, seed=scenario["seed"],
-                            scale=scenario["scale"], app=host.app, prefix=host.prefix)  # fmt: skip
-    live.begin_stats(fleet, [arm], world.kind, scenario["seed"])
+    live.fresh_world(host)
+    fleet = live.make_fleet(host, plant, [arm], start, goal, seed=scenario["seed"],
+                            scale=scenario["scale"])  # fmt: skip
+    live.begin_stats(host, fleet, [arm], world.kind, scenario["seed"])
     run = _arms.ArmsRun([arm], start=start, goal=goal, seed=scenario["seed"], dt=C.DT,
                         scale=scenario["scale"], world=world.info, plant=plant, demo="scrub")  # fmt: skip
     for _ in range(int(scenario["ticks"])):
-        live.tick_arms(fleet, run)
+        live.step_world(host)
+        host.step(1.0 / 60.0)
+        live.record_arms(host, fleet, run)
+    for cars in fleet:  # the next deploy's world starts without them
+        for i in cars.ids:
+            host.entities.despawn(int(i))
     return RunLog.from_run(run, history=str(history), checkpoint=row, scenario=scenario,
                            scenario_hash=shash)  # fmt: skip
 
@@ -1225,7 +1239,9 @@ def deploy_main(args) -> int:
     )
     if "torch" in plants:
         host.close()
-        return _refuse("the scrubber deploys on libcvc's sim_world: --plant humvee, kinematic, ...")
+        return _refuse(
+            "the scrubber deploys on the world's vehicles: --plant humvee, kinematic, ..."
+        )
     if args.report and len(plants) > 1:
         host.close()
         return _refuse("--report writes one plant's run: deploy each --plant to its own report")
@@ -1245,7 +1261,7 @@ def deploy_main(args) -> int:
     world_grid = _world.pack_grid(world.occ)  # the grid the runs drive on, for a view to compare
     deployed = []
     for plant in plants:
-        # The cars read the plant from the tree (Cars.pull), so it is set there for each one.
+        # The arms' vehicles are on it (make_fleet); the tree names it too, as the document's.
         host.set("nav_plant.vehicle", plant)
         scenario = {"scrub": SCRUB_VERSION, "run": meta["run"], "world_keys": world_keys,
                     "world": world.info, "start": list(start), "goal": list(goal),
@@ -1254,8 +1270,12 @@ def deploy_main(args) -> int:
                     "params": args.params, "libcvc": libcvc_version()}  # fmt: skip
         on = copy.deepcopy(rows)  # deploy_all records each one's run log in its row
         print(f"scrub: {len(on)} checkpoints on {plant}", flush=True)
-        logs = deploy_all(host, world, plant, on, scenario, args.history, cache=args.cache,
-                          lean=args.lean)  # fmt: skip
+        try:
+            logs = deploy_all(host, world, plant, on, scenario, args.history, cache=args.cache,
+                              lean=args.lean)  # fmt: skip
+        except RuntimeError as e:
+            host.close()
+            return _refuse(str(e))
         metrics = [metrics_of(lg, logs[0]) for lg in logs]
         prov = logs[0].meta.get("provenance")
         if args.report:
