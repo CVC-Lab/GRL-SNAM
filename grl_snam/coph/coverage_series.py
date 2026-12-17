@@ -106,6 +106,10 @@ def _side(path, kind):
     return path.with_name(path.name.replace(".json.gz", f".{kind}.json"))
 
 
+def _json(data):
+    return json.dumps(data, allow_nan=False)
+
+
 def _job(job):
     """One episode of a series: wait while ``pause`` exists, start from the previous episode's
     carry (its kinds), run, and write the episode with its metrics and carry beside it."""
@@ -127,11 +131,16 @@ def _job(job):
     record["series"] = dict(series=s, arm=arm if k else "fresh", episode=k + 1, kinds=list(kinds))
     path = episode_path(out, s, arm, k, floor, seed)
     path.parent.mkdir(parents=True, exist_ok=True)
-    for kind, data in (("carry", record["carry"]), ("metrics", _summary(record))):
-        _side(path, kind).write_text(json.dumps(data, allow_nan=False), encoding="utf-8")
-    part = path.with_name(path.name + ".part")  # whole files only: a resumed run trusts these
-    C._dump_gz(part, record)
-    part.replace(path)
+    # Whole files only, and the metrics last: a resumed run counts an episode done by its metrics,
+    # so they are written once the record and the carry the next episode starts from are whole.
+    for target, write in (
+        (path, lambda p: C._dump_gz(p, record)),
+        (_side(path, "carry"), lambda p: p.write_text(_json(record["carry"]), encoding="utf-8")),
+        (_side(path, "metrics"), lambda p: p.write_text(_json(_summary(record)), encoding="utf-8")),
+    ):
+        part = target.with_name(target.name + ".part")
+        write(part)
+        part.replace(target)
     return dict(series=s, arm=arm, episode=k + 1, floor=floor, seed=seed, **_brief(record))
 
 

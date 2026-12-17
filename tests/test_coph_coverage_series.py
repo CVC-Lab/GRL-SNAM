@@ -205,6 +205,16 @@ def test_a_series_runs_resumes_and_reports(tmp_path):
     text = (tmp_path / "SERIES.md").read_text(encoding="utf-8")
     assert "| controller - fresh |" in text and "## What was carried" in text
     assert (tmp_path / "curves" / "time_to_cover.svg").read_text().startswith("<svg")
+    # An episode counted done (its metrics) is whole: its record and its carry are there too.
+    for metrics in tmp_path.rglob("*.metrics.json"):
+        for kind in (".json.gz", ".carry.json"):
+            assert metrics.with_name(metrics.name.replace(".metrics.json", kind)).exists()
+    assert not list(tmp_path.rglob("*.part"))
     stamp = first.stat().st_mtime_ns
     S.main(argv)  # resumed: nothing left to run
     assert first.stat().st_mtime_ns == stamp
+    # An episode whose metrics were never written runs again, from the same carry.
+    before = later["prior"].stat().st_mtime_ns
+    later["prior"].with_name(later["prior"].name.replace(".json.gz", ".metrics.json")).unlink()
+    S.main(argv)
+    assert first.stat().st_mtime_ns == stamp and later["prior"].stat().st_mtime_ns > before
