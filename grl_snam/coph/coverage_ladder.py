@@ -140,7 +140,9 @@ MEASURES = {
     "covered_120": lambda m, ref: _number(m["coverage_at"].get("120")),
     "task_time": lambda m, ref: m["end"] if m["outcome"] == "done" else math.nan,
     "wet": lambda m, ref: float(m["avoider_wet_seconds"]),
-    "bytes": lambda m, ref: float(m["bytes_coverage"] + m["bytes_field"]),
+    "bytes": lambda m, ref: float(
+        m["bytes_coverage"] + m["bytes_field"] + m.get("bytes_give_way", 0)
+    ),
 }
 
 

@@ -214,7 +214,8 @@ Every change carries a `grl_snam.coph:` comment in the code.
       stage entries, replays and stage predictions guard the same way as the robot. The key is in
       no packet.
     - With the key unset (every other demo, the goldens and the C++ port's parity cases), the guard
-      is unchanged. Tests:
+      is unchanged. libcvc's `cvc::nav` has the same key, also off by default
+      (transfix/libcvc#1930). Tests:
       `tests/test_coph_coverage_ladder.py::test_a_robot_at_a_walls_clearance_may_slide_along_it`
       and `::test_only_demo_2cs_learners_turn_on_the_snap_fallback`.
     - Upstream checks walls this way at main d7829ec (2026-12-05). If a re-sync brings an upstream

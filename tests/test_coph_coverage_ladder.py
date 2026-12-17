@@ -317,6 +317,63 @@ def test_at_an_aisles_closed_end_the_cleaner_backs_out_instead():
     assert cleaner.events[-1]["reason"] == "the avoider has no way out"
 
 
+def test_in_an_aisle_the_avoider_clears_the_cleaners_route_past_its_goal():
+    """Seed 81002 (coverage_field) on the aisles, re-run with the first give-way fix: the cleaner,
+    heading for a spill at (6, 2), met the avoider coming out of aisle 2. Jiggling face to face,
+    neither had a steady heading, so nodes further along the aisle passed for clear of the
+    cleaner's line: they took turns giving way inside the aisle from 112 s to the horizon. Told
+    the cleaner's goal, the avoider goes on past it, to the aisle's end."""
+    C, spec, (cleaner, avoider) = _planners("aisles")
+    learner = SimpleNamespace(goal=None)
+    avoider.see((3.09, 1.72, 0.02, 0.06))  # the cleaner, jiggling
+    spill = avoider.index[(6, 2)]
+    assert avoider.give_way(learner, np.array([3.94, 2.09]), 112.9, other_goal=spill)
+    assert tuple(avoider.nodes[avoider.goal]) == (7.0, 2.0)
+    route = avoider.route((3.09, 1.72), spill)
+    assert C.polyline_distance(avoider.nodes[avoider.goal], route) >= C.SEPARATION
+
+
+def test_already_clear_of_the_cleaners_route_the_avoider_stays_put():
+    C, spec, (cleaner, avoider) = _planners("aisles")
+    learner = SimpleNamespace(goal=None)
+    avoider.see((6.0, 2.0, 0.0, 0.0))  # the cleaner, cleaning at its goal
+    assert avoider.give_way(learner, np.array([7.0, 2.0]), 130.0, other_goal=avoider.index[(6, 2)])
+    assert tuple(avoider.nodes[avoider.goal]) == (7.0, 2.0)
+
+
+def test_deeper_than_the_cleaners_goal_the_avoider_has_it_back_out():
+    """The cleaner's goal is the aisle's end, the avoider between it and the end: the avoider has
+    no node clear of the cleaner's route, so the cleaner backs out to the hall, clear of the
+    avoider's route out to aisle 3."""
+    C, spec, (cleaner, avoider) = _planners("aisles")
+    learner = SimpleNamespace(goal=None)
+    avoider.see((5.4, 2.0, 0.3, 0.0))
+    assert not avoider.give_way(learner, np.array([6.3, 2.0]), 90.0, avoider.index[(7, 2)])
+    out = cleaner.index[(4, 3)]
+    cleaner.see((6.3, 2.0, 0.0, 0.0))
+    assert cleaner.give_way(learner, np.array([5.4, 2.0]), 90.0, other_goal=out)
+    node = cleaner.nodes[cleaner.goal]
+    assert node[0] <= 1.0  # in the hall
+    assert C.polyline_distance(node, cleaner.route((6.3, 2.0), out)) >= C.SEPARATION
+
+
+def test_a_route_runs_along_the_lanes_and_never_through_a_wall():
+    C, spec, (cleaner, _) = _planners("aisles")
+    route = cleaner.route((3.2, 2.1), cleaner.index[(4, 3)])
+    assert tuple(route[0]) == (3.2, 2.1)
+    lanes = [tuple(map(float, p)) for p in route[1:]]
+    assert lanes == [
+        (3.0, 2.0),
+        (2.0, 2.0),
+        (1.0, 2.0),
+        (1.0, 3.0),
+        (2.0, 3.0),
+        (3.0, 3.0),
+        (4.0, 3.0),
+    ]
+    assert C.polyline_distance((2.0, 2.5), route) == pytest.approx(0.5)
+
+
 def test_a_robot_that_cannot_reach_its_give_way_node_gives_up():
     C, spec, (cleaner, avoider) = _planners("aisles")
     cfg = C.configuration(spec["steps"])
