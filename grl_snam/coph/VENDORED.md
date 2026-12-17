@@ -197,6 +197,29 @@ Every change carries a `grl_snam.coph:` comment in the code.
     - Upstream still snaps this way at main d7829ec (2026-12-05). If a re-sync brings an upstream
       fix, re-run demo 2c's ladder with it and drop this change if the stalls stay gone.
 
+12. **`navigation.guarded_control`: a demo may have the step guard check a wall along the braking
+    path.** As vendored, the step's end must clear each wall (a slab) by the 0.17 m clearance plus
+    the stopping distance, all round. A robot already at the clearance then cannot move along the
+    wall either, since every step it could take ends within that distance, and it brakes at every
+    step.
+    - In demo 2c's topology ladder (2026-12-12), the other robot pushed a robot to a wall's
+      clearance, and the guard then held it there for good: 4 of the 29 timeouts, on the aisles
+      and in the rooms (one 0.1703 m from the end of a doorway's wall, for 164 s).
+    - With the optional navigation-context key `guard_brake_path` set, a wall must instead clear
+      the swept step (as before) and the straight braking path after it, which runs along the
+      velocity for the stopping distance. That is how change 10 checks another robot's disc. The
+      robot may slide along a wall at the clearance, never come closer to it. The braking path is
+      straight because the braking force and the damping both act along the velocity.
+    - `coverage_demo.FloorLearner` sets the key when it is built, with `route_snap_fallback`, so its
+      stage entries, replays and stage predictions guard the same way as the robot. The key is in
+      no packet.
+    - With the key unset (every other demo, the goldens and the C++ port's parity cases), the guard
+      is unchanged. Tests:
+      `tests/test_coph_coverage_ladder.py::test_a_robot_at_a_walls_clearance_may_slide_along_it`
+      and `::test_only_demo_2cs_learners_turn_on_the_snap_fallback`.
+    - Upstream checks walls this way at main d7829ec (2026-12-05). If a re-sync brings an upstream
+      change, re-run demo 2c's ladder with it and drop this change if the stalls stay gone.
+
 The entry point is `grl-snam coph crossing|hazard --out DIR [--seeds N] [--steps N] [--workers N]
 [--summary-only]` in `grl_snam/cli.py`. `--seeds N` runs the first N seeds counted from the
 demo's first seed: 76000 for crossing (default 2) and 79000 for hazard (default 1). The command

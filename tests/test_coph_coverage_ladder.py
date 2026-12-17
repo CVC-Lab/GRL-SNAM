@@ -214,7 +214,8 @@ def test_the_router_finds_a_way_on_beside_a_walls_end(seed, floor, q, goal):
 
 
 def test_only_demo_2cs_learners_turn_on_the_snap_fallback():
-    """The crossing and hazard demos (and the C++ port's parity cases) route as vendored."""
+    """The crossing and hazard demos (and the C++ port's parity cases) route and guard as vendored:
+    neither the snap fallback (local change 11) nor the braking-path wall check (12)."""
     pytest.importorskip("torch")
     from grl_snam.coph import coverage_demo as C
     from grl_snam.coph.sharing import LedgerFieldLearner
@@ -222,8 +223,9 @@ def test_only_demo_2cs_learners_turn_on_the_snap_fallback():
     spec = C.specification(SEED, floor="rooms")
     cfg, x = C.configuration(spec["steps"]), np.array([0.0, 0.0, 0.0, 0.0])
     floor = C.learner(spec, 0, cfg, x, C.communication())
-    assert floor.navigation[C.SNAP_FALLBACK] is True
-    assert floor.stages[0].entry_navigation[C.SNAP_FALLBACK] is True  # so replays route alike
+    for key in (C.SNAP_FALLBACK, C.BRAKE_PATH):
+        assert floor.navigation[key] is True
+        assert floor.stages[0].entry_navigation[key] is True  # so replays route and guard alike
     hazard = LedgerFieldLearner(
         cfg,
         x,
@@ -235,8 +237,114 @@ def test_only_demo_2cs_learners_turn_on_the_snap_fallback():
             tuple(map(tuple, spec["network_edges"])),
         ),
     )
-    assert C.SNAP_FALLBACK not in hazard.navigation
-    assert C.SNAP_FALLBACK not in hazard.stages[0].entry_navigation
+    for key in (C.SNAP_FALLBACK, C.BRAKE_PATH):
+        assert key not in hazard.navigation
+        assert key not in hazard.stages[0].entry_navigation
+
+
+def test_a_robot_at_a_walls_clearance_may_slide_along_it():
+    """Seed 81005 (coverage) on the rooms floor: the cleaner, 0.1703 m from the end of the
+    doorway's wall, braked at every step for 164 s. As vendored, the step guard wants the robot a
+    stopping distance beyond the 0.17 m clearance all round, so a robot at the clearance cannot
+    move along the wall either. Checked along its straight braking path (local change 12, as
+    change 10 checks the other robot's disc), it goes on, and its step keeps the clearance."""
+    pytest.importorskip("torch")
+    from grl_snam.coph import coverage_demo as C
+    from grl_snam.coph.shapes import slab_sweep
+    from grl_snam.coph.staggered_demo import sense
+
+    spec = C.specification(81005, floor="rooms")
+    cfg = C.configuration(spec["steps"])
+    x = np.array([3.5248851276761517, 4.281110059529793, 0.0, 0.0])
+    goal = (2.0, 5.0)  # the spill it was heading for, through the doorway
+    world = C.FloorWorld(
+        dict(spec, initial=list(x), goal=list(goal), risk_weight=spec["risk_weights"][0]),
+        cfg,
+        C.SpillField([]),
+    )
+    walls = [tuple(o) for o in spec["obstacles"]]
+    steps = {}
+    for on in (False, True):
+        a = C.learner(spec, 0, cfg, x, C.communication())
+        if not on:
+            del a.navigation[C.BRAKE_PATH]
+        a.goal = goal
+        a.observe(sense(world, x, 0, 0.0))
+        u = a.action(x)[0]
+        steps[on] = (a.last_control["reason"], world.step(x, u)[0])
+    assert steps[False][0] == "brake"
+    reason, after = steps[True]
+    assert reason != "brake" and np.linalg.norm(after[:2] - x[:2]) > 1e-3
+    assert min(slab_sweep(x[:2], after[:2], w) for w in walls) >= 0.17 - 1e-9
+
+
+# ── the robots in each other's way ─────────────────────────────────────────────────────────────
+
+
+def _planners(floor, seed=SEED):
+    pytest.importorskip("torch")
+    from grl_snam.coph import coverage_demo as C
+
+    spec = C.specification(seed, floor=floor)
+    return C, spec, [C.Planner(spec, i, "layer") for i in range(2)]
+
+
+def test_the_avoider_backs_out_of_an_aisle_and_steps_aside():
+    """Seed 81000 (off) on the aisles: the cleaner, leaving aisle 2 westward, met the avoider
+    coming in. The avoider gave way to (4, 2), behind the cleaner in the 1 m aisle, so neither
+    could move until the horizon. It now backs out along the aisle to the hall and steps off the
+    aisle's line."""
+    C, spec, (cleaner, avoider) = _planners("aisles")
+    learner = SimpleNamespace(goal=None)
+    avoider.see((3.66, 2.28, -0.1, 0.0))  # the cleaner, heading west
+    avoider.see((3.39, 2.28, 0.0, 0.0))  # held now: its last heading is kept
+    assert avoider.give_way(learner, np.array([2.74, 1.72]), 197.6)
+    assert tuple(avoider.nodes[avoider.goal]) == (1.0, 1.0)
+    assert avoider.mode == "give way" and learner.goal == (1.0, 1.0)
+
+
+def test_at_an_aisles_closed_end_the_cleaner_backs_out_instead():
+    """An avoider at the closed end of an aisle, the cleaner coming in, has no way out: the
+    cleaner backs out to the hall and steps aside."""
+    C, spec, (cleaner, avoider) = _planners("aisles")
+    learner = SimpleNamespace(goal=None)
+    avoider.see((6.1, 2.0, 0.3, 0.0))  # the cleaner, coming in
+    assert not avoider.give_way(learner, np.array([6.9, 2.0]), 50.0)
+    assert avoider.giving_way is None and learner.goal is None
+    cleaner.see((6.9, 2.0, 0.0, 0.0))  # the avoider, not seen moving
+    assert cleaner.give_way(learner, np.array([6.1, 2.0]), 50.0)
+    assert tuple(cleaner.nodes[cleaner.goal]) == (1.0, 1.0)
+    assert cleaner.events[-1]["reason"] == "the avoider has no way out"
+
+
+def test_a_robot_that_cannot_reach_its_give_way_node_gives_up():
+    C, spec, (cleaner, avoider) = _planners("aisles")
+    cfg = C.configuration(spec["steps"])
+    x = np.array([2.74, 1.72, 0.0, 0.0])
+    a = C.learner(spec, 1, cfg, x, C.communication())
+    avoider.see((3.66, 2.28, -0.1, 0.0))
+    avoider.see((3.39, 2.28, 0.0, 0.0))
+    assert avoider.give_way(a, x, 197.6)
+    avoider.decide(a, x, 197.6 + C.GIVE_WAY_REACH - 0.12, 0.12)  # still on its way: it waits
+    assert avoider.mode == "give way"
+    avoider.decide(a, x, 197.6 + C.GIVE_WAY_REACH + 0.12, 0.12)  # not there in time: it gives up
+    assert avoider.giving_way is None and avoider.mode != "give way"
+
+
+def test_through_a_wall_the_robots_keep_apart_without_moving_over():
+    """Seed 81002 (coverage) on the aisles: the robots, in aisles 1 and 2 heading past each other,
+    each moved over to its right, into the wall between them, too close to pass, and held each
+    other off for 211 s. With the wall between, each keeps the guard's distance and no more."""
+    C, spec, _ = _planners("aisles")
+    cfg = C.configuration(spec["steps"])
+    walls = [tuple(o) for o in spec["obstacles"]]
+    a, b = (4.4, 1.0, -0.3, 0.0), (3.7, 2.0)
+    assert C.other_robot(a, b, cfg.sensor_radius, cfg)[2] != (0.0, 0.0)  # as if no wall
+    projection, guard, offset = C.other_robot(a, b, cfg.sensor_radius, cfg, walls)
+    assert offset == (0.0, 0.0) and projection == guard
+    assert guard[:2] == pytest.approx(b)
+    # in one lane, with no wall between, it still moves over to pass on the right
+    assert C.other_robot(a, (3.7, 1.3), cfg.sensor_radius, cfg, walls)[2] != (0.0, 0.0)
 
 
 # ── episodes: learning off, and the measures on a floor with an island ─────────────────────────
