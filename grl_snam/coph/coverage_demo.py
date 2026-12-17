@@ -402,7 +402,8 @@ class Planner:
     - ``visits``: its own last visit per cell; ``heard``: the other's, from coverage messages.
     - ``wet``: the nodes it believes wet, {node: dict(first, last, value, source)}. Its own sensor
       readings make a node wet (a reading at or above :data:`WET` nearest it) or dry (every reading
-      nearest it below half that), each at the reading's time. A field packet the robot's CoPH
+      nearest it below half that), each at the reading's time. It takes only the readings it has a
+      clear line to: it does not see floor through a wall. A field packet the robot's CoPH
       learner accepted makes a node wet too ("told"): an anchor at or above :data:`WET` nearest it.
       An anchor inside the sender's sensor disc when it sent is fresh, sensed then. Any other anchor
       is the sender's older evidence (its retained stages), which is not taken against a node the
@@ -490,9 +491,22 @@ class Planner:
             self.events.append(dict(kind="dry", time=t, node=node, source=source))
 
     def sense(self, observation, t):
-        """Its own sensor readings at ``t``."""
+        """Its own sensor readings at ``t``: only those it has a clear line to, none through a wall.
+
+        The sensor samples a coarse grid that moves with the robot (``world.sense``), and on the
+        aisles a node across a wall, at the edge of a spill, read wet from one spot and dry from
+        the next. Until 2026-12-17 the cleaner then turned from covering its aisle to cleaning the
+        next one and back, every second or two, for the rest of the episode (4 of the topology
+        ladder's 11 stalled aisles episodes, re-run with the give-way fixes). The robot's CoPH
+        learner still takes every reading, as vendored."""
+        from .maze_geometry import obstacle_clear
+
+        here = getattr(observation, "sensor_center", None)
         best = {}
         for r in observation.readings:
+            if self.walls and here is not None:
+                if not obstacle_clear(here, r.q, self.walls, margin=0.0):
+                    continue
             n = self.nearest_node(r.q)
             best[n] = max(best.get(n, -math.inf), float(r.value))
         for n, v in sorted(best.items()):

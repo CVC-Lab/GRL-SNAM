@@ -374,6 +374,27 @@ def test_a_route_runs_along_the_lanes_and_never_through_a_wall():
     assert C.polyline_distance((2.0, 2.5), route) == pytest.approx(0.5)
 
 
+def test_a_robot_does_not_see_floor_through_a_wall():
+    """Seed 81002 (off) on the aisles: the cleaner, covering aisle 1, read node (5, 2) in aisle 2,
+    across the wall, at a spill's edge: 0.31 from one spot, 0.15 from the next. It turned to clean
+    and back 65 times. Readings across a wall now leave the node as it was."""
+    C, spec, (cleaner, _) = _planners("aisles")
+    node = cleaner.index[(5, 2)]
+
+    def look(here, q, value):
+        reading = SimpleNamespace(q=q, value=value)
+        return SimpleNamespace(readings=(reading,), sensor_center=here)
+
+    cleaner.sense(look((5.18, 1.0), (5.18, 1.62), 0.31), 72.12)  # across the wall at y = 1.5
+    assert node not in cleaner.wet
+    cleaner.sense(look((5.18, 2.3), (5.18, 1.62), 0.31), 72.24)  # in aisle 2 itself
+    assert node in cleaner.wet
+    cleaner.sense(look((4.97, 1.0), (4.97, 1.62), 0.146), 73.56)  # across the wall again
+    assert node in cleaner.wet
+    cleaner.sense(look((4.97, 2.3), (4.97, 1.62), 0.10), 73.68)
+    assert node not in cleaner.wet
+
+
 def test_a_robot_that_cannot_reach_its_give_way_node_gives_up():
     C, spec, (cleaner, avoider) = _planners("aisles")
     cfg = C.configuration(spec["steps"])
