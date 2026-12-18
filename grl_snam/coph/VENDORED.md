@@ -221,6 +221,32 @@ Every change carries a `grl_snam.coph:` comment in the code.
     - Upstream checks walls this way at main d7829ec (2026-12-05). If a re-sync brings an upstream
       change, re-run demo 2c's ladder with it and drop this change if the stalls stay gone.
 
+13. **`maze_learning.maze_route`: a demo may let the router link a robot outside the corridor back
+    to the network.** The router links the robot to a node only if the whole line to it stays
+    within the corridor (0.85 m of a lane) less the 0.17 m clearance, and it checks its waypoint
+    the same way. Demo 2c's floors have no outer walls: the lanes end 0.5 m inside the floor's
+    edge, and nothing keeps a robot inside the corridor but its own route.
+    - In demo 2c's topology ladder (2026-12-17, after changes 11 and 12), the other robot's disc
+      pushed the cleaner (its step guard's projection) 0.17 m past the islands floor's top edge,
+      0.67 m from the nearest lane. With no node it could link to, the router found no route at
+      every step, and the cleaner braked from 75 s to the 300 s horizon (seed 81004, learning off).
+    - With the optional navigation-context key `route_rejoin` set, a robot that links to no node
+      and is past the corridor's edge (more than 0.65 m from the network) gets a second pass. It
+      allows the robot's own distance from the network plus 0.03 m (the sampling's padding)
+      instead of the corridor less the clearance, both for the links and for the route's later
+      checks. So the robot heads back in and never further out. Walls are checked as before.
+    - `coverage_demo.FloorLearner` sets the key when it is built, with the other two. The key is
+      in no packet.
+    - With the key unset (every other demo, the goldens and the C++ port's parity cases), the
+      router is unchanged, and with it set it is unchanged for a robot inside the corridor. Tests:
+      `tests/test_coph_coverage_ladder.py::test_a_robot_pushed_past_the_corridors_edge_routes_back_in`,
+      `::test_a_robot_inside_the_corridor_routes_as_vendored` and
+      `::test_only_demo_2cs_learners_turn_on_the_snap_fallback`. libcvc's `cvc::nav` has the same
+      key, also off by default (transfix/libcvc#1930).
+    - Upstream links the start this way at main d7829ec (2026-12-05). If a re-sync brings an
+      upstream change, re-run demo 2c's ladder with it and drop this change if the stalls stay
+      gone.
+
 The entry point is `grl-snam coph crossing|hazard --out DIR [--seeds N] [--steps N] [--workers N]
 [--summary-only]` in `grl_snam/cli.py`. `--seeds N` runs the first N seeds counted from the
 demo's first seed: 76000 for crossing (default 2) and 79000 for hazard (default 1). The command

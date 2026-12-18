@@ -213,9 +213,82 @@ def test_the_router_finds_a_way_on_beside_a_walls_end(seed, floor, q, goal):
     assert np.linalg.norm(w - np.asarray(q)) > 0.3  # a way on, not a step in place
 
 
+def test_a_robot_pushed_past_the_corridors_edge_routes_back_in():
+    """Seed 81004 (coverage_frozen) on the islands floor: the other robot pushed the cleaner
+    0.17 m past the floor's top edge, 0.67 m from the nearest lane. As vendored, the router links
+    a robot only to nodes within its corridor (0.68 m of the lanes, all the way), so it found no
+    route and the cleaner braked for its last 225 s. Demo 2c's learners link it back (local
+    change 13): the waypoint heads back in, never further out, and clear of every wall."""
+    pytest.importorskip("torch")
+    import copy
+
+    from grl_snam.coph import coverage_demo as C
+    from grl_snam.coph.maze_geometry import distance_to_network
+    from grl_snam.coph.maze_learning import maze_route
+    from grl_snam.coph.model import tensor
+    from grl_snam.coph.stage_prediction import FrozenStages
+
+    spec = C.specification(81004, floor="islands")
+    q = (3.5867548272516117, 5.666139615432801)
+    x = np.array([*q, 0.0, 0.0])
+    a = C.learner(spec, 0, C.configuration(spec["steps"]), x, C.communication())
+    a.goal = (2.0, 4.0)
+    atlas = FrozenStages.freeze(a)
+    walls = [tuple(o) for o in spec["obstacles"]]
+    nodes, edges = spec["network_nodes"], spec["network_edges"]
+    out = float(distance_to_network(np.array([q]), nodes, edges)[0])
+    assert 0.66 < out < 0.67  # past the corridor (0.68 m less the sampling's padding)
+    ways = {}
+    for rejoin in (False, True):
+        ctx = copy.deepcopy(a.navigation)
+        ctx["reported_geometry"] = walls
+        if not rejoin:
+            del ctx[C.REJOIN]
+        ways[rejoin] = maze_route(atlas, tensor(x), ctx, 0)[1]
+    assert ways[False]["no_route"] and ways[False]["route_reason"] == "maze_no_route"
+    way = ways[True]
+    assert not way["no_route"] and way["route_reason"] == "maze_graph"
+    w = np.asarray(way["waypoint"])
+    assert np.linalg.norm(w - np.asarray(q)) > 0.3  # a way on, not a step in place
+    assert float(distance_to_network(w[None], nodes, edges)[0]) < out - 0.3  # back in
+    line = np.asarray(q) + np.linspace(0.0, 1.0, 41)[:, None] * (w - np.asarray(q))
+    assert np.max(distance_to_network(line, nodes, edges)) <= out + 1e-9  # never further out
+    assert obstacle_clear(np.asarray(q), w, walls)
+
+
+def test_a_robot_inside_the_corridor_routes_as_vendored():
+    """Change 13's second pass runs only for a robot past the corridor's edge: inside it, the
+    router's answer is the same with the key set or unset."""
+    pytest.importorskip("torch")
+    import copy
+
+    from grl_snam.coph import coverage_demo as C
+    from grl_snam.coph.maze_learning import maze_route
+    from grl_snam.coph.model import tensor
+    from grl_snam.coph.stage_prediction import FrozenStages
+
+    spec = C.specification(81004, floor="islands")
+    for q in ((3.59, 5.4), (0.2, 0.1), (1.0, 2.6)):
+        x = np.array([*q, 0.0, 0.0])
+        a = C.learner(spec, 0, C.configuration(spec["steps"]), x, C.communication())
+        a.goal = (6.0, 1.0)
+        atlas = FrozenStages.freeze(a)
+        ways = []
+        for rejoin in (False, True):
+            ctx = copy.deepcopy(a.navigation)
+            ctx["reported_geometry"] = [tuple(o) for o in spec["obstacles"]]
+            if not rejoin:
+                del ctx[C.REJOIN]
+            meta = maze_route(atlas, tensor(x), ctx, 0)[1]
+            ways.append((meta["route_reason"], meta["waypoint"], ctx.get("route_nodes")))
+        assert ways[0] == ways[1]
+        assert ways[0][0] == "maze_graph"
+
+
 def test_only_demo_2cs_learners_turn_on_the_snap_fallback():
     """The crossing and hazard demos (and the C++ port's parity cases) route and guard as vendored:
-    neither the snap fallback (local change 11) nor the braking-path wall check (12)."""
+    not the snap fallback (local change 11), the braking-path wall check (12) or the corridor
+    rejoin (13)."""
     pytest.importorskip("torch")
     from grl_snam.coph import coverage_demo as C
     from grl_snam.coph.sharing import LedgerFieldLearner
@@ -223,7 +296,7 @@ def test_only_demo_2cs_learners_turn_on_the_snap_fallback():
     spec = C.specification(SEED, floor="rooms")
     cfg, x = C.configuration(spec["steps"]), np.array([0.0, 0.0, 0.0, 0.0])
     floor = C.learner(spec, 0, cfg, x, C.communication())
-    for key in (C.SNAP_FALLBACK, C.BRAKE_PATH):
+    for key in (C.SNAP_FALLBACK, C.BRAKE_PATH, C.REJOIN):
         assert floor.navigation[key] is True
         assert floor.stages[0].entry_navigation[key] is True  # so replays route and guard alike
     hazard = LedgerFieldLearner(
@@ -237,7 +310,7 @@ def test_only_demo_2cs_learners_turn_on_the_snap_fallback():
             tuple(map(tuple, spec["network_edges"])),
         ),
     )
-    for key in (C.SNAP_FALLBACK, C.BRAKE_PATH):
+    for key in (C.SNAP_FALLBACK, C.BRAKE_PATH, C.REJOIN):
         assert key not in hazard.navigation
         assert key not in hazard.stages[0].entry_navigation
 

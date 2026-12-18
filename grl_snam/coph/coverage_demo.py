@@ -303,7 +303,10 @@ class FloorLearner(LedgerFieldLearner):
     2026-12-11. Its step guard checks a wall against the straight braking path, not a stopping
     radius all round (``guard_brake_path``, local change 12). Without that, a robot the other
     had pushed to the wall's clearance braked for good, sliding along the wall included: 4 of
-    the 29 timeouts left on 2026-12-12. The keys sit in the navigation context from the start,
+    the 29 timeouts left on 2026-12-12. Its router links a robot pushed past the corridor's edge
+    back to the network (``route_rejoin``, local change 13). Without that, the cleaner, pushed
+    0.17 m off the floor by the other robot, found no route for its last 225 s (islands, seed
+    81004, 2026-12-17). The keys sit in the navigation context from the start,
     so every stage entry, and so every replay and stage prediction, routes and guards the same
     way as the robot. No packet carries them.
     """
@@ -312,6 +315,7 @@ class FloorLearner(LedgerFieldLearner):
         super().__init__(*args, **kwargs)
         self.navigation[SNAP_FALLBACK] = True
         self.navigation[BRAKE_PATH] = True
+        self.navigation[REJOIN] = True
         self.stages[0].entry_navigation = copy.deepcopy(self.navigation)
 
 
@@ -319,6 +323,8 @@ class FloorLearner(LedgerFieldLearner):
 SNAP_FALLBACK = "route_snap_fallback"
 #: The navigation-context key that has the step guard check walls along the braking path (12).
 BRAKE_PATH = "guard_brake_path"
+#: The navigation-context key that lets the router link a robot outside the corridor back (13).
+REJOIN = "route_rejoin"
 
 
 def configuration(steps):
