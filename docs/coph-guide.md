@@ -599,32 +599,32 @@ at 0.31 m/s.
 `--arms` and `--seeds` narrow it. `grl-snam coph coverage --floor rooms` runs one floor alone.
 
 **The results** are in [`coph-ladder/`](coph-ladder/README.md), with the tables, the data and a
-drawing of each floor. They take the open floor from the first run (2026-12-11) and the walled floors
-from a re-run with the router's waypoint fix (2026-12-12), 200 episodes in all.
-- In 200 episodes the robots never touched and never hit a wall. Every failure was the 300 s
-  horizon.
-- Episodes done with coverage messages, out of 10:
-
-  | open | island | islands | rooms | aisles |
-  |---|---|---|---|---|
-  | 10 | 10 | 9 | 9 | 4 |
-- Coverage messages cut the time to full coverage by 42-54 s on the open, island, islands and rooms
-  floors. With them, the robots took 1.20-1.45 times as long as the shortest routes there.
-- Freezing CoPH's learners changed nothing measurable within an episode. One of the 50 paired
-  intervals excludes zero, only just, about what chance gives.
-- Field packets cost 58-70 times the bytes of coverage messages, and measurably sped coverage on
+drawing of each floor: 200 episodes in one run (2026-12-18), after demo 2c's give-way, avoidance and
+spill-sensing fixes.
+- In 200 episodes the robots never touched and never hit a wall.
+- 199 finished: every block covered and every spill cleaned within 300 s. The one timeout was on the
+  aisles without coverage messages, with 2 blocks left and no stall. With coverage messages every
+  floor finished 10 of 10.
+- Coverage messages cut the time to full coverage by 51-73 s on every floor. With them, the robots
+  took 1.17-1.50 times as long as the shortest routes.
+- Freezing CoPH's learners left coverage unchanged within an episode. It did put the avoider on wet
+  floor: on the open floor and the island, no avoider with a learner ever stood on it, and with the
+  learners frozen it did for about 3 s an episode.
+- Field packets cost 63-73 times the bytes of coverage messages, and measurably sped coverage on
   no floor.
-- **The router fix.** In the first run ([`coph-ladder/first-run/`](coph-ladder/first-run/README.md)),
+- **Earlier runs.** In the first run ([`coph-ladder/first-run/`](coph-ladder/first-run/README.md)),
   48 of the 63 timeouts on the walled floors came from one step of the vendored router.
   - It snaps its waypoint to a 0.1 m grid. Beside a wall's end, the line to the snapped waypoint
     can pass inside the router's 0.17 m clearance when the waypoint itself was clear.
   - The router then reports no way on, and a robot that has stopped gets that answer for good.
   - With the fix (VENDORED.md's local change 11, turned on only by demo 2c), the router takes a
-    clear corner of the waypoint's grid cell, or the waypoint itself, instead. The walled floors'
-    timeouts fell from 63 to 29, and the router never found no way on.
-- **What still fails.** 23 of the 29 timeouts left are on the aisles. The commonest cause is now
-  the robots holding each other up. In 10, a robot was held back by the other for 10 s or more, and
-  demo 2c's give-way rule (GRL-SNAM's, not CoPH's) did not clear it.
+    clear corner of the waypoint's grid cell, or the waypoint itself, instead. In the re-run
+    ([`coph-ladder/router-fix/`](coph-ladder/router-fix/README.md)) the walled floors' timeouts
+    fell from 63 to 29, and the router never found no way on.
+  - That run's commonest failure was the robots holding each other up. Demo 2c's give-way and
+    avoidance, the step guard at a wall (local change 12), the router off the corridor's edge
+    (local change 13) and the robots' reading of a spill's edge were then fixed, which brought the
+    walled floors' timeouts from 29 to 1.
 
 ### Learning across episodes
 

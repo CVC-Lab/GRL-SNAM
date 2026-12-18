@@ -24,8 +24,8 @@ comparison does and does not show.
 ## Results
 
 Ten seeds (81000-81009) on each floor, as in the ladder. Intervals are 95% t intervals over the
-episodes. CoPH's two arms are the published ladder's: `off` (no messages) and `coverage` (coverage
-messages). The classical arms are `frontier` (no messages) and `auction` (coverage messages). Each
+episodes. CoPH's two arms are the router fix's ladder run's: `off` (no messages) and `coverage`
+(coverage messages). The classical arms are `frontier` (no messages) and `auction` (coverage messages). Each
 pair has the same information: the robots know the floor's lanes, sense 1.25 m, and send messages
 or don't.
 
@@ -286,10 +286,11 @@ nothing and learn from the training episodes marked on each chart's top axis.
 - **The planners alone.** The baselines drive at 0.31 m/s behind a one-step shield. CoPH drives
   through its own controller, CBF projection and step guard. Some of each time difference is that
   difference, not the planner.
-- **CoPH's current numbers.** CoPH's columns are the published ladder's
-  ([docs/coph-ladder](../coph-ladder/README.md)), not a new run. CVC-Lab/GRL-SNAM#250 changes how
-  CoPH's robots give way; if it merges, the ladder's arms should be run again before this comparison
-  is cited.
+- **CoPH's current numbers.** CoPH's columns are the ladder run with the router's waypoint fix
+  ([docs/coph-ladder/router-fix](../coph-ladder/router-fix/README.md)), not a new run.
+  CVC-Lab/GRL-SNAM#250 then fixed how CoPH's robots give way and read a spill's edge, and ran the
+  ladder again ([docs/coph-ladder](../coph-ladder/README.md)). This comparison is to be redone
+  against that run before it is cited.
 - **The same cost for every byte.** The auction and CoPH's coverage messages are compact JSON, sent
   about once a second. CommNet's are 16 float32s at every 0.48 s decision. The byte counts compare
   what each sends, not what a radio would pay for them. CoPH's `coverage_field` arm, whose field

@@ -300,6 +300,13 @@ def guarded_control(atlas,x,index,policy,damping,context,step):
                 for shape in atlas.geometry:
                     if is_slab(shape):
                         valid &= slab_sweep(a,b,shape)>=.12+cfg.safety_margin-1e-9
+                        # grl_snam.coph (change 12): with guard_brake_path set, a wall must clear
+                        # the straight braking path, as change 10 has it for another robot's disc,
+                        # not a stopping radius all round: a robot at the clearance may slide along.
+                        if context.get('guard_brake_path'):
+                            brake=vel/(np.linalg.norm(vel)+1e-20)*stopping
+                            valid &= slab_sweep(b,b+brake,shape)>=.12+cfg.safety_margin-1e-9
+                            continue
                         valid &= float(slab_distance(b,shape))>=.12+cfg.safety_margin+stopping-1e-9
                         continue
                     ox,oy,r=shape
