@@ -188,15 +188,81 @@ jobs:
           PYEOF
           "${PY}" -m pytest tests/coph/test_native_parity.py -m coph_parity -v --durations=5
 
+  # The Ariadne documents' tests: blocks (tests/ariadne/run.sh) on libcvc's released hosts from
+  # cvcpkg.org, as a person installs them, never a libcvc build: ari (learn, scrub, replay, live,
+  # fleet and the Stats and Ledger panels), arigl under Xvfb with Mesa's llvmpipe (coph and player,
+  # whose scenes need GL) and pycvc's Python Host (material, which requires the port's verbs:
+  # tests/ariadne/pyhost_run.py stubs them). With CVC_ARI_COVERAGE set, every host writes the
+  # documents' coverage shards (libcvc 4.0.19+), which the ari-coverage job reports.
+  ariadne-documents:
+    runs-on: ubuntu-24.04
+    name: ariadne documents
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Check out libcvc's cvcpkg CLI action
+        uses: actions/checkout@v5
+        with:
+          repository: transfix/libcvc
+          ref: master
+          path: .libcvc-actions
+          sparse-checkout: .github/actions/cvcpkg-cli
+
+      - name: Install the cvcpkg CLI
+        uses: ./.libcvc-actions/.github/actions/cvcpkg-cli
+
+      # One prefix: the hosts, pycvc-gl (pycvc, numpy and python312 with it) and Xvfb and Mesa
+      # beside vtk's libglvnd, which finds libGLX_mesa.so.0 there through its $ORIGIN RUNPATH.
+      - name: Install ari, arigl, pycvc-gl, Xvfb and Mesa (cvcpkg)
+        run: |
+          set -euo pipefail
+          prefix="$RUNNER_TEMP/ari"
+          cvcpkg install ari arigl pycvc-gl-cp312 xvfb mesa --prefix "$prefix" \
+            --config release --link shared --no-fallback-to-source
+          sed -n '/^- name: \(ari\|arigl\|libcvc\|pycvc-gl-cp312\)$/{p;n;p;}' \
+            "$prefix/share/libcvc-deps/lockfile.yaml"
+          "$prefix/bin/Xvfb" :99 -screen 0 1280x1024x24 >"$RUNNER_TEMP/xvfb.log" 2>&1 &
+          for _ in $(seq 1 50); do
+            [ -e /tmp/.X11-unix/X99 ] && break
+            sleep 0.2
+          done
+          [ -e /tmp/.X11-unix/X99 ] ||
+            { echo "::error::Xvfb did not come up on :99"; cat "$RUNNER_TEMP/xvfb.log"; exit 1; }
+          {
+            echo "DISPLAY=:99"
+            echo "LIBGL_ALWAYS_SOFTWARE=1"
+            echo "GALLIUM_DRIVER=llvmpipe"
+          } >>"$GITHUB_ENV"
+
+      - name: tests/ariadne/run.sh
+        env:
+          CVC_ARI_COVERAGE: ${{ runner.temp }}/aricov
+        run: |
+          mkdir -p "$CVC_ARI_COVERAGE"
+          bash tests/ariadne/run.sh "$RUNNER_TEMP/ari"
+          echo "$(find "$CVC_ARI_COVERAGE" -name '*.json' | wc -l) coverage shard(s)"
+
+      # The shards hold document paths and counts only.
+      - name: Upload the Ariadne coverage shards
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ari-coverage-shards-documents
+          path: ${{ runner.temp }}/aricov
+          if-no-files-found: ignore
+          retention-days: 7
+
   # The documents' coverage (libcvc's reusable workflow, transfix/libcvc ACV-9): the per-file text
   # report (ari-coverage.txt, in the log), the lcov and genhtml's pages (artifact
-  # ari-coverage-html) and the job summary, over ci/ari_coverage/code_base.txt. No document test
-  # runs here yet, so the lane reads 0 %, every file listed at 0 % (allow-no-shards), until one
-  # does; adding them is a separate task. Report-only (no `min:`).
+  # ari-coverage-html) and the job summary, over ci/ari_coverage/code_base.txt, from the shards the
+  # ariadne-documents job uploads (ari-coverage-shards-*). A run with no shard fails. Report-only
+  # (no `min:`).
   ari-coverage:
+    needs: ariadne-documents
+    if: ${{ !cancelled() }}
     uses: transfix/libcvc/.github/workflows/ari-coverage.yml@master
     with:
       code-base: ci/ari_coverage/code_base.txt
       title: GRL-SNAM document coverage
-      allow-no-shards: true
       libcvc-ref: master
