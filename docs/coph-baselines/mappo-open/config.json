@@ -3,7 +3,7 @@
   "arm": "mappo",
   "message": 0,
   "seed": 0,
-  "iterations": 40,
+  "iterations": 250,
   "steps": 2500,
   "batch": 32,
   "horizon": 128,

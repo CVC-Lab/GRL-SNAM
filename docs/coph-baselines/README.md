@@ -24,10 +24,11 @@ comparison does and does not show.
 ## Results
 
 Ten seeds (81000-81009) on each floor, as in the ladder. Intervals are 95% t intervals over the
-episodes. CoPH's two arms are the router fix's ladder run's: `off` (no messages) and `coverage`
-(coverage messages). The classical arms are `frontier` (no messages) and `auction` (coverage messages). Each
-pair has the same information: the robots know the floor's lanes, sense 1.25 m, and send messages
-or don't.
+episodes. CoPH's two arms are the ladder's current run's
+([docs/coph-ladder](../coph-ladder/README.md), CVC-Lab/GRL-SNAM#250): `off` (no messages) and
+`coverage` (coverage messages). The classical arms are `frontier` (no messages) and `auction`
+(coverage messages). Each pair has the same information: the robots know the floor's lanes, sense
+1.25 m, and send messages or don't.
 
 ### Finished, and time to full coverage
 
@@ -36,21 +37,21 @@ the episodes that covered the floor.
 
 | floor | CoPH off | frontier | CoPH coverage | auction |
 |---|---|---|---|---|
-| open | 10/10 · 134 ± 14 s | 10/10 · 153 ± 11 s | 10/10 · 92 ± 9 s | 10/10 · 94 ± 8 s |
-| island | 10/10 · 135 ± 10 s | 10/10 · 137 ± 8 s | 10/10 · 87 ± 8 s | 10/10 · 87 ± 7 s |
-| islands | 10/10 · 147 ± 13 s | 10/10 · 128 ± 11 s | 9/10 · 93 ± 9 s | 10/10 · 90 ± 10 s |
-| rooms | 8/10 · 166 ± 17 s | 10/10 · 154 ± 24 s | 9/10 · 111 ± 18 s | 10/10 · 104 ± 8 s |
-| aisles | 0/10 · 244 ± 217 s (2 covered) | 7/10 · 232 ± 26 s (8 covered) | 4/10 · 191 ± 57 s (7 covered) | 9/10 · 203 ± 40 s (9 covered) |
+| open | 10/10 · 150 ± 15 s | 10/10 · 153 ± 11 s | 10/10 · 90 ± 6 s | 10/10 · 94 ± 8 s |
+| island | 10/10 · 133 ± 8 s | 10/10 · 137 ± 8 s | 10/10 · 83 ± 5 s | 10/10 · 87 ± 7 s |
+| islands | 10/10 · 146 ± 15 s | 10/10 · 128 ± 11 s | 10/10 · 95 ± 8 s | 10/10 · 90 ± 10 s |
+| rooms | 10/10 · 170 ± 15 s | 10/10 · 154 ± 24 s | 10/10 · 115 ± 16 s | 10/10 · 104 ± 8 s |
+| aisles | 9/10 · 220 ± 23 s (9 covered) | 7/10 · 232 ± 26 s (8 covered) | 10/10 · 147 ± 11 s | 9/10 · 203 ± 40 s (9 covered) |
 
 ### Coverage by 60 s, and bytes per episode
 
 | floor | CoPH off | frontier | CoPH coverage | auction |
 |---|---|---|---|---|
-| open | 72% | 51% | 79% · 61.7 kB | 71% · 35.3 kB |
-| island | 70% | 55% | 81% · 65.5 kB | 80% · 36.6 kB |
-| islands | 59% | 58% | 80% · 65.3 kB | 77% · 36.3 kB |
-| rooms | 56% | 71% | 64% · 70.4 kB | 69% · 40.6 kB |
-| aisles | 52% | 55% | 60% · 116.0 kB | 59% · 67.3 kB |
+| open | 70% | 51% | 79% · 54.8 kB | 71% · 35.3 kB |
+| island | 69% | 55% | 81% · 57.3 kB | 80% · 36.6 kB |
+| islands | 59% | 58% | 80% · 62.1 kB | 77% · 36.3 kB |
+| rooms | 57% | 71% | 64% · 65.9 kB | 69% · 40.6 kB |
+| aisles | 54% | 55% | 62% · 83.2 kB | 59% · 67.3 kB |
 
 No classical episode ended in a contact or a wall hit. The robots came no nearer each other than
 0.70 m, nor nearer a wall than 0.18 m. [BASELINES.md](BASELINES.md) has every measure: distance to
@@ -65,45 +66,64 @@ Time to full coverage (s), with the number of seeds both arms covered:
 
 | floor | auction - frontier | frontier - CoPH off | auction - CoPH coverage |
 |---|---|---|---|
-| open | -59.5 ± 10.8 (10) | +18.9 ± 15.2 (10) | +1.6 ± 13.4 (10) |
-| island | -49.7 ± 7.5 (10) | +1.9 ± 10.9 (10) | +0.5 ± 9.1 (10) |
-| islands | -38.4 ± 13.8 (10) | -19.1 ± 21.0 (10) | -3.5 ± 16.9 (10) |
-| rooms | -50.7 ± 22.3 (10) | -12.0 ± 25.0 (8) | -8.5 ± 21.6 (9) |
-| aisles | -30.7 ± 66.1 (7) | +12.4 ± 269.1 (2) | -2.1 ± 70.7 (6) |
+| open | -59.5 ± 10.8 (10) | +2.9 ± 19.0 (10) | +3.7 ± 10.9 (10) |
+| island | -49.7 ± 7.5 (10) | +3.6 ± 11.8 (10) | +4.4 ± 9.1 (10) |
+| islands | -38.4 ± 13.8 (10) | -17.7 ± 16.3 (10) | -5.0 ± 15.9 (10) |
+| rooms | -50.7 ± 22.3 (10) | -16.2 ± 31.6 (10) | -11.6 ± 14.8 (10) |
+| aisles | -30.7 ± 66.1 (7) | +13.8 ± 45.2 (8) | +55.9 ± 43.2 (9) |
 
 Coverage by 60 s (percentage points), over all ten seeds:
 
 | floor | auction - frontier | frontier - CoPH off | auction - CoPH coverage |
 |---|---|---|---|
-| open | +20 ± 5 | -20 ± 6 | -8 ± 5 |
-| island | +26 ± 7 | -16 ± 6 | -1 ± 8 |
+| open | +20 ± 5 | -18 ± 7 | -8 ± 5 |
+| island | +26 ± 7 | -15 ± 6 | -1 ± 8 |
 | islands | +19 ± 6 | -1 ± 4 | -3 ± 6 |
-| rooms | -2 ± 4 | +16 ± 6 | +6 ± 3 |
-| aisles | +4 ± 5 | +3 ± 7 | -2 ± 5 |
+| rooms | -2 ± 4 | +15 ± 5 | +6 ± 3 |
+| aisles | +4 ± 5 | 0 ± 7 | -3 ± 4 |
 
 ### MAPPO and CommNet on the open floor
 
-Each trained for 40 iterations: 163,840 decisions, 256 training episodes, about 22 hours of
+Each trained for 250 iterations: 1,024,000 decisions, 1,632 training episodes, about 136 hours of
 simulated driving. Each is one training run, with seed 0. Each was evaluated on the ladder's ten
-seeds before training and every 10 iterations.
+seeds before training and every 10 iterations; the table shows six of those 26 evaluations.
 
-| | untrained | 10 it. | 20 it. | 30 it. | 40 it. |
-|---|---|---|---|---|---|
-| MAPPO: covered by 60 s | 13% | 24% | 26% | 30% | 32% |
-| MAPPO: covered by 120 s | 22% | 30% | 27% | 34% | 35% |
-| MAPPO: covered by 300 s | 37% | 31% | 28% | 37% | 38% |
-| CommNet: covered by 60 s | 14% | 20% | 24% | 32% | 37% |
-| CommNet: covered by 120 s | 22% | 26% | 34% | 37% | 44% |
-| CommNet: covered by 300 s | 37% | 31% | 37% | 46% | 49% |
+| | untrained | 40 it. | 100 it. | 150 it. | 200 it. | 250 it. |
+|---|---|---|---|---|---|---|
+| MAPPO: covered by 60 s | 13% | 32% | 53% | 61% | 59% | 59% |
+| MAPPO: covered by 120 s | 22% | 35% | 62% | 70% | 77% | 78% |
+| MAPPO: covered by 300 s | 37% | 38% | 72% | 80% | 91% | 91% |
+| CommNet: covered by 60 s | 14% | 37% | 48% | 58% | 62% | 65% |
+| CommNet: covered by 120 s | 22% | 44% | 62% | 66% | 79% | 81% |
+| CommNet: covered by 300 s | 37% | 49% | 69% | 72% | 89% | 93% |
 
-No evaluation episode of either finished or covered the floor. None ended in a contact or a wall
-hit: the shield sees to that. CommNet's messages cost 80,000 bytes per episode: 64 bytes per robot,
-at each of the 625 decisions of a 300 s episode. CoPH's `coverage` arm sends 61.7 kB on this floor,
-and the auction 35.3 kB.
+No evaluation episode of either finished or covered the whole floor: at 250 iterations every one
+ran out of time with 2 to 14 of the floor's 48 blocks left. CommNet's cleaner cleaned all three
+spills in each of the ten; MAPPO's cleaned 26 of 30. None ended in a contact or a wall hit: the
+shield sees to that. CommNet's messages cost 80,000 bytes per episode: 64 bytes per robot, at each
+of the 625 decisions of a 300 s episode.
 
-The trained policies drive: each robot goes 47 to 72 m in 300 s. With CoPH's coverage messages,
-the robot that drives farther has gone 28 m when the floor is covered. But after the first minute
-the trained robots mostly go back over ground already covered.
+Coverage by 60 s stopped rising after about 150 iterations (MAPPO) and 170 (CommNet). Coverage by
+120 s and by 300 s rose until about 180 to 200 iterations. Over the last 50 they moved up and down
+within about 8 points. CommNet's evaluation at 160 iterations fell back to 45% by 60 s before
+recovering; one run per arm shows such dips but can't say how often they happen. Each robot drives
+most of the 300 s: 74 to 87 m (MAPPO) and 37 to 89 m (CommNet), of the 93 m it could at 0.31 m/s.
+
+Paired by seed with the planners and CoPH on the open floor, at 250 iterations, in points of the
+floor covered (negative is less):
+
+| | by 60 s | by 120 s |
+|---|---|---|
+| MAPPO - frontier | +8 ± 3 | -10 ± 6 |
+| MAPPO - CoPH off | -11 ± 6 | -15 ± 5 |
+| CommNet - auction | -6 ± 7 | -19 ± 3 |
+| CommNet - CoPH coverage | -14 ± 4 | -19 ± 3 |
+
+Without messages, MAPPO covers more than the frontier planner in the first minute and less by the
+second, and CoPH's `off` arm covers more than MAPPO by both. With messages, CommNet's first minute
+is within the interval of the auction's. By 120 s it is 19 points behind, when the auction and
+CoPH's coverage arm have covered the whole floor in every episode. [BASELINES.md](BASELINES.md)
+pairs each policy with all four arms.
 
 ![MAPPO on the open floor, covered by 60 s](curves/open-mappo-covered_60.svg)
 ![CommNet on the open floor, covered by 60 s](curves/open-commnet16-covered_60.svg)
@@ -117,24 +137,30 @@ the trained robots mostly go back over ground already covered.
   those intervals is clear of zero. On the aisles it was 31 s sooner on average, over the 7 seeds
   both covered, but that interval (±66 s) reaches zero. It also finished more aisle episodes, 9
   against 7. The same holds on ten other seeds.
-- **A hand-built auction does as well as CoPH's coverage messages, for fewer bytes.** On every
-  floor the two arms' times to cover differ by 9 s or less on average, and every interval spans
-  zero. With ten seeds those intervals are ±9 to ±22 s off the aisles, so a smaller difference would
-  not show. The auction sends 56 to 58% of the bytes CoPH's coverage arm sends. On the aisles it
-  finished 9 episodes of 10, against CoPH's 4.
+- **Off the aisles, a hand-built auction does as well as CoPH's coverage messages, for fewer
+  bytes.** On the open, island, islands and rooms floors the two arms' times to cover differ by
+  12 s or less on average, and every interval spans zero. With ten seeds those intervals are ±9 to
+  ±16 s, so a smaller difference would not show. The auction sends 58 to 64% of the bytes CoPH's
+  coverage arm sends there.
+- **On the aisles, CoPH's coverage messages do better.** CoPH's coverage arm finished all 10 aisle
+  episodes, the auction 9. Over the 9 seeds both covered, CoPH covered the floor 56 ± 43 s sooner.
+  There the auction sends 81% of CoPH's bytes.
 - **Without messages, neither planner is ahead everywhere.** CoPH's `off` arm covered more by 60 s
-  on the open and island floors (16 to 20 points) and covered the open floor 19 s sooner. The
-  frontier covered more by 60 s in the rooms and finished more often in the rooms (10 against 8) and
-  aisles (7 against 0).
-- **MAPPO and CommNet learn, but at this budget they are far from the planners.** Over 40 iterations
-  both curves rise: coverage by 60 s went from 13% to 32% (MAPPO) and from 14% to 37% (CommNet).
-  But no evaluation episode finished, and neither covered more than half the open floor in 300 s,
-  where every classical and CoPH arm covered all of it.
+  on the open and island floors (15 to 18 points) and finished more aisle episodes (9 against 7).
+  The frontier covered more by 60 s in the rooms (15 points) and covered the islands floor 18 s
+  sooner. On the other floors their times to cover differ by less than the intervals.
+- **MAPPO and CommNet learn a fast first minute, but don't finish.** Over 250 iterations coverage
+  by 60 s went from 13% to 59% (MAPPO) and from 14% to 65% (CommNet). Paired by seed, MAPPO covers
+  more of the open floor in the first minute than the frontier planner (8 ± 3 points), and
+  CommNet's difference from the auction spans zero (-6 ± 7). By 120 s both are behind those
+  planners, and no evaluation episode covered the whole floor, where every classical and CoPH arm
+  covered all of it in every episode.
 - **For Dr. Bajaj's question.** CoPH reaches its numbers with no training episodes. Neither its
   learning within an episode (the ladder's `coverage_frozen` arm) nor across episodes (step 2)
-  moved them. A classical auction, with no learning at all, reaches the same numbers. The learned
-  baselines are the arms whose curves rise. So these runs show CoPH starting where the learned
-  baselines have yet to reach, not CoPH improving as it learns.
+  moved them. A classical auction, with no learning at all, reaches the same numbers off the aisles.
+  The learned baselines are the arms whose curves rise: after 1,632 training episodes they lead a
+  planner without messages for the first minute and finish no episode. So these runs show CoPH
+  starting where the learned baselines have yet to reach, not CoPH improving as it learns.
 
 ## The baselines
 
@@ -270,27 +296,28 @@ training episodes had finished, along its top. CoPH's learning is measured diffe
   its division of labour from one episode to the next. No arm's curve fell below a fresh learner's
   over 6 episodes.
 
-So CoPH's line on each chart is flat at its published mean: it needs no training episodes to reach
-it, and more don't move it. The classical arms don't learn at all. MAPPO and CommNet start from
-nothing and learn from the training episodes marked on each chart's top axis.
+So CoPH's line on each chart is flat at its mean in the ladder's run: it needs no training
+episodes to reach it, and more don't move it. The classical arms don't learn at all. MAPPO and
+CommNet start from nothing and learn from the training episodes marked on each chart's top axis.
 
 ## What it does not show
 
-- **The learned baselines at their best.** 40 iterations (164k decisions) is a small budget.
-  MAPPO's benchmark results train for millions of steps, and CommNet's curve is still rising at
-  iteration 40. A run of 250 iterations (1.0 M decisions) on this box takes several hours and waits
-  on approval. Each arm is one training run with one seed, on the open floor only. So the gap between
-  MAPPO and CommNet may be the seed, not the messages.
+- **The learned baselines at their best.** 250 iterations (1.0 M decisions) is a modest budget:
+  MAPPO's benchmark results train for several million steps. The curves had flattened by the end,
+  but a larger network, other settings or more steps might still finish episodes. Each arm is one
+  training run with one seed, on the open floor only, so the gap between MAPPO and CommNet may be the
+  seed, not the messages. The walled floors were not trained.
 - **A held-out test of the classical planner.** Its seven changes were found by running the
   ladder's own seeds, 81000-81009. The run on ten other seeds (below) checks that they hold.
 - **The planners alone.** The baselines drive at 0.31 m/s behind a one-step shield. CoPH drives
   through its own controller, CBF projection and step guard. Some of each time difference is that
   difference, not the planner.
-- **CoPH's current numbers.** CoPH's columns are the ladder run with the router's waypoint fix
-  ([docs/coph-ladder/router-fix](../coph-ladder/router-fix/README.md)), not a new run.
-  CVC-Lab/GRL-SNAM#250 then fixed how CoPH's robots give way and read a spill's edge, and ran the
-  ladder again ([docs/coph-ladder](../coph-ladder/README.md)). This comparison is to be redone
-  against that run before it is cited.
+- **More than one CoPH run.** CoPH's columns are one ladder run, CVC-Lab/GRL-SNAM#250's, with ten
+  seeds per floor. This page first compared the baselines with the run before #250's fixes
+  ([docs/coph-ladder/router-fix](../coph-ladder/router-fix/README.md)). Off the aisles the
+  comparison with the auction held. On the aisles it reversed: then the auction finished 9 to
+  CoPH's 4, and now CoPH finishes 10 to the auction's 9 and covers the floor sooner. Without
+  messages, CoPH's `off` arm no longer covers the open floor sooner than the frontier.
 - **The same cost for every byte.** The auction and CoPH's coverage messages are compact JSON, sent
   about once a second. CommNet's are 16 float32s at every 0.48 s decision. The byte counts compare
   what each sends, not what a radio would pay for them. CoPH's `coverage_field` arm, whose field
@@ -326,25 +353,32 @@ so later commits did not change a running job.
 | run | code | started (UTC) | took | command |
 |---|---|---|---|---|
 | classical, 5 floors × 10 seeds × 2 arms | 0b44d6c | 2026-12-18 07:58 | 9 min | `python -m grl_snam.coph.baselines.ladder --out <dir> --workers 6` |
-| MAPPO, open floor | bb2bd40 | 07:31 | 33 min of training | `python -m grl_snam.coph.baselines.mappo --out <dir> --floor open --iterations 40` |
-| CommNet, open floor | 0b44d6c | 08:08 | 13 min of training | the same, with `--message 16` |
+| MAPPO, open floor, to 40 iterations | bb2bd40 | 07:31 | 33 min of training | `python -m grl_snam.coph.baselines.mappo --out <dir> --floor open --iterations 40` |
+| CommNet, open floor, to 40 iterations | 0b44d6c | 08:08 | 13 min of training | the same, with `--message 16` |
 | classical, seeds 82000-82009 | 6a320d5 | 08:29 | 3 min | the classical command, with `--seeds 82000 ... 82009` |
-| report | 6a320d5 | 08:28 | 23 min | `python -m grl_snam.coph.baselines.ladder --out <dir> --report-only --coph-episodes <ladder runs> --learned <mappo> <commnet>` |
+| MAPPO, from 40 to 250 iterations | 6a320d5 | 17:49 | 98 min of training | the MAPPO command, with `--iterations 250` |
+| CommNet, from 40 to 250 iterations | 6a320d5 | 19:38 | 61 min of training | the CommNet command, with `--iterations 250` |
+| report | f3c66aa | 21:06 | 12 min | `python -m grl_snam.coph.baselines.ladder --out <dir> --report-only --coph-episodes <ladder run> --learned <mappo> <commnet>` |
 
 - The MAPPO run was started for 100 iterations and stopped after 10, because it was running at a
   quarter of a core. It was resumed from its iteration-10 checkpoint to 40. The part of iteration
   11 it had begun was dropped, with the 32 training episodes then in progress: the resumed run
   started new ones, on seeds not used before. The first ten iterations' log rows are the ones the
   first run wrote.
-- The environment and trainer are the same in bb2bd40 and 0b44d6c. The commits between them change
-  only the classical planner.
-- The untrained point of each curve was added after the run, by the trainer of 6a320d5. That trainer
-  evaluates the untrained policy before training, with its own random generator. Retraining each
-  run's first iteration with it reproduced the run's first log row to every digit, so the untrained
+- Both runs stopped at 40 iterations, within the hour a run could take unasked, and were resumed
+  from their iteration-40 checkpoints to 250 once Joe approved the longer runs, one after the
+  other. Each resume again dropped the 32 training episodes in progress, 120 decisions into them.
+- The environment and trainer are the same in bb2bd40, 0b44d6c and 6a320d5, except that 6a320d5's
+  trainer evaluates the untrained policy when it starts from nothing (not on a resume).
+- The untrained point of each curve was added after the first 40 iterations, by the trainer of
+  6a320d5. It evaluates the untrained policy with its own random generator. Retraining each run's
+  first iteration with it reproduced the run's first log row to every digit, so the untrained
   policy is the run's own.
-- `--coph-episodes` points at the ladder runs the published tables came from: the open floor from
-  the run at bc77c0e, the walled floors from the run at 7aa85f9.
-- After the report, the charts were redrawn from `baselines.json` by 4b8b856,
-  which moves the training-episodes label and notes a chart with no learned value. The report
-  wrote CoPH's source as a local path; `baselines.json` here has it relative to the repository, as
-  the branch now writes it. No number changed.
+- `--coph-episodes` points at the ladder run on b6ee54b, on every floor: CVC-Lab/GRL-SNAM#250's
+  code, merged as 86c437b. Its `ladder.json` is [docs/coph-ladder](../coph-ladder/README.md)'s.
+  This page's first version compared the classical arms with the earlier run
+  ([docs/coph-ladder/router-fix](../coph-ladder/router-fix/README.md)). The classical arms
+  themselves were not run again, since they do not use CoPH's code.
+- The report ran first on 86c437b, then on f3c66aa, which adds the trained policies' pairs and
+  coverage by 120 s to the paired table. Everything else in its tables, and its charts, came out the
+  same.

@@ -275,8 +275,13 @@
       it never stood on it, against about 3&nbsp;s an episode with the learners frozen.</li>
       <li><b>Learning across episodes.</b> Carrying a robot's controller, its field or the
       team's division of labour into the next episode made the team no better.</li>
-      <li><b>Other methods, on this run.</b> The baselines (a classical planner, MAPPO and
-      CommNet) were compared with the ladder's run before these fixes.</li>
+      <li><b>An edge over a hand-built planner, off the aisles.</b> A classical auction that
+      sends coverage messages covers the open, island, islands and rooms floors as fast as
+      CoPH's coverage arm, for 58–64% of CoPH's bytes. On the aisles CoPH finished all 10
+      episodes to the auction's 9, and covered the floor 56&nbsp;s sooner. MAPPO and CommNet,
+      after 1&nbsp;M training decisions on the open floor, finished none
+      (<a href="https://github.com/CVC-Lab/GRL-SNAM/blob/main/docs/coph-baselines/README.md">the
+      baselines</a>).</li>
     </ul>
   </article>
 </section>
@@ -302,8 +307,6 @@
   <article class="panel coming">
     <h2>Coming</h2>
     <ul>
-      <li><b>The baselines against this run.</b> The comparison with a classical planner,
-      MAPPO and CommNet moves to the ladder above.</li>
       <li><b>CoPH drives the cars</b> (demo 2b, exploratory). One learner per car of libcvc's
       cars template. Its first report is the allocation residual and the ledger, not a
       navigation gain.</li>
