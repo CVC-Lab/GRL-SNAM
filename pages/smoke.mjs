@@ -48,8 +48,14 @@
 // socket), a tab Chrome does not open, each fails the checks still to come on that page, saying
 // what it waited for, and the smoke goes on to the next page. A screenshot that does not come is
 // said, not failed: it is not a check.
+//
+// A page that Chrome stops answering on is tried once more, in a Chrome started again: what wedges
+// is not always the page. On CI's software GL, Chrome once (2026-12-17) stopped answering from the
+// first page that draws on: every tab's main thread, every screenshot, page after page, in a
+// Chrome whose own endpoint still answered. The second try's checks are the ones that count; a
+// page that wedges every Chrome still fails, and the next page gets a fresh Chrome too.
 
-import {spawn} from 'node:child_process';
+import {spawn, spawnSync} from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -123,7 +129,12 @@ await new Promise(r => server.listen(0, '127.0.0.1', r));
 const ORIGIN = `http://127.0.0.1:${server.address().port}`;
 
 const results = [];
+let held = null;  // a page's try's checks, held until it is known whether they count (tryPage)
 const record = (name, ok, detail) => {
+  if (held) {
+    held.push([name, ok, detail]);
+    return;
+  }
   results.push({name, ok});
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? '\n      ' + detail : ''}`);
 };
@@ -157,29 +168,64 @@ if (LANDING) {
 }
 
 // ── Chrome, headless, its DevTools endpoint on a port it picks ─────────────────────────────────
-const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'grl-snam-smoke-'));
-const chrome = spawn(CHROME, [
-  '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`,
-  '--no-first-run', '--no-default-browser-check', '--no-sandbox',
-  '--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--ignore-gpu-blocklist',
-  '--window-size=1280,860', 'about:blank'], {stdio: ['ignore', 'ignore', 'pipe']});
-const devtools = await new Promise((resolve, reject) => {
-  let err = '';
-  const t = setTimeout(() => reject(new Error('Chrome did not start:\n' + err)), 30000);
-  chrome.stderr.on('data', d => {
-    err += d;
-    const m = /DevTools listening on (ws:\/\/[^\s]+)/.exec(err);
-    if (m) { clearTimeout(t); resolve(new URL(m[1])); }
+// One at a time, each in a profile of its own; stopChrome ends it and deletes the profile (Chrome
+// writes it until it has exited), restartChrome starts the next.
+let chrome = null, profile = null, devtools = null;
+let chromeGone = null;  // why Chrome stopped opening tabs: each tab after fails with it
+async function startChrome() {
+  profile = fs.mkdtempSync(path.join(os.tmpdir(), 'grl-snam-smoke-'));
+  const proc = chrome = spawn(CHROME, [
+    '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`,
+    '--no-first-run', '--no-default-browser-check', '--no-sandbox',
+    '--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--ignore-gpu-blocklist',
+    '--window-size=1280,860', 'about:blank'], {stdio: ['ignore', 'ignore', 'pipe']});
+  devtools = await new Promise((resolve, reject) => {
+    let err = '';
+    const t = setTimeout(() => reject(new Error('Chrome did not start:\n' + err)), 30000);
+    proc.stderr.on('data', d => {
+      err += d;
+      const m = /DevTools listening on (ws:\/\/[^\s]+)/.exec(err);
+      if (m) { clearTimeout(t); resolve(new URL(m[1])); }
+    });
+    proc.on('exit', c => reject(new Error(`Chrome exited (${c}):\n` + err)));
   });
-  chrome.on('exit', c => reject(new Error(`Chrome exited (${c}):\n` + err)));
-});
+  chromeGone = null;
+}
+async function stopChrome() {
+  const proc = chrome, dir = profile;
+  chrome = profile = null;
+  if (proc) {
+    const ended = () => proc.exitCode !== null || proc.signalCode !== null;
+    const exited = s => ended() ? Promise.resolve() : Promise.race([
+      new Promise(r => proc.once('exit', r)), new Promise(r => setTimeout(r, s * 1000))]);
+    // On Windows, ending the browser leaves its renderers and GPU process running: end the tree.
+    const kill = signal => process.platform === 'win32'
+      ? spawnSync('taskkill', ['/pid', String(proc.pid), '/t', '/f'], {stdio: 'ignore'})
+      : proc.kill(signal);
+    kill('SIGTERM');
+    await exited(5);
+    if (!ended()) {  // a wedged Chrome may not end when asked
+      kill('SIGKILL');
+      await exited(5);
+    }
+  }
+  if (dir) try { fs.rmSync(dir, {recursive: true, force: true}); } catch (e) {}
+}
+async function restartChrome() {
+  await stopChrome();
+  await startChrome();
+}
+await startChrome();
+
+// Why Chrome stopped answering on the page being tried, if it did: a Runtime.evaluate it left
+// unanswered or failed, or a tab it would not open (tryPage tries the page once more).
+let stuck = null;
 
 // A tab driven through its own DevTools socket: it opens blank, gets a listener that records the
 // page's CSP violations (injected by DevTools, so the policy does not apply to it), then goes to
 // the URL. Every call has a time limit (TIMEOUT_MS unless given one). A tab that cannot be opened,
 // or whose socket closes, still comes back: its calls all fail at once, saying why, so its checks
 // fail rather than the smoke stopping.
-let chromeGone = null;  // why Chrome stopped opening tabs: each tab after fails with it
 async function openPage(url) {
   const where = url.slice(ORIGIN.length);
   let ws = null, target = null, id = 0;
@@ -206,6 +252,7 @@ async function openPage(url) {
                                           awaitPromise: true}, ms);
     } catch (e) {
       wedged = e.message;
+      stuck = stuck || e.message;
       throw e;
     }
     return m.result && m.result.result ? m.result.result.value : undefined;
@@ -243,6 +290,7 @@ async function openPage(url) {
       gone = gone || e.message;
     }
   }
+  if (gone) stuck = stuck || gone;
   const close = async () => {
     gone = gone || `${where} is closed`;
     if (ws) ws.close();
@@ -308,10 +356,39 @@ async function framesASecond(page, name) {
 // A "still running" check's detail: the state, and why when it is not running.
 const stateOf = v => v.state === 'running' ? v.state : `${v.state}: ${v.status || ''}`;
 
+// One page's checks, `run` (which opens the page and closes it). When Chrome stopped answering on
+// it, its checks are dropped, Chrome is started again and the page tried once more; that try's
+// checks count, and when Chrome stopped answering on it too, the next page gets a Chrome started
+// again as well.
+async function tryPage(name, run) {
+  for (let tries = 1; ; ++tries) {
+    stuck = null;
+    held = [];
+    let threw = null;
+    try {
+      await run();
+    } catch (e) {
+      threw = e;
+    }
+    const checks = held;
+    held = null;
+    if (stuck && !threw && tries === 1) {
+      console.log(`TRY   ${name}: Chrome stopped answering (${stuck}), so this try's ` +
+                  `${checks.length} checks do not count: the page is tried again in a new Chrome`);
+      await restartChrome();
+      continue;
+    }
+    for (const c of checks) record(...c);
+    if (threw) throw threw;
+    if (stuck) await restartChrome();
+    return;
+  }
+}
+
 if (SHOTS) fs.mkdirSync(SHOTS, {recursive: true});
 let failed = false;
 try {
-  if (LANDING) {
+  if (LANDING) await tryPage('the landing page', async () => {
     const landing = await openPage(ORIGIN + BASE);
     await new Promise(r => setTimeout(r, 1500));
     const csp = await landing.evaluate('JSON.stringify(window.__csp || [])')
@@ -320,11 +397,11 @@ try {
            Array.isArray(csp) ? csp.join(', ') : String(csp.message || csp));
     if (SHOTS) await landing.screenshot(path.join(SHOTS, 'landing.png'));
     await landing.close();
-  }
+  });
 
-  if (DO_LEARN) {
-    // learn/, writing its report into the page's file system (the page's own directory, since
-    // main.py runs the port there; the page writes each file at its URL path).
+  // learn/, writing its report into the page's file system (the page's own directory, since
+  // main.py runs the port there; the page writes each file at its URL path).
+  if (DO_LEARN) await tryPage('learn', async () => {
     const t0 = Date.now();
     const page = await openPage(`${ORIGIN}${BASE}${LEARN}?arg=--report&arg=report.json`);
     const v = await watch(page, v => v.log.some(l => /^grl-snam: learn: running/.test(l)));
@@ -355,7 +432,7 @@ try {
     if (later.warnings.length) console.log('      warnings: ' + later.warnings.slice(0, 5).join(' | '));
     if (SHOTS) await page.screenshot(path.join(SHOTS, 'learn.png'));
     await page.close();
-  }
+  });
 
   // scrub/: the runs deployed at build time, viewed. Its stderr says how many runs and data sets
   // it has ("scrub: 15 runs in 3 data sets (retrain, fixed/retrain, world-units/retrain)"), names the checkpoint it
@@ -364,8 +441,10 @@ try {
   // the runs drove on ("scrub: the world is the one deployed on (... compared)", "scrub: this
   // world is not quite the one deployed on: ...") or why there is none ("scrub: no 3-D world: ...").
   // The default scrub page, then each on a city: one case each, named in its records.
-  for (const where of [...(SCRUB ? [SCRUB] : []), ...CITY_SCRUBS]) {
-    const name = where === SCRUB ? 'scrub' : `scrub ${where}`;
+  const scrubs = [...(SCRUB ? [SCRUB] : []), ...CITY_SCRUBS];
+  const scrubName = where => where === SCRUB ? 'scrub' : `scrub ${where}`;
+  for (const where of scrubs) await tryPage(scrubName(where), async () => {
+    const name = scrubName(where);
     const t0 = Date.now();
     const page = await openPage(`${ORIGIN}${BASE}${where}`);
     const v = await watch(page, v => v.log.some(l => /^grl-snam: scrub: running/.test(l)));
@@ -416,7 +495,7 @@ try {
     const shot = where === SCRUB ? 'scrub.png' : `${where.slice(0, -1).replace(/\//g, '-')}.png`;
     if (SHOTS) await page.screenshot(path.join(SHOTS, shot));
     await page.close();
-  }
+  });
 
   // coph/live/: grl-snam ariadne coph playing back the run files baked at build time, one case
   // per demo the page has (data/<demo>.coph.npz). Its stderr names the demo and where its run
@@ -425,7 +504,7 @@ try {
   const demos = COPH ? ['crossing', 'hazard', 'coverage'].filter(
       d => fs.existsSync(path.join(SITE, COPH, 'data', `${d}.coph.npz`))) : [];
   if (COPH) record('the CoPH page has run files', demos.length > 0, path.join(SITE, COPH, 'data'));
-  for (const demo of demos) {
+  for (const demo of demos) await tryPage(`coph ${demo}`, async () => {
     const name = `coph ${demo}`;
     const t0 = Date.now();
     const page = await openPage(`${ORIGIN}${BASE}${COPH}?demo=${demo}`);
@@ -453,13 +532,13 @@ try {
     if (later.warnings.length) console.log('      warnings: ' + later.warnings.slice(0, 5).join(' | '));
     if (SHOTS) await page.screenshot(path.join(SHOTS, `coph-${demo}.png`));
     await page.close();
-  }
+  });
 
   // coph/native/: libcvc's crossing demo (coph.py) on pycvc's NavCophFleet, computed in the page.
   // pages/coph_native.py says when it is running, then every 150 frames the simulated time, the
   // packets and the agents' status ("grl-snam: coph-native: t = 18.0 s, packets 12 sent, 12
   // delivered (12 accepted); ...").
-  if (COPH_NATIVE) {
+  if (COPH_NATIVE) await tryPage('coph native', async () => {
     const name = 'coph native';
     const t0 = Date.now();
     const page = await openPage(`${ORIGIN}${BASE}${COPH_NATIVE}`);
@@ -488,17 +567,13 @@ try {
     if (later.warnings.length) console.log('      warnings: ' + later.warnings.slice(0, 5).join(' | '));
     if (SHOTS) await page.screenshot(path.join(SHOTS, 'coph-native.png'));
     await page.close();
-  }
+  });
 } catch (e) {
   console.error(e);
   failed = true;
 } finally {
-  // Chrome writes its profile until it has exited.
-  const exited = new Promise(r => chrome.once('exit', r));
-  chrome.kill();
-  await Promise.race([exited, new Promise(r => setTimeout(r, 5000))]);
+  await stopChrome();
   server.close();
-  try { fs.rmSync(profile, {recursive: true, force: true}); } catch (e) {}
 }
 failed = failed || results.some(r => !r.ok);
 console.log(failed ? 'smoke: FAILED' : `smoke: all ${results.length} cases passed`);
