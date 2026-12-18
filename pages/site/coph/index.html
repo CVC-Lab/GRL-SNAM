@@ -272,10 +272,10 @@
       <li><b>Learning that speeds coverage.</b> With CoPH's learners frozen, the robots cover the
       floors as fast. Learning keeps the avoider off wet floor: on the open floor and the island
       it never stood on it, against about 3&nbsp;s an episode with the learners frozen.</li>
-      <li><b>Learning across episodes.</b> Every episode starts fresh. Nothing carries from one
-      to the next.</li>
-      <li><b>Other methods.</b> Nothing here compares CoPH with other multi-robot learners or
-      a classical coverage planner yet.</li>
+      <li><b>Learning across episodes.</b> Carrying a robot's controller, its field or the
+      team's division of labour into the next episode made the team no better.</li>
+      <li><b>Other methods, on this run.</b> The baselines (a classical planner, MAPPO and
+      CommNet) were compared with the ladder's run before these fixes.</li>
     </ul>
   </article>
 </section>
@@ -304,8 +304,8 @@
       <li><b>Demo 2c's byte budgets.</b> The arms above send without a budget. CoPH's field
       packets are about 60 times the coverage messages' bytes, so the next runs vary the
       budget.</li>
-      <li><b>Learning across episodes.</b> Each episode above starts fresh. The next step is
-      to decide what, if anything, a robot carries from one episode to the next.</li>
+      <li><b>The baselines against this run.</b> The comparison with a classical planner,
+      MAPPO and CommNet moves to the ladder above.</li>
       <li><b>CoPH drives the cars</b> (demo 2b, exploratory). One learner per car of libcvc's
       cars template. Its first report is the allocation residual and the ledger, not a
       navigation gain.</li>
