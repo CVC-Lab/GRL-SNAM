@@ -715,7 +715,7 @@ The window is demo 2a's, with three floors. Left to right they are `off`, `cover
 
 The page opens on the walkthrough's eight steps:
 
-![Walkthrough step 4, seed 81000, at 55.5 s: on the coverage + field floor the cleaner (orange) heads for the spill it found; the green arcs are field packets between the robots](img/coph/walkthrough-coverage.jpg)
+![Walkthrough step 4, seed 81000, at 55.5 s: on the coverage + field floor the cleaner (orange) and the avoider (blue) meet mid-floor, and the green arcs are CoPH's field packets between them; in this run every arm's cleaner found the first spill by sensing it, at 54 s with communication off and 42 s in both shared arms](img/coph/walkthrough-coverage.jpg)
 
 1. the setup;
 2. the robots splitting the floor, or not;
