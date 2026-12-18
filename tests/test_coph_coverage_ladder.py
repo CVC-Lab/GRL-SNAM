@@ -452,7 +452,8 @@ def test_a_robot_finds_a_node_it_believes_wet_dry_only_close_up():
     wall at a spill's edge, 0.31 from one spot and 0.146 from the next on the sensor's moving
     grid, and turned to clean it and back 65 times. In seed 81000 (off) the avoider did the same
     with (5, 1) in its own aisle, between covering it and leaving it to the cleaner. A node either
-    robot believes wet is now found dry only from within LOOK."""
+    robot believes wet is now found dry only from within LOOK, or on clean floor from anywhere:
+    once a spill is cleaned, its edge nodes read the background and no robot goes to look."""
     C, spec, (cleaner, avoider) = _planners("aisles")
     node = cleaner.index[(5, 2)]
 
@@ -464,8 +465,14 @@ def test_a_robot_finds_a_node_it_believes_wet_dry_only_close_up():
         assert node in planner.wet
         planner.sense(look((4.97, 1.0), (4.97, 1.62), 0.146), 73.56)
         assert node in planner.wet  # 1.0 m away: still wet
+        planner.sense(look((4.97, 1.0), (4.97, 1.62), 0.038), 74.0)
+        assert node in planner.wet  # the lowest far reading of a live spill's tail seen: still wet
         planner.sense(look((5.1, 2.2), (4.97, 1.62), 0.10), 90.0)  # close up: dry
         assert node not in planner.wet
+        planner.sense(look((5.18, 1.0), (5.18, 1.62), 0.31), 100.0)
+        planner.sense(look((4.97, 1.0), (4.97, 1.62), C.BACKGROUND + 0.004), 110.0)
+        assert node not in planner.wet  # 1.0 m away, but clean floor: dry
+    assert C.BACKGROUND < C.CLEAR < 0.038
     far = cleaner.index[(2, 4)]  # never believed wet: a far reading still says dry
     cleaner.sense(look((1.0, 4.0), (1.9, 4.0), 0.01), 91.0)
     assert far in cleaner.cleaned

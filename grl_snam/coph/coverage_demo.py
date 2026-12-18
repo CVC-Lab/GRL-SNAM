@@ -149,7 +149,8 @@ CLEAN_RADIUS = 0.5  # the cleaner cleans a spill whose centre comes within its b
 WET = 0.3  # a route-field value at or above this counts as wet floor
 REACHED = 0.3  # a goal is reached within this (m); a patrol goal, when its block is swept
 REACHED_CLEAN = 0.15  # a spill node, closer: its spill is within CLEAN_RADIUS of it
-LOOK = 0.5  # a robot finds a node it believes wet dry only from this close (m)
+LOOK = 0.5  # a robot finds a node it believes wet dry only from this close (m), or on CLEAR
+CLEAR = BACKGROUND + 0.015  # a reading at most this is clean floor (the sensor's noise is 0.003)
 SPILL_PRIORITY = 3.0  # vtask: a known spill's route cost counts a third of a block's
 TTL = 300.0  # the hazard demo's packet lifetime (s)
 ROBOT_RADIUS = 0.30  # a robot's drawn radius (m; ariadne's coph.ROBOT)
@@ -410,7 +411,8 @@ class Planner:
     - ``wet``: the nodes it believes wet, {node: dict(first, last, value, source)}. Its own sensor
       readings make a node wet (a reading at or above :data:`WET` nearest it) or dry (every reading
       nearest it below half that), each at the reading's time; a node it believes wet, dry only
-      from within :data:`LOOK`. A field packet the robot's CoPH
+      from within :data:`LOOK`, or from anywhere on clean floor (every reading nearest it at most
+      :data:`CLEAR`). A field packet the robot's CoPH
       learner accepted makes a node wet too ("told"): an anchor at or above :data:`WET` nearest it.
       An anchor inside the sender's sensor disc when it sent is fresh, sensed then. Any other anchor
       is the sender's older evidence (its retained stages), which is not taken against a node the
@@ -500,14 +502,18 @@ class Planner:
     def sense(self, observation, t):
         """Its own sensor readings at ``t``. A node it believes wet it finds dry only from within
         :data:`LOOK` of it: a low reading further off is one dry point of the node's block, not
-        the block, so the cleaner goes and looks, and the avoider leaves it to the cleaner.
+        the block, so the cleaner goes and looks, and the avoider leaves it to the cleaner. Clean
+        floor (every reading nearest the node at most :data:`CLEAR`) it believes from anywhere.
 
         The sensor samples a coarse grid that moves with the robot (``world.sense``), so a node at
         a spill's edge, a metre or more away, reads wet from one spot and dry from the next. Until
         2026-12-17 a robot then turned to the node and away, every second or two, for the rest of
         the episode: the cleaner between cleaning it and covering, the avoider between covering it
         and leaving it to the cleaner (5 of the topology ladder's 11 stalled aisles episodes,
-        re-run with the give-way fixes; the node across a wall in 4)."""
+        re-run with the give-way fixes; the node across a wall in 4). Those far readings were
+        0.038 to 0.15, a spill's tail. Once the spill is cleaned its floor reads the background,
+        0.02; without :data:`CLEAR` the robots then went to look at each of its edge nodes, and
+        on the open floor covered it about 15 s later (2026-12-18)."""
         here = getattr(observation, "sensor_center", None)
         best = {}
         for r in observation.readings:
@@ -517,9 +523,9 @@ class Planner:
             if v >= WET:
                 self._wet(n, t, v, "sensed")
             elif v < WET / 2:
-                if n in self.wet and here is not None:
+                if n in self.wet and here is not None and v > CLEAR:
                     if float(np.linalg.norm(np.asarray(here, float) - self.nodes[n])) > LOOK:
-                        continue  # believed wet: only a close look finds it dry
+                        continue  # believed wet: only a close look, or clean floor, finds it dry
                 self._dry(n, t, "sensed")
 
     def told(self, packet, t):
