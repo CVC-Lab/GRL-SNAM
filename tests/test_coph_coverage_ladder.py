@@ -538,6 +538,31 @@ def test_a_cleaner_cut_off_from_a_spill_by_a_wall_goes_round_to_it():
     assert len(cleaner.spill_targets()) == 2 and not cleaner.tried
 
 
+def test_a_robot_backing_out_for_one_with_no_way_out_keeps_on_out_of_sight():
+    """Seed 81002 (coverage_frozen) on the aisles: the avoider, deeper in aisle 1 than the
+    cleaner's goal at its closed end, had no way out, and the cleaner gave way toward the hall.
+    It lost sight of the avoider 0.4 m on and took its goal up again, every 6 s to the horizon.
+    It now keeps on to its node; a robot stepping aside still stops once the other is gone."""
+    C, spec, planners = _planners("aisles", 81002)
+    cleaner, avoider = planners
+    cfg = C.configuration(spec["steps"])
+    x = [np.array([5.02, 0.73, 0.0, 0.0]), np.array([5.76, 1.24, 0.0, 0.0])]
+    agents = [C.learner(spec, i, cfg, x[i], C.communication()) for i in range(2)]
+    goals = [cleaner.index[(7, 1)], avoider.index[(0, 0)]]
+    cleaner._set(agents[0], goals[0], "cover", "along the run", 180.5)
+    avoider._set(agents[1], goals[1], "patrol", "oldest visit", 180.7)
+    for i in range(2):
+        planners[i].see(x[1 - i])
+    assert C.give_way_turn(planners, agents, x, 183.1, 1, [False, False], goals) == 0
+    assert cleaner.mode == "give way" and cleaner.giving_way["firm"]
+    cleaner.see(None)  # out of sensor range
+    cleaner.decide(agents[0], np.array([4.6, 0.8, 0.0, 0.0]), 184.6, 0.12)
+    assert cleaner.mode == "give way"  # keeps on to its node
+    cleaner.giving_way["firm"] = False  # stepping aside: once the other is gone, it is done
+    cleaner.decide(agents[0], np.array([4.5, 0.8, 0.0, 0.0]), 184.7, 0.12)
+    assert cleaner.giving_way is None and cleaner.mode != "give way"
+
+
 def test_through_a_wall_the_robots_keep_apart_without_moving_over():
     """Seed 81002 (coverage) on the aisles: the robots, in aisles 1 and 2 heading past each other,
     each moved over to its right, into the wall between them, too close to pass, and held each

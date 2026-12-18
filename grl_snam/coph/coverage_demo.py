@@ -69,17 +69,18 @@ still slide past the other or back away. With a wall between the two robots ther
 to share: the guard's disc alone, no shifted disc and no move to the right. Bodies that touch
 anyway (centres under :data:`CONTACT`) end the episode as a failure.
 
-Avoidance alone can stall: two robots whose routes each run through the other's node hold each
-other off for good. So the cleaner has right of way. When either robot has been held up by the other
-(:data:`HELD`), the two, within sensor range, tell each other their goals (a few bytes each,
-counted as ``bytes_give_way`` in every arm, ``off`` included), and the avoider gives way
+Avoidance alone can stall: two robots whose routes each run through the other's node hold each other
+off for good. So the cleaner has right of way. When either robot has been held up by the other
+(:data:`HELD`), the two, within sensor range, tell each other their goals (a few bytes each, counted
+as ``bytes_give_way`` in every arm, ``off`` included), and the avoider gives way
 (:meth:`Planner.give_way`): it drives along the lanes, never past the cleaner, to the nearest node
 clear of the cleaner's route to its goal, and waits there until the cleaner is out of sensor range
 or :data:`GIVE_WAY_HOLD` has passed, then takes up its own goal again. An avoider with no such node
 (deeper in an aisle than the cleaner's goal, say) stays put if it is already clear, and otherwise
-the cleaner gives way the same way, clear of the avoider's route. A robot that has not reached its
-node by :data:`GIVE_WAY_REACH` gives up and takes up its own goal again, and when an avoider has given
-up, the next time the two are held up the cleaner is asked first (:func:`give_way_turn`).
+the cleaner gives way the same way, clear of the avoider's route, and keeps on to its node when it
+loses sight of the avoider. A robot that has not reached its node by :data:`GIVE_WAY_REACH` gives up
+and takes up its own goal again, and when an avoider has given up, the next time the two are held up
+the cleaner is asked first (:func:`give_way_turn`).
 
 **Floors** (``--floor``, :data:`grl_snam.coph.floor.FLOORS`). The open floor is the demo's own.
 The others are the topology ladder (Yi Wang, 2026-12-09: "obstacles with different topology"): one
@@ -750,11 +751,20 @@ class Planner:
             nodes.append(int(prev[nodes[-1]]))
         return np.vstack([a] + [self.nodes[n] for n in reversed(nodes)])
 
-    def give_way(self, learner, q, t, other_goal=None):
+    def give_way(self, learner, q, t, other_goal=None, firm=False):
         """Give way to the other robot: drive along the floor's lanes, never past the other robot,
         to the nearest node clear of its route, and wait there. Returns whether there was one. A
         robot deeper in an aisle than the other's goal, with the other between it and the mouth,
-        has none unless it is already clear (the runner then has the other robot give way).
+        has none unless it is already clear (the runner then has the other robot give way,
+        ``firm``: it keeps on to its node when it loses sight of the other, since the other
+        needs the aisle clear, not just itself out of sight; only reaching it, or
+        :data:`GIVE_WAY_REACH`, ends it).
+
+        Seed 81002 (coverage_frozen) on the aisles, 2026-12-18: the avoider, deeper in an aisle
+        than the cleaner's goal, its last block, had no way out. The cleaner gave way toward the
+        hall, lost sight of the avoider 0.4 m on, beyond the sensor's range, and took its goal up
+        again, claiming it once more, so the avoider, beside that block, left it to the cleaner:
+        every 6 s from 183 s to the horizon.
 
         - The route is the other's, told when they meet (``other_goal``): a shortest run along
           the lanes from the other robot to its goal. A node is clear of it at
@@ -831,6 +841,7 @@ class Planner:
             node=int(node),
             until=None,
             deadline=float(t) + GIVE_WAY_REACH,
+            firm=bool(firm),
             resume=(self.goal, self.mode, list(self.run), self.progress),
         )
         self.gave_way.append((t, int(node)))
@@ -854,7 +865,7 @@ class Planner:
                 g["until"] = t + GIVE_WAY_HOLD
             # it waits there, or on the way there until GIVE_WAY_REACH, while it senses the other
             waiting = t < g["deadline"] if g["until"] is None else t < g["until"]
-            if self.other is not None and waiting:
+            if waiting and (self.other is not None or (g.get("firm") and g["until"] is None)):
                 return
             goal, mode, run, progress = g["resume"]
             self.giving_way = None
@@ -995,7 +1006,7 @@ def give_way_turn(planners, agents, x, t, yielder, done, goals):
     if planners[first].give_way(agents[first], x[first], t, other_goal=goals[second]):
         return first
     if not done[second] and planners[second].give_way(
-        agents[second], x[second], t, other_goal=goals[first]
+        agents[second], x[second], t, other_goal=goals[first], firm=True
     ):
         return second
     return None
