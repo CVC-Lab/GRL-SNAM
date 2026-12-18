@@ -626,6 +626,52 @@ from a re-run with the router's waypoint fix (2026-12-12), 200 episodes in all.
   the robots holding each other up. In 10, a robot was held back by the other for 10 s or more, and
   demo 2c's give-way rule (GRL-SNAM's, not CoPH's) did not clear it.
 
+### Learning across episodes
+
+Every ladder episode starts fresh. A series runs episodes one after another, each starting from
+what the one before it ended with, to see whether a team that carries something forward gets better
+from episode to episode ([`coverage_series.py`](../grl_snam/coph/coverage_series.py)). Each kind of
+state is its own arm, measured against `fresh` on the same episodes:
+
+| arm | carries | between floors |
+|---|---|---|
+| `fresh` | nothing | - |
+| `controller` | each robot's CoPH policy (its risk and barrier weights) and plant damping, as the episode before left them | yes |
+| `field` | each robot's CoPH route field: up to 256 cells of learned risk, 0.2 m apart, that its router prices lanes by | no: its cells are places on one floor |
+| `prior` | the coverage layer's division of labour: which robot covered each block first | yes, less the blocks a floor does not have |
+
+- **Why these three.** CoPH carries nothing across episodes itself. Its exports come only from
+  local measurements and expire after 300 s, and its field is a window of stages about the robot.
+  - The policy and damping are the only learned parameters not tied to a place. They are the
+    robot's own, learned from its own transitions.
+  - The field is carried with its cells' ages, so the robot's own new evidence displaces carried
+    cells first, and they never outrank a measurement.
+  - The division of labour is GRL-SNAM's, not CoPH's. With it, each robot leaves the other's share
+    alone, as it leaves a claim, until its own share has nothing left for it.
+- **What does not carry.** Spills are drawn afresh each episode, so a carried field holds the last
+  episode's hazards. Walls are not carried: the lattice already has them.
+- **Pairing.** A series' first episode carries nothing, so the arms share it. Every arm then sees
+  the same floors and spills in the same order. Each later episode starts from its own arm's episode
+  before. Without a carry, an episode is exactly a ladder episode.
+
+`grl-snam coph series --out DIR --floors rooms --episodes 6` runs 8 series on one floor and writes
+`DIR/SERIES.md`, `DIR/series.json` and learning curves (`DIR/curves/*.svg`). `--floors open island
+islands rooms aisles` walks the ladder, one episode per floor. A run that stops part way resumes.
+
+**The results** are in [`coph-series/`](coph-series/README.md): 8 series of 6 episodes on the rooms
+floor with all four arms, and 8 walks up the ladder with `fresh`, `controller` and `prior`, 272
+episodes in all.
+- Nothing carried makes the team better from episode to episode. No arm's curve falls below
+  `fresh`'s.
+- `controller` changes nothing: in 72 paired episodes it matched `fresh` to 0.12 s. Damping refits
+  to the plant's within two updates of any episode, and the policy hardly moves.
+- `field` makes no measurable difference (0.5 ± 3.4 s on the rooms floor). A robot's own evidence
+  replaces its 256 cells in about 20 s.
+- `prior` costs time: 6.4 ± 10.7 s on the rooms floor, 13.3 ± 13.4 s on the walk and 44 s on the
+  aisles. It also costs episodes: 7 timeouts against 2 for `fresh`. A share fixed from a past
+  episode overrides the split the coverage layer already makes as it goes, and takes robots past
+  each other.
+
 ### On the screen
 
 The window is demo 2a's, with three floors. Left to right they are `off`, `coverage` and
@@ -854,4 +900,5 @@ python examples/ariadne/python/coph.py --headless --frames 600  # no window: the
 | The live parity test, torch against libcvc | [`tests/coph/test_native_parity.py`](../tests/coph/test_native_parity.py) |
 | Demo 2c's tests | [`tests/test_coph_coverage.py`](../tests/test_coph_coverage.py) |
 | Demo 2c's topology ladder: the floors, the references, the runs and the report | [`floor.py`](../grl_snam/coph/floor.py) (`FLOORS`), [`coverage_reference.py`](../grl_snam/coph/coverage_reference.py), [`coverage_ladder.py`](../grl_snam/coph/coverage_ladder.py); tests in [`tests/test_coph_coverage_ladder.py`](../tests/test_coph_coverage_ladder.py) |
+| Demo 2c's episode series: what carries, the runner and the report | [`coverage_series.py`](../grl_snam/coph/coverage_series.py), `carry_in`/`carry_out` and `Planner.set_prior` in [`coverage_demo.py`](../grl_snam/coph/coverage_demo.py); tests in [`tests/test_coph_coverage_series.py`](../tests/test_coph_coverage_series.py) |
 | The pages and the poster | [`pages/assemble.py`](../pages/assemble.py) (`--coph`, `--coph-native`), [`pages/site/coph/`](../pages/site/coph/), [`pages/coph_native_link.html`](../pages/coph_native_link.html) |
