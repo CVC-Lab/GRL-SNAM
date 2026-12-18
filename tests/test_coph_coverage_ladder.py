@@ -518,6 +518,26 @@ def test_after_the_avoider_gives_up_the_cleaner_gives_way_first():
     assert C.give_way_turn(planners, agents, x, t + 5.0, 1, done, goals) == 1  # then as before
 
 
+def test_a_cleaner_cut_off_from_a_spill_by_a_wall_goes_round_to_it():
+    """Seed 81006 (all three coverage arms) on the rooms floor: a spill at (3.89, 2.14), just
+    south of the wall at y = 2.5, read wet at (4, 3) across it, a group of its own. The cleaner
+    went there, found it still wet, and picked it again at every step to the horizon. A group
+    it has tried in full now waits while another has a node to try, so it goes round to the
+    spill's own nodes (the same on the aisles, 81000 coverage_field, a wall between aisles)."""
+    C, spec, (cleaner, _) = _planners("rooms", 81006)
+    cfg = C.configuration(spec["steps"])
+    x = np.array([4.0, 3.0, 0.0, 0.0])
+    a = C.learner(spec, 0, cfg, x, C.communication())
+    for xy, value in (((4, 3), 0.59), ((4, 2), 1.02), ((5, 2), 0.34)):
+        cleaner._wet(cleaner.index[xy], 69.0, value, "sensed")
+    cleaner._set(a, cleaner.index[(4, 3)], "clean", "spill sensed", 69.7)
+    cleaner.decide(a, x, 75.0, 0.12)  # there, and still wet
+    assert cleaner.mode == "clean" and tuple(cleaner.nodes[cleaner.goal]) == (4.0, 2.0)
+    # once every group is tried, all are tried again
+    cleaner.tried |= {cleaner.index[(4, 2)], cleaner.index[(5, 2)]}
+    assert len(cleaner.spill_targets()) == 2 and not cleaner.tried
+
+
 def test_through_a_wall_the_robots_keep_apart_without_moving_over():
     """Seed 81002 (coverage) on the aisles: the robots, in aisles 1 and 2 heading past each other,
     each moved over to its right, into the wall between them, too close to pass, and held each

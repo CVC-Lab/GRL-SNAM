@@ -587,8 +587,15 @@ class Planner:
 
     def spill_targets(self):
         """The known spills: per 4-connected group of wet nodes, its wettest node the cleaner has
-        not tried (all of them again once every node is tried)."""
-        left, out = set(self.wet), []
+        not tried. A group it has tried every node of waits while another group has a node to
+        try; once every group's nodes are tried, all are tried again.
+
+        Seed 81006 on the rooms floor (all three coverage arms, 2026-12-18): a spill just south
+        of a wall read wet at the node across it, a group of its own, since no lane crosses the
+        wall. Until then a group tried in full was tried again at once: the cleaner, at that
+        node and finding it still wet, picked it again, the nearest spill node, at every step
+        from 75 s to the horizon, and never went round to the spill's own nodes."""
+        left, groups = set(self.wet), []
         while left:
             seed = min(left)
             group, todo = {seed}, [seed]
@@ -599,11 +606,14 @@ class Planner:
                         group.add(m)
                         todo.append(m)
             left -= group
-            untried = group - self.tried or group
-            if not group - self.tried:
-                self.tried -= group
-            out.append((max(untried, key=lambda n: (self.wet[n]["value"], -n)), group))
-        return out
+            groups.append(group)
+        if not any(group - self.tried for group in groups):
+            self.tried -= set().union(*groups)
+        return [
+            (max(group - self.tried, key=lambda n: (self.wet[n]["value"], -n)), group)
+            for group in groups
+            if group - self.tried
+        ]
 
     # its route costs ─────────────────────────────────────────────────────────────────────────
 
