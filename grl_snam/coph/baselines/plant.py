@@ -51,7 +51,11 @@ HIT = 0.12  # the world's collision margin (FloorWorld.step)
 #: (coverage_reference.SPEED's 0.3 m/s; the open floor's coverage arms, 28 m in 92 s).
 CRUISE = 0.31
 GAIN = 5.0  # the velocity loop's gain (1/s): a command is met in about three steps
-SHIELD = 0.04  # the shield keeps a step's end this much farther from walls than HIT (m)
+#: The shield keeps a step's end this much farther from walls and the corridor's edge than HIT
+#: (m). A robot braking from cruise drifts 0.037 m, and the world's hit test pads a step by up to
+#: half its length (``corridor_clear``'s sampling, 0.0185 m at cruise); at 0.04, random compass
+#: driving on the open floor hit the edge 9 times in 19,200 decisions, at 0.08 never.
+SHIELD = 0.08
 LOOKAHEAD = 0.15  # s: a robot braking from cruise drifts about this long's worth of its speed
 GUARD = C.GUARD  # 0.72 m between centres: CoPH's step guard
 CONTACT = C.CONTACT  # 0.6 m: the robots touch

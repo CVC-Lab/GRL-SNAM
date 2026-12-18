@@ -124,6 +124,22 @@ def test_the_shield_slides_a_robot_along_a_wall():
     assert ep.x[0, 0, 0] > 4.3 and f.wall_distance(ep.x[0, 0, :2]) > P.HIT
 
 
+def test_random_driving_never_reaches_the_corridor_s_edge():
+    """Compass directions held for 3 s, as an untrained policy drives: the shield keeps every
+    robot out of the world's hit margin, with room for the hit test's padding (half a step at
+    cruise). At the old 0.04 m margin one of these 16 episodes hit the edge."""
+    vec = E.VectorCoverage("open", batch=16, seeds=list(range(5000, 5016)))
+    rng = np.random.default_rng(1)
+    lowest = math.inf
+    for k in range(300):
+        if k % 6 == 0:
+            act = rng.integers(1, len(E.ACTIONS), (16, 2))
+        vec.step(act)
+        lowest = min(lowest, float(vec.ep.f.clearance(vec.ep.x[..., :2]).min()))
+    assert not any(s["outcome"] == "wall" for s in vec.finished)
+    assert lowest > P.CRUISE * P.DT / 2
+
+
 def test_an_episode_is_measured_by_coph_s_metrics():
     ep = P.Episodes("island", [SEED], steps=30, record=True)
     while ep.outcome[0] is None:
