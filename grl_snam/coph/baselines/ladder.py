@@ -40,6 +40,13 @@ PAIRS = (
     ("frontier - CoPH off", "frontier", "off"),
     ("auction - CoPH coverage", "auction", "coverage"),
 )
+#: A trained policy's paired comparisons: (label, against), the policy minus that arm.
+LEARNED_PAIRS = (
+    ("frontier", "frontier"),
+    ("auction", "auction"),
+    ("CoPH off", "off"),
+    ("CoPH coverage", "coverage"),
+)
 
 
 def _job(job):
@@ -324,10 +331,15 @@ def summarize(out, floors, arms, coph=None, coph_episodes=None, learned_dirs=Non
             for a in list(arms) + list(extra.get(name, {}))
         }
         theirs = published["floors"].get(name, {}).get("arms", {})
-        paired_arms = {b for _, _, b in PAIRS}
+        pairs = list(PAIRS) + [
+            (f"{arm} - {label}", arm, b)
+            for arm in extra.get(name, {})
+            for label, b in LEARNED_PAIRS
+        ]
+        paired_arms = {b for _, _, b in pairs}
         coph_rows = _episodes(Path(coph_episodes) / name, paired_arms) if coph_episodes else {}
         paired = {}
-        for label, a, b in PAIRS:
+        for label, a, b in pairs:
             left = rows.get(a)
             right = rows.get(b) if b in rows else coph_rows.get(b)
             if not left or not right:
@@ -435,15 +447,16 @@ def report(result):
             "only the seeds both covered; task time only those both finished.",
             "",
             "| floor | comparison | seeds | both covered | time to cover (s) | distance (m) "
-            "| covered by 60 s (points) | task time (s) | bytes |",
-            "|---|---|---|---|---|---|---|---|---|",
+            "| covered by 60 s (points) | by 120 s (points) | task time (s) | bytes |",
+            "|---|---|---|---|---|---|---|---|---|---|",
         ]
         for floor, label, d in pairs:
             st = d["stats"]
             lines.append(
                 f"| {floor} | {label} | {d['n']} | {st['time_to_cover']['n']} | "
                 f"{_f(st['time_to_cover'])} | {_f(st['cover_distance'])} | "
-                f"{_f(st['covered_60'], 0, True)} | {_f(st['task_time'])} | {_f(st['bytes'], 0)} |"
+                f"{_f(st['covered_60'], 0, True)} | {_f(st['covered_120'], 0, True)} | "
+                f"{_f(st['task_time'])} | {_f(st['bytes'], 0)} |"
             )
     return "\n".join(lines) + "\n"
 
