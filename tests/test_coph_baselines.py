@@ -357,7 +357,8 @@ def test_commnet_messages_flow_between_the_robots():
 def test_mappo_trains_evaluates_and_resumes(tmp_path):
     kw = dict(batch=2, horizon=4, steps=16, eval_seeds=(SEED,), threads=1, eval_every=2)
     curve = M.train(tmp_path, "open", message=4, iterations=2, **kw)
-    assert [r["kind"] for r in curve] == ["train", "train", "eval"]
+    assert [r["kind"] for r in curve] == ["eval", "train", "train", "eval"]
+    assert curve[0]["iteration"] == 0 and curve[0]["decisions"] == 0  # the untrained policy
     ev = [r for r in curve if r["kind"] == "eval"][-1]
     assert ev["decisions"] == 2 * 2 * 4 and ev["n"] == 1
     final = json.loads((tmp_path / "final.json").read_text())
@@ -365,6 +366,16 @@ def test_mappo_trains_evaluates_and_resumes(tmp_path):
     assert m["bytes_coverage"] == 2 * 4 * M.FLOAT_BYTES * math.ceil(16 / E.REPEAT)
     more = M.train(tmp_path, "open", message=4, iterations=3, **kw)
     assert more[-1]["iteration"] == 3 and more[-1]["decisions"] == 3 * 2 * 4
+    assert sum(r["iteration"] == 0 for r in more) == 1  # a resume does not evaluate it again
+
+
+def test_evaluating_the_untrained_policy_leaves_training_s_random_state():
+    torch.manual_seed(0)
+    actor = M.Actor(4)
+    before = torch.get_rng_state()
+    row = M.untrained(actor, "open", (SEED,), "commnet4", steps=16)
+    assert torch.equal(torch.get_rng_state(), before)
+    assert row["kind"] == "eval" and row["iteration"] == 0 and row["n"] == 1
 
 
 def test_the_ladder_reports_the_baselines_beside_coph(tmp_path):
@@ -387,7 +398,7 @@ def test_the_ladder_reports_the_baselines_beside_coph(tmp_path):
     assert "| island | mappo | 0/1 |" in text
     assert "auction - frontier" in floor["paired"]
     svg = (report / "curves" / "island-mappo-covered_60.svg").read_text(encoding="utf-8")
-    assert svg.count("<circle") == 2 and "CoPH coverage" in svg and "auction" in svg
+    assert svg.count("<circle") == 3 and "CoPH coverage" in svg and "auction" in svg
     assert "training episodes" in svg
     assert len(list((report / "curves").glob("island-mappo-*.svg"))) == len(BL.CURVES)
 

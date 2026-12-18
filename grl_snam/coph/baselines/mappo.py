@@ -176,6 +176,12 @@ def _summary(metrics):
     )
 
 
+def untrained(actor, name, seeds, arm, steps=C.STEPS):
+    """The evaluation row for ``actor`` before any training (iteration 0)."""
+    ev = evaluate(actor, name, seeds, arm, steps)
+    return dict(kind="eval", iteration=0, decisions=0, episodes=0, **_summary(ev))
+
+
 def _wait(pause):
     while pause and Path(pause).exists():
         time.sleep(30)
@@ -227,6 +233,13 @@ def train(
     mem.update(obs)
     b, T = vec.batch, p["horizon"]
     log = (out / "curve.jsonl").open("a", encoding="utf-8")
+    if start == 0:
+        # Where learning starts: the untrained policy, on the evaluation seeds. Evaluation samples
+        # with its own generator, so this leaves training as it would be without it.
+        row = untrained(actor, name, eval_seeds, arm, steps)
+        log.write(json.dumps(row) + "\n")
+        print(json.dumps(row), flush=True)
+        curve.append(row)
     for it in range(start, iterations):
         _wait(pause)
         began = time.perf_counter()
