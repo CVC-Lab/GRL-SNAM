@@ -1,0 +1,19 @@
+{
+  "floor": "open",
+  "arm": "commnet16",
+  "message": 16,
+  "seed": 0,
+  "iterations": 40,
+  "steps": 2500,
+  "batch": 32,
+  "horizon": 128,
+  "epochs": 4,
+  "minibatches": 4,
+  "lr": 0.0003,
+  "gamma": 0.99,
+  "lam": 0.95,
+  "clip": 0.2,
+  "entropy": 0.01,
+  "value": 0.5,
+  "grad": 0.5
+}
