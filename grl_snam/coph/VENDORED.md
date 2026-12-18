@@ -182,7 +182,7 @@ Every change carries a `grl_snam.coph:` comment in the code.
     - In demo 2c's topology ladder (2026-12-11), that happened in 62 stalls: 48 of the 63 timeouts.
       Replaying the router at each one, the unsnapped waypoint was clear every time, and the robot
       was at least 0.20 m from any wall. With the fix, the walled floors ran again (2026-12-12): no
-      stall began with no way on, and the timeouts fell to 29 (`docs/coph-ladder/`).
+      stall began with no way on, and the timeouts fell to 29 (`docs/coph-ladder/router-fix/`).
     - With the optional navigation-context key `route_snap_fallback` set, a failed check tries the
       four corners of the waypoint's 0.1 m grid cell, nearest first, and then the waypoint itself.
       It takes the first one that passes both checks. If none does, the router still returns

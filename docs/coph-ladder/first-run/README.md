@@ -6,9 +6,10 @@ and the measures. This page is the first full run and what it shows.
 > **Superseded on the walled floors.** This run found that one step of the vendored router caused
 > most of its failures (the last section below). The router now has a fix for it (local change 11
 > in [VENDORED.md](../../../grl_snam/coph/VENDORED.md)), and the four walled floors were run again
-> with it. The [current results](../README.md) take the open floor from this run, since the fix
-> changes nothing there, and the walled floors from the re-run. This page and its tables are kept
-> as they were, for the router analysis and for comparison.
+> with it. The [router fix's results](../router-fix/README.md) take the open floor from this run,
+> since the fix changes nothing there, and the walled floors from the re-run. The
+> [current results](../README.md) are a later run of all 200 episodes. This page and its tables are
+> kept as they were, for the router analysis and for comparison.
 
 - [LADDER.md](LADDER.md): the tables, with every arm on every floor.
 - [ladder.json](ladder.json): the same numbers, with each measure's mean, interval, count and range.

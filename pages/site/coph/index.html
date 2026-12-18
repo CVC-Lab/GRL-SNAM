@@ -220,11 +220,11 @@
   300&nbsp;s. The yardstick is the shortest pair of routes that covers the floor, planned with the
   whole floor known.</p>
   <div class="floors">
-    <figure><img src="floor-open.svg" alt="The open floor: 8 by 6 one-metre blocks with no walls, the two robots' starts in opposite corners" width="408" height="312"><figcaption><b>open</b><br>10 of 10 done · 1.20×</figcaption></figure>
-    <figure><img src="floor-island.svg" alt="The island floor: a two-by-two block island in the middle of the floor" width="408" height="312"><figcaption><b>island</b><br>10 of 10 done · 1.24×</figcaption></figure>
-    <figure><img src="floor-islands.svg" alt="The islands floor: two one-by-two block islands" width="408" height="312"><figcaption><b>islands</b><br>9 of 10 done · 1.33×</figcaption></figure>
-    <figure><img src="floor-rooms.svg" alt="The rooms floor: three rooms joined one to the next by two one-metre doorways" width="408" height="312"><figcaption><b>rooms</b><br>9 of 10 done · 1.45×</figcaption></figure>
-    <figure><img src="floor-aisles.svg" alt="The aisles floor: six dead-end aisles off a hall along one side" width="408" height="312"><figcaption><b>aisles</b><br>4 of 10 done · 1.73×</figcaption></figure>
+    <figure><img src="floor-open.svg" alt="The open floor: 8 by 6 one-metre blocks with no walls, the two robots' starts in opposite corners" width="408" height="312"><figcaption><b>open</b><br>10 of 10 done · 1.17×</figcaption></figure>
+    <figure><img src="floor-island.svg" alt="The island floor: a two-by-two block island in the middle of the floor" width="408" height="312"><figcaption><b>island</b><br>10 of 10 done · 1.18×</figcaption></figure>
+    <figure><img src="floor-islands.svg" alt="The islands floor: two one-by-two block islands" width="408" height="312"><figcaption><b>islands</b><br>10 of 10 done · 1.36×</figcaption></figure>
+    <figure><img src="floor-rooms.svg" alt="The rooms floor: three rooms joined one to the next by two one-metre doorways" width="408" height="312"><figcaption><b>rooms</b><br>10 of 10 done · 1.50×</figcaption></figure>
+    <figure><img src="floor-aisles.svg" alt="The aisles floor: six dead-end aisles off a hall along one side" width="408" height="312"><figcaption><b>aisles</b><br>10 of 10 done · 1.34×</figcaption></figure>
   </div>
   <p class="key">Under each floor, with coverage messages: the episodes done (every block covered
   and every spill cleaned) within 300&nbsp;s, and the time the robots took to cover the floor as
@@ -240,18 +240,17 @@
     <h2>What it measured</h2>
     <ul>
       <li><b>No collisions.</b> In 200 episodes the robots never touched and never hit a wall.
-      Every failure was the 300&nbsp;s limit running out with work left.</li>
+      199 finished. The one that didn't was on the aisles with no communication, 2 blocks short
+      when the 300&nbsp;s limit ran out.</li>
       <li><b>Sharing coverage is what helps.</b> Against no communication, coverage messages
-      cover the floor 42–54&nbsp;s sooner on the open floor, the islands and in the rooms. On the
-      aisles they finish 4 episodes of 10, against none. They cost 62–116&nbsp;kB an
-      episode.</li>
-      <li><b>The field costs bytes</b>: 58–70 times as many as the coverage messages, and it
+      cover every floor 51–73&nbsp;s sooner. They cost 55–83&nbsp;kB an episode.</li>
+      <li><b>The field costs bytes</b>: 63–73 times as many as the coverage messages, and it
       speeds coverage on no floor.</li>
     </ul>
   </article>
 
   <article class="panel ok">
-    <h2>A fix to CoPH's router</h2>
+    <h2>What the ladder fixed</h2>
     <ul>
       <li><b>The first run stalled on the walled floors.</b> CoPH's maze router snaps its
       waypoint to a 0.1&nbsp;m grid. Beside a wall's end, the line to the snapped waypoint can
@@ -261,20 +260,22 @@
       giving up. Only demo 2c turns it on, so the other demos route exactly as before.</li>
       <li><b>With it</b>, the walled floors' timeouts fell from 63 to 29 of 160, and the router
       never again found no way on.</li>
+      <li><b>Then demo 2c's own coordination</b>, which is GRL-SNAM's: giving way along the lanes,
+      keeping apart through a wall, sliding along a wall at the clearance, and trusting a spill's
+      edge only where it read wet. The walled floors' timeouts fell from 29 to 1.</li>
     </ul>
   </article>
 
   <article class="panel warn">
     <h2>What it does not show</h2>
     <ul>
-      <li><b>Learning within an episode.</b> With CoPH's learners frozen, the robots cover the
-      floors as fast. 1 of 50 paired comparisons excludes zero, about what chance alone
-      gives.</li>
+      <li><b>Learning that speeds coverage.</b> With CoPH's learners frozen, the robots cover the
+      floors as fast. Learning keeps the avoider off wet floor: on the open floor and the island
+      it never stood on it, against about 3&nbsp;s an episode with the learners frozen.</li>
       <li><b>Learning across episodes.</b> Every episode starts fresh. Nothing carries from one
       to the next.</li>
-      <li><b>A solved aisles floor.</b> 23 of the 29 remaining timeouts are on the aisles. In
-      10 of all 29, the two robots held each other up for 10&nbsp;s or more, and demo 2c's
-      give-way rule, which is GRL-SNAM's, did not clear it.</li>
+      <li><b>Other methods.</b> Nothing here compares CoPH with other multi-robot learners or
+      a classical coverage planner yet.</li>
     </ul>
   </article>
 </section>
