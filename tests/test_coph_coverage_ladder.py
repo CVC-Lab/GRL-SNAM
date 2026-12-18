@@ -478,6 +478,28 @@ def test_a_robot_finds_a_node_it_believes_wet_dry_only_close_up():
     assert far in cleaner.cleaned
 
 
+def test_clean_floor_far_from_where_a_node_read_wet_does_not_dry_it():
+    """Seed 81008 (coverage_frozen) on the aisles: the cleaner, in aisle 3, read node (3, 4) wet
+    at its sensor's edge, 0.31 at (3.28, 3.61) from a spill at (4.01, 3.96) in aisle 4. It turned
+    back toward the hall to go round to it, and a step on read (2.63, 3.63), 0.65 m from the wet
+    spot and as near (3, 4), clean: dry. It turned back to its run, read the node wet again, and
+    so on every 2.6 s for a minute; the spill took 188 s to clean. A clean reading now dries a
+    node from afar only within SPOT of where it read wet, which rules out the spill that wet it."""
+    C, spec, (cleaner, _) = _planners("aisles")
+    node = cleaner.index[(3, 4)]
+
+    def look(here, q, value):
+        return SimpleNamespace(readings=(SimpleNamespace(q=q, value=value),), sensor_center=here)
+
+    assert C.SPOT == pytest.approx(C.R_CLEAR - C.R_WET) and 0.5 < C.SPOT < 0.6
+    cleaner.sense(look((2.65, 2.98), (3.275, 3.605), 0.31), 60.0)
+    assert node in cleaner.wet
+    cleaner.sense(look((2.0, 3.0), (2.625, 3.625), C.BACKGROUND + 0.01), 62.76)
+    assert node in cleaner.wet  # clean, but 0.65 m from where it read wet: the spill may be there
+    cleaner.sense(look((2.6, 3.0), (3.2, 3.7), C.BACKGROUND + 0.01), 70.0)
+    assert node not in cleaner.wet  # clean 0.12 m from it: no spill could have wet it
+
+
 def test_a_robot_that_cannot_reach_its_give_way_node_gives_up():
     C, spec, (cleaner, avoider) = _planners("aisles")
     cfg = C.configuration(spec["steps"])

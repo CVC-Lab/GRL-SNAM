@@ -153,6 +153,12 @@ REACHED = 0.3  # a goal is reached within this (m); a patrol goal, when its bloc
 REACHED_CLEAN = 0.15  # a spill node, closer: its spill is within CLEAN_RADIUS of it
 LOOK = 0.5  # a robot finds a node it believes wet dry only from this close (m), or on CLEAR
 CLEAR = BACKGROUND + 0.015  # a reading at most this is clean floor (the sensor's noise is 0.003)
+#: A spill's reach, from its shape (:data:`SPILL_SIGMA`, :data:`SPILL_AMPLITUDE` over the
+#: background): a reading at or above :data:`WET` has a spill's centre within ``R_WET`` of it
+#: (0.82 m), and one at most :data:`CLEAR` has none within ``R_CLEAR`` (1.37 m).
+R_WET = SPILL_SIGMA * math.sqrt(2 * math.log(SPILL_AMPLITUDE / (WET - BACKGROUND)))
+R_CLEAR = SPILL_SIGMA * math.sqrt(2 * math.log(SPILL_AMPLITUDE / (CLEAR - BACKGROUND)))
+SPOT = R_CLEAR - R_WET  # a clean reading this close to where a node read wet rules out its spill
 SPILL_PRIORITY = 3.0  # vtask: a known spill's route cost counts a third of a block's
 TTL = 300.0  # the hazard demo's packet lifetime (s)
 ROBOT_RADIUS = 0.30  # a robot's drawn radius (m; ariadne's coph.ROBOT)
@@ -414,7 +420,8 @@ class Planner:
       readings make a node wet (a reading at or above :data:`WET` nearest it) or dry (every reading
       nearest it below half that), each at the reading's time; a node it believes wet, dry only
       from within :data:`LOOK`, or from anywhere on clean floor (every reading nearest it at most
-      :data:`CLEAR`). A field packet the robot's CoPH
+      :data:`CLEAR`, one of them within :data:`SPOT` of where it read wet). A field packet the
+      robot's CoPH
       learner accepted makes a node wet too ("told"): an anchor at or above :data:`WET` nearest it.
       An anchor inside the sender's sensor disc when it sent is fresh, sensed then. Any other anchor
       is the sender's older evidence (its retained stages), which is not taken against a node the
@@ -484,13 +491,14 @@ class Planner:
         """Per node, the oldest last visit among its cells that it knows of."""
         return np.min(np.maximum(self.visits, self.heard)[self.blocks], axis=1)
 
-    def _wet(self, node, t, value, source):
+    def _wet(self, node, t, value, source, at=None):
+        at = self.nodes[node] if at is None else np.asarray(at, float)[:2]
         held = self.wet.get(node)
         if held is None:
-            self.wet[node] = dict(first=t, last=t, value=value, source=source)
+            self.wet[node] = dict(first=t, last=t, value=value, source=source, at=at)
             self.events.append(dict(kind="wet", time=t, node=node, source=source, value=value))
         elif t >= held["last"]:
-            held.update(last=t, value=value)
+            held.update(last=t, value=value, at=at)
 
     def _dry(self, node, t, source):
         self.cleaned[node] = max(self.cleaned.get(node, -math.inf), t)
@@ -516,20 +524,40 @@ class Planner:
         re-run with the give-way fixes; the node across a wall in 4). Those far readings were
         0.038 to 0.15, a spill's tail. Once the spill is cleaned its floor reads the background,
         0.02; without :data:`CLEAR` the robots then went to look at each of its edge nodes, and
-        on the open floor covered it about 15 s later (2026-12-18)."""
+        on the open floor covered it about 15 s later (2026-12-18).
+
+        Clean floor counts only near where the node read wet (within :data:`SPOT` of the reading
+        that last made it wet), which rules out the spill that wet it. A block is a metre across,
+        and a spill's tail falls from :data:`WET` to :data:`CLEAR` in half a metre: a clean
+        reading on the block's far side says nothing of the near side. On the aisles (seeds
+        81005, 81008 and 81009, coverage_frozen, 2026-12-18) the cleaner read a node wet at its
+        sensor's edge, a lane or two from the spill, turned to it, and a step on found it dry by
+        a reading 0.65 m from the wet one; it turned back, read it wet again, and so on every 2 or
+        3 s, for a minute or more each time. Those spills took 188 and 221 s to clean, or were
+        never cleaned."""
         here = getattr(observation, "sensor_center", None)
-        best = {}
+        best, spot = {}, {}
         for r in observation.readings:
             n = self.nearest_node(r.q)
-            best[n] = max(best.get(n, -math.inf), float(r.value))
+            if float(r.value) > best.get(n, -math.inf):
+                best[n], spot[n] = float(r.value), r.q
         for n, v in sorted(best.items()):
             if v >= WET:
-                self._wet(n, t, v, "sensed")
+                self._wet(n, t, v, "sensed", at=spot[n])
             elif v < WET / 2:
-                if n in self.wet and here is not None and v > CLEAR:
-                    if float(np.linalg.norm(np.asarray(here, float) - self.nodes[n])) > LOOK:
-                        continue  # believed wet: only a close look, or clean floor, finds it dry
+                if n in self.wet and here is not None:
+                    near = float(np.linalg.norm(np.asarray(here, float) - self.nodes[n])) <= LOOK
+                    clean = v <= CLEAR and self._clean_at(self.wet[n]["at"], observation)
+                    if not (near or clean):
+                        continue  # believed wet: only a close look, or clean floor where it read wet
                 self._dry(n, t, "sensed")
+
+    @staticmethod
+    def _clean_at(at, observation):
+        """Whether a reading within :data:`SPOT` of ``at`` is clean floor (at most :data:`CLEAR`)."""
+        return any(
+            float(r.value) <= CLEAR and math.dist(r.q[:2], at) <= SPOT for r in observation.readings
+        )
 
     def told(self, packet, t):
         """A field packet its learner accepted (``assimilate``'s reason ``eligible``)."""
@@ -542,7 +570,7 @@ class Planner:
             dry = self.cleaned.get(n)
             if dry is not None and not (fresh and packet.timestamp > dry + 1e-9):
                 continue
-            self._wet(n, float(packet.timestamp), float(a[2]), "told")
+            self._wet(n, float(packet.timestamp), float(a[2]), "told", at=a[:2])
 
     def ingest(self, m, t):
         """A coverage message from the other robot."""
