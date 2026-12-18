@@ -172,19 +172,22 @@
     <table class="numbers">
       <thead><tr><th></th><th>off</th><th>coverage</th><th>+ field</th></tr></thead>
       <tbody>
-        <tr><th>above CoPH</th><td>137&nbsp;±&nbsp;12</td><td>128&nbsp;±&nbsp;23</td><td>112&nbsp;±&nbsp;24</td></tr>
-        <tr><th>in V_task</th><td>151&nbsp;±&nbsp;13</td><td>121&nbsp;±&nbsp;14</td><td>109&nbsp;±&nbsp;7</td></tr>
+        <tr><th>above CoPH</th><td>150&nbsp;±&nbsp;15</td><td>114&nbsp;±&nbsp;22</td><td>118&nbsp;±&nbsp;26</td></tr>
+        <tr><th>in V_task</th><td>152&nbsp;±&nbsp;21</td><td>117&nbsp;±&nbsp;15</td><td>107&nbsp;±&nbsp;8</td></tr>
       </tbody>
     </table>
     <ul>
-      <li><b>Shared coverage</b> splits the floor: covered 42&nbsp;±&nbsp;14&nbsp;s sooner, the
-      share both robots covered down from 70&nbsp;% to 31&nbsp;%. But each robot now covers half
-      the floor, so the cleaner finds spills in the other half late.</li>
-      <li><b>CoPH's spill field</b> helps with that: the cleaner learns of a spill
-      19&nbsp;±&nbsp;12&nbsp;s sooner. Above CoPH the task takes 112&nbsp;s against 137&nbsp;s
-      with no communication, a gain of 25&nbsp;±&nbsp;25&nbsp;s that only just excludes zero.</li>
-      <li><b>The field costs bytes</b>: about 3.7&nbsp;MB an episode, against 51–62&nbsp;kB of
-      coverage messages.</li>
+      <li><b>Shared coverage</b> carries the gain. Above CoPH the floor is covered
+      60&nbsp;±&nbsp;17&nbsp;s sooner, the share both robots covered falls from 79&nbsp;% to
+      25&nbsp;%, and the task takes 114&nbsp;s against 150&nbsp;s, 37&nbsp;±&nbsp;26&nbsp;s
+      sooner.</li>
+      <li><b>CoPH's spill field</b> finds spills sooner, by 20&nbsp;±&nbsp;8&nbsp;s in V_task
+      (12&nbsp;±&nbsp;12&nbsp;s above CoPH), but no longer shortens the task: shared coverage now
+      finds most spills without it.</li>
+      <li><b>The field costs bytes</b>: 3.6–3.9&nbsp;MB an episode, against 50–57&nbsp;kB of
+      coverage messages. <a href="https://github.com/CVC-Lab/GRL-SNAM/blob/main/docs/coph-guide.md#byte-budgets">With
+      a byte budget</a> of 240&nbsp;kB or less the field spends it within 16&nbsp;s, and then
+      finds spills no sooner than coverage alone.</li>
     </ul>
   </article>
 
@@ -194,9 +197,7 @@
       <li><b>A held-out result.</b> One floor, three spills a seed, 10 seeds: a mechanism
       demo. <a href="#ladder">The five floors below</a> run it on more topology.</li>
       <li><b>Which approach is better.</b> At equal sharing the planner and the task-potential
-      arms differ by 3&nbsp;±&nbsp;23&nbsp;s, which 10 seeds do not resolve. Nor do they resolve
-      the field's gain over shared coverage alone: 16&nbsp;±&nbsp;19&nbsp;s above CoPH and
-      11&nbsp;±&nbsp;19&nbsp;s in V_task.</li>
+      arms differ by 11&nbsp;±&nbsp;27&nbsp;s, which 10 seeds do not resolve.</li>
       <li><b>The reference's backing.</b> The planner, the claims and the robots' spill
       bookkeeping are GRL-SNAM's. As in demo 2a, no gain from replay or the receiver's field
       fitting is established.</li>
@@ -220,11 +221,11 @@
   300&nbsp;s. The yardstick is the shortest pair of routes that covers the floor, planned with the
   whole floor known.</p>
   <div class="floors">
-    <figure><img src="floor-open.svg" alt="The open floor: 8 by 6 one-metre blocks with no walls, the two robots' starts in opposite corners" width="408" height="312"><figcaption><b>open</b><br>10 of 10 done · 1.20×</figcaption></figure>
-    <figure><img src="floor-island.svg" alt="The island floor: a two-by-two block island in the middle of the floor" width="408" height="312"><figcaption><b>island</b><br>10 of 10 done · 1.24×</figcaption></figure>
-    <figure><img src="floor-islands.svg" alt="The islands floor: two one-by-two block islands" width="408" height="312"><figcaption><b>islands</b><br>9 of 10 done · 1.33×</figcaption></figure>
-    <figure><img src="floor-rooms.svg" alt="The rooms floor: three rooms joined one to the next by two one-metre doorways" width="408" height="312"><figcaption><b>rooms</b><br>9 of 10 done · 1.45×</figcaption></figure>
-    <figure><img src="floor-aisles.svg" alt="The aisles floor: six dead-end aisles off a hall along one side" width="408" height="312"><figcaption><b>aisles</b><br>4 of 10 done · 1.73×</figcaption></figure>
+    <figure><img src="floor-open.svg" alt="The open floor: 8 by 6 one-metre blocks with no walls, the two robots' starts in opposite corners" width="408" height="312"><figcaption><b>open</b><br>10 of 10 done · 1.17×</figcaption></figure>
+    <figure><img src="floor-island.svg" alt="The island floor: a two-by-two block island in the middle of the floor" width="408" height="312"><figcaption><b>island</b><br>10 of 10 done · 1.18×</figcaption></figure>
+    <figure><img src="floor-islands.svg" alt="The islands floor: two one-by-two block islands" width="408" height="312"><figcaption><b>islands</b><br>10 of 10 done · 1.36×</figcaption></figure>
+    <figure><img src="floor-rooms.svg" alt="The rooms floor: three rooms joined one to the next by two one-metre doorways" width="408" height="312"><figcaption><b>rooms</b><br>10 of 10 done · 1.50×</figcaption></figure>
+    <figure><img src="floor-aisles.svg" alt="The aisles floor: six dead-end aisles off a hall along one side" width="408" height="312"><figcaption><b>aisles</b><br>10 of 10 done · 1.34×</figcaption></figure>
   </div>
   <p class="key">Under each floor, with coverage messages: the episodes done (every block covered
   and every spill cleaned) within 300&nbsp;s, and the time the robots took to cover the floor as
@@ -240,18 +241,17 @@
     <h2>What it measured</h2>
     <ul>
       <li><b>No collisions.</b> In 200 episodes the robots never touched and never hit a wall.
-      Every failure was the 300&nbsp;s limit running out with work left.</li>
+      199 finished. The one that didn't was on the aisles with no communication, 2 blocks short
+      when the 300&nbsp;s limit ran out.</li>
       <li><b>Sharing coverage is what helps.</b> Against no communication, coverage messages
-      cover the floor 42–54&nbsp;s sooner on the open floor, the islands and in the rooms. On the
-      aisles they finish 4 episodes of 10, against none. They cost 62–116&nbsp;kB an
-      episode.</li>
-      <li><b>The field costs bytes</b>: 58–70 times as many as the coverage messages, and it
+      cover every floor 51–73&nbsp;s sooner. They cost 55–83&nbsp;kB an episode.</li>
+      <li><b>The field costs bytes</b>: 63–73 times as many as the coverage messages, and it
       speeds coverage on no floor.</li>
     </ul>
   </article>
 
   <article class="panel ok">
-    <h2>A fix to CoPH's router</h2>
+    <h2>What the ladder fixed</h2>
     <ul>
       <li><b>The first run stalled on the walled floors.</b> CoPH's maze router snaps its
       waypoint to a 0.1&nbsp;m grid. Beside a wall's end, the line to the snapped waypoint can
@@ -261,20 +261,22 @@
       giving up. Only demo 2c turns it on, so the other demos route exactly as before.</li>
       <li><b>With it</b>, the walled floors' timeouts fell from 63 to 29 of 160, and the router
       never again found no way on.</li>
+      <li><b>Then demo 2c's own coordination</b>, which is GRL-SNAM's: giving way along the lanes,
+      keeping apart through a wall, sliding along a wall at the clearance, and trusting a spill's
+      edge only where it read wet. The walled floors' timeouts fell from 29 to 1.</li>
     </ul>
   </article>
 
   <article class="panel warn">
     <h2>What it does not show</h2>
     <ul>
-      <li><b>Learning within an episode.</b> With CoPH's learners frozen, the robots cover the
-      floors as fast. 1 of 50 paired comparisons excludes zero, about what chance alone
-      gives.</li>
-      <li><b>Learning across episodes.</b> Every episode starts fresh. Nothing carries from one
-      to the next.</li>
-      <li><b>A solved aisles floor.</b> 23 of the 29 remaining timeouts are on the aisles. In
-      10 of all 29, the two robots held each other up for 10&nbsp;s or more, and demo 2c's
-      give-way rule, which is GRL-SNAM's, did not clear it.</li>
+      <li><b>Learning that speeds coverage.</b> With CoPH's learners frozen, the robots cover the
+      floors as fast. Learning keeps the avoider off wet floor: on the open floor and the island
+      it never stood on it, against about 3&nbsp;s an episode with the learners frozen.</li>
+      <li><b>Learning across episodes.</b> Carrying a robot's controller, its field or the
+      team's division of labour into the next episode made the team no better.</li>
+      <li><b>Other methods, on this run.</b> The baselines (a classical planner, MAPPO and
+      CommNet) were compared with the ladder's run before these fixes.</li>
     </ul>
   </article>
 </section>
@@ -300,11 +302,8 @@
   <article class="panel coming">
     <h2>Coming</h2>
     <ul>
-      <li><b>Demo 2c's byte budgets.</b> The arms above send without a budget. CoPH's field
-      packets are about 60 times the coverage messages' bytes, so the next runs vary the
-      budget.</li>
-      <li><b>Learning across episodes.</b> Each episode above starts fresh. The next step is
-      to decide what, if anything, a robot carries from one episode to the next.</li>
+      <li><b>The baselines against this run.</b> The comparison with a classical planner,
+      MAPPO and CommNet moves to the ladder above.</li>
       <li><b>CoPH drives the cars</b> (demo 2b, exploratory). One learner per car of libcvc's
       cars template. Its first report is the allocation residual and the ledger, not a
       navigation gain.</li>

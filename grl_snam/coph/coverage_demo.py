@@ -65,14 +65,22 @@ robots meeting head on both pass on the right instead of stopping face to face. 
 the other's true centre at :data:`GUARD`, joins the projection and is the step guard's hard limit:
 neither the robot's step nor its braking path after it comes closer. Already closer than either
 distance, a robot may hold the gap or open it, never close it, so at the guard's distance it can
-still slide past the other or back away. Bodies that touch anyway (centres under :data:`CONTACT`)
-end the episode as a failure.
+still slide past the other or back away. With a wall between the two robots there is no lane
+to share: the guard's disc alone, no shifted disc and no move to the right. Bodies that touch
+anyway (centres under :data:`CONTACT`) end the episode as a failure.
 
-Avoidance alone can stall: two robots whose routes each run through the other's node hold each
-other off for good. So the cleaner has right of way. When either robot has been held up by the other
-(:data:`HELD`), the avoider gives way (:meth:`Planner.give_way`): it drives to the node next to its
-own that is farthest from the cleaner's line of travel, and waits there until the cleaner is out of
-sensor range or :data:`GIVE_WAY_HOLD` has passed, then takes up its own goal again.
+Avoidance alone can stall: two robots whose routes each run through the other's node hold each other
+off for good. So the cleaner has right of way. When either robot has been held up by the other
+(:data:`HELD`), the two, within sensor range, tell each other their goals (a few bytes each, counted
+as ``bytes_give_way`` in every arm, ``off`` included), and the avoider gives way
+(:meth:`Planner.give_way`): it drives along the lanes, never past the cleaner, to the nearest node
+clear of the cleaner's route to its goal, and waits there until the cleaner is out of sensor range
+or :data:`GIVE_WAY_HOLD` has passed, then takes up its own goal again. An avoider with no such node
+(deeper in an aisle than the cleaner's goal, say) stays put if it is already clear, and otherwise
+the cleaner gives way the same way, clear of the avoider's route, and keeps on to its node when it
+loses sight of the avoider. A robot that has not reached its node by :data:`GIVE_WAY_REACH` gives up
+and takes up its own goal again, and when an avoider has given up, the next time the two are held up
+the cleaner is asked first (:func:`give_way_turn`).
 
 **Floors** (``--floor``, :data:`grl_snam.coph.floor.FLOORS`). The open floor is the demo's own.
 The others are the topology ladder (Yi Wang, 2026-12-09: "obstacles with different topology"): one
@@ -125,6 +133,7 @@ from .floor import (
 )
 from .maze_family import NetworkWorld
 from .maze_geometry import CORRIDOR_RADIUS
+from .shapes import is_slab, slab_sweep
 from .sharing import LedgerFieldLearner
 
 STARTS = ((0.0, 0.0), (7.0, 5.0))  # cleaner, avoider: opposite corners
@@ -142,6 +151,14 @@ CLEAN_RADIUS = 0.5  # the cleaner cleans a spill whose centre comes within its b
 WET = 0.3  # a route-field value at or above this counts as wet floor
 REACHED = 0.3  # a goal is reached within this (m); a patrol goal, when its block is swept
 REACHED_CLEAN = 0.15  # a spill node, closer: its spill is within CLEAN_RADIUS of it
+LOOK = 0.5  # a robot finds a node it believes wet dry only from this close (m), or on CLEAR
+CLEAR = BACKGROUND + 0.015  # a reading at most this is clean floor (the sensor's noise is 0.003)
+#: A spill's reach, from its shape (:data:`SPILL_SIGMA`, :data:`SPILL_AMPLITUDE` over the
+#: background): a reading at or above :data:`WET` has a spill's centre within ``R_WET`` of it
+#: (0.82 m), and one at most :data:`CLEAR` has none within ``R_CLEAR`` (1.37 m).
+R_WET = SPILL_SIGMA * math.sqrt(2 * math.log(SPILL_AMPLITUDE / (WET - BACKGROUND)))
+R_CLEAR = SPILL_SIGMA * math.sqrt(2 * math.log(SPILL_AMPLITUDE / (CLEAR - BACKGROUND)))
+SPOT = R_CLEAR - R_WET  # a clean reading this close to where a node read wet rules out its spill
 SPILL_PRIORITY = 3.0  # vtask: a known spill's route cost counts a third of a block's
 TTL = 300.0  # the hazard demo's packet lifetime (s)
 ROBOT_RADIUS = 0.30  # a robot's drawn radius (m; ariadne's coph.ROBOT)
@@ -150,7 +167,8 @@ SEPARATION = 0.9  # the safety projection keeps a robot this far from the other'
 KEEP_RIGHT = 0.15  # that centre is shifted this far to the robot's left: both pass on the right
 PASS = 0.5  # a robot with the other ahead moves its controller's target this far to its right (m)
 HELD = (8, 0.05)  # held up: this many steps in a row slower than this (m/s), the other shaping it
-GIVE_WAY_HOLD = 4.0  # the avoider waits this long at the node it gave way to, at most (s)
+GIVE_WAY_HOLD = 4.0  # a robot waits this long at the node it gave way to, at most (s)
+GIVE_WAY_REACH = 20.0  # a robot that has not reached the node it gave way to by then gives up (s)
 CLAIM_LAPSE = 3.0  # the layer drops the other's claim after this long with no coverage message (s)
 GUARD = CONTACT + 0.12  # the step guard: this far from the other's true centre, plus stopping
 STEPS = 2500  # 300 s
@@ -291,18 +309,31 @@ class FloorLearner(LedgerFieldLearner):
     Its router falls back to a clear waypoint when snapping its waypoint to the 0.1 m grid makes
     the line to it unclear (``route_snap_fallback``, VENDORED.md's local change 11). Without that,
     a robot beside a wall's end braked for good: 48 of the topology ladder's 63 timeouts on
-    2026-12-11. The key sits in the navigation context from the start, so every stage entry, and
-    so every replay and stage prediction, routes the same way as the robot. No packet carries it.
+    2026-12-11. Its step guard checks a wall against the straight braking path, not a stopping
+    radius all round (``guard_brake_path``, local change 12). Without that, a robot the other
+    had pushed to the wall's clearance braked for good, sliding along the wall included: 4 of
+    the 29 timeouts left on 2026-12-12. Its router links a robot pushed past the corridor's edge
+    back to the network (``route_rejoin``, local change 13). Without that, the cleaner, pushed
+    0.17 m off the floor by the other robot, found no route for its last 225 s (islands, seed
+    81004, 2026-12-17). The keys sit in the navigation context from the start,
+    so every stage entry, and so every replay and stage prediction, routes and guards the same
+    way as the robot. No packet carries them.
     """
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.navigation[SNAP_FALLBACK] = True
+        self.navigation[BRAKE_PATH] = True
+        self.navigation[REJOIN] = True
         self.stages[0].entry_navigation = copy.deepcopy(self.navigation)
 
 
 #: The navigation-context key that turns on the router's snap fallback (local change 11).
 SNAP_FALLBACK = "route_snap_fallback"
+#: The navigation-context key that has the step guard check walls along the braking path (12).
+BRAKE_PATH = "guard_brake_path"
+#: The navigation-context key that lets the router link a robot outside the corridor back (13).
+REJOIN = "route_rejoin"
 
 
 def configuration(steps):
@@ -387,7 +418,10 @@ class Planner:
     - ``visits``: its own last visit per cell; ``heard``: the other's, from coverage messages.
     - ``wet``: the nodes it believes wet, {node: dict(first, last, value, source)}. Its own sensor
       readings make a node wet (a reading at or above :data:`WET` nearest it) or dry (every reading
-      nearest it below half that), each at the reading's time. A field packet the robot's CoPH
+      nearest it below half that), each at the reading's time; a node it believes wet, dry only
+      from within :data:`LOOK`, or from anywhere on clean floor (every reading nearest it at most
+      :data:`CLEAR`, one of them within :data:`SPOT` of where it read wet). A field packet the
+      robot's CoPH
       learner accepted makes a node wet too ("told"): an anchor at or above :data:`WET` nearest it.
       An anchor inside the sender's sensor disc when it sent is fresh, sensed then. Any other anchor
       is the sender's older evidence (its retained stages), which is not taken against a node the
@@ -435,6 +469,21 @@ class Planner:
         self.other_heading = None  # its last heading seen moving (a unit vector)
         self.giving_way = None  # dict(node, until, resume) while giving way
         self.gave_way = []  # (time, node) each time it gave way
+        self.gave_up = False  # its last give-way ended before it reached its node
+        #: The division of labour carried from an earlier episode (:meth:`set_prior`): the blocks
+        #: this robot covered first then, and the blocks the other did. Empty: none carried.
+        self.prior_own, self.prior_other = (), ()
+
+    def set_prior(self, own, other):
+        """Carry a division of labour into this episode (``coverage_series``' ``prior``): ``own``
+        and ``other``, lattice positions (column, row) of the blocks this robot and the other
+        covered first in an earlier episode. Positions with no block on this floor drop out. Until
+        no block of its own share is left to it, the layer leaves the other's share alone, as it
+        leaves a claim (:meth:`candidates`)."""
+        self.prior_own = tuple(sorted(self.index[p] for p in map(tuple, own) if p in self.index))
+        self.prior_other = tuple(
+            sorted(self.index[p] for p in map(tuple, other) if p in self.index)
+        )
 
     # what it knows ───────────────────────────────────────────────────────────────────────────
 
@@ -456,13 +505,14 @@ class Planner:
         """Per node, the oldest last visit among its cells that it knows of."""
         return np.min(np.maximum(self.visits, self.heard)[self.blocks], axis=1)
 
-    def _wet(self, node, t, value, source):
+    def _wet(self, node, t, value, source, at=None):
+        at = self.nodes[node] if at is None else np.asarray(at, float)[:2]
         held = self.wet.get(node)
         if held is None:
-            self.wet[node] = dict(first=t, last=t, value=value, source=source)
+            self.wet[node] = dict(first=t, last=t, value=value, source=source, at=at)
             self.events.append(dict(kind="wet", time=t, node=node, source=source, value=value))
         elif t >= held["last"]:
-            held.update(last=t, value=value)
+            held.update(last=t, value=value, at=at)
 
     def _dry(self, node, t, source):
         self.cleaned[node] = max(self.cleaned.get(node, -math.inf), t)
@@ -475,16 +525,53 @@ class Planner:
             self.events.append(dict(kind="dry", time=t, node=node, source=source))
 
     def sense(self, observation, t):
-        """Its own sensor readings at ``t``."""
-        best = {}
+        """Its own sensor readings at ``t``. A node it believes wet it finds dry only from within
+        :data:`LOOK` of it: a low reading further off is one dry point of the node's block, not
+        the block, so the cleaner goes and looks, and the avoider leaves it to the cleaner. Clean
+        floor (every reading nearest the node at most :data:`CLEAR`) it believes from anywhere.
+
+        The sensor samples a coarse grid that moves with the robot (``world.sense``), so a node at
+        a spill's edge, a metre or more away, reads wet from one spot and dry from the next. Until
+        2026-12-17 a robot then turned to the node and away, every second or two, for the rest of
+        the episode: the cleaner between cleaning it and covering, the avoider between covering it
+        and leaving it to the cleaner (5 of the topology ladder's 11 stalled aisles episodes,
+        re-run with the give-way fixes; the node across a wall in 4). Those far readings were
+        0.038 to 0.15, a spill's tail. Once the spill is cleaned its floor reads the background,
+        0.02; without :data:`CLEAR` the robots then went to look at each of its edge nodes, and
+        on the open floor covered it about 15 s later (2026-12-18).
+
+        Clean floor counts only near where the node read wet (within :data:`SPOT` of the reading
+        that last made it wet), which rules out the spill that wet it. A block is a metre across,
+        and a spill's tail falls from :data:`WET` to :data:`CLEAR` in half a metre: a clean
+        reading on the block's far side says nothing of the near side. On the aisles (seeds
+        81005, 81008 and 81009, coverage_frozen, 2026-12-18) the cleaner read a node wet at its
+        sensor's edge, a lane or two from the spill, turned to it, and a step on found it dry by
+        a reading 0.65 m from the wet one; it turned back, read it wet again, and so on every 2 or
+        3 s, for a minute or more each time. Those spills took 188 and 221 s to clean, or were
+        never cleaned."""
+        here = getattr(observation, "sensor_center", None)
+        best, spot = {}, {}
         for r in observation.readings:
             n = self.nearest_node(r.q)
-            best[n] = max(best.get(n, -math.inf), float(r.value))
+            if float(r.value) > best.get(n, -math.inf):
+                best[n], spot[n] = float(r.value), r.q
         for n, v in sorted(best.items()):
             if v >= WET:
-                self._wet(n, t, v, "sensed")
+                self._wet(n, t, v, "sensed", at=spot[n])
             elif v < WET / 2:
+                if n in self.wet and here is not None:
+                    near = float(np.linalg.norm(np.asarray(here, float) - self.nodes[n])) <= LOOK
+                    clean = v <= CLEAR and self._clean_at(self.wet[n]["at"], observation)
+                    if not (near or clean):
+                        continue  # believed wet: only a close look, or clean floor where it read wet
                 self._dry(n, t, "sensed")
+
+    @staticmethod
+    def _clean_at(at, observation):
+        """Whether a reading within :data:`SPOT` of ``at`` is clean floor (at most :data:`CLEAR`)."""
+        return any(
+            float(r.value) <= CLEAR and math.dist(r.q[:2], at) <= SPOT for r in observation.readings
+        )
 
     def told(self, packet, t):
         """A field packet its learner accepted (``assimilate``'s reason ``eligible``)."""
@@ -497,7 +584,7 @@ class Planner:
             dry = self.cleaned.get(n)
             if dry is not None and not (fresh and packet.timestamp > dry + 1e-9):
                 continue
-            self._wet(n, float(packet.timestamp), float(a[2]), "told")
+            self._wet(n, float(packet.timestamp), float(a[2]), "told", at=a[:2])
 
     def ingest(self, m, t):
         """A coverage message from the other robot."""
@@ -543,8 +630,15 @@ class Planner:
 
     def spill_targets(self):
         """The known spills: per 4-connected group of wet nodes, its wettest node the cleaner has
-        not tried (all of them again once every node is tried)."""
-        left, out = set(self.wet), []
+        not tried. A group it has tried every node of waits while another group has a node to
+        try; once every group's nodes are tried, all are tried again.
+
+        Seed 81006 on the rooms floor (all three coverage arms, 2026-12-18): a spill just south
+        of a wall read wet at the node across it, a group of its own, since no lane crosses the
+        wall. Until then a group tried in full was tried again at once: the cleaner, at that
+        node and finding it still wet, picked it again, the nearest spill node, at every step
+        from 75 s to the horizon, and never went round to the spill's own nodes."""
+        left, groups = set(self.wet), []
         while left:
             seed = min(left)
             group, todo = {seed}, [seed]
@@ -555,11 +649,14 @@ class Planner:
                         group.add(m)
                         todo.append(m)
             left -= group
-            untried = group - self.tried or group
-            if not group - self.tried:
-                self.tried -= group
-            out.append((max(untried, key=lambda n: (self.wet[n]["value"], -n)), group))
-        return out
+            groups.append(group)
+        if not any(group - self.tried for group in groups):
+            self.tried -= set().union(*groups)
+        return [
+            (max(group - self.tried, key=lambda n: (self.wet[n]["value"], -n)), group)
+            for group in groups
+            if group - self.tried
+        ]
 
     # its route costs ─────────────────────────────────────────────────────────────────────────
 
@@ -603,7 +700,9 @@ class Planner:
 
     def candidates(self, claims=True):
         """Nodes worth covering: not known covered, not believed wet (the avoider leaves wet floor
-        to the cleaner), not claimed by the other robot (the layer only)."""
+        to the cleaner), not claimed by the other robot (the layer only). With a division of
+        labour carried in (:meth:`set_prior`, the layer only), not in the other's share either
+        while any block of this robot's own share is still a candidate."""
         ok = ~self.covered_nodes()
         if not self.cleaner:
             for n in self.wet:
@@ -611,6 +710,9 @@ class Planner:
         if claims:
             for n in self.claim_other:
                 ok[n] = False
+            if self.prior_other and any(ok[n] for n in self.prior_own):
+                for n in self.prior_other:
+                    ok[n] = False
         return ok
 
     def _set(self, learner, node, mode, reason, t, run=()):
@@ -662,36 +764,137 @@ class Planner:
             if float(np.hypot(v[0], v[1])) > HELD[1]:
                 self.other_heading = v / float(np.hypot(v[0], v[1]))
 
-    def give_way(self, learner, q, t):
-        """Give way to the other robot (the cleaner has right of way): drive to the node next to
-        this robot's nearest that is farthest from the cleaner's line of travel (2 m along its
-        last heading, toward this robot if it has not moved), and wait there."""
+    def route(self, a, goal):
+        """A shortest run along the lanes from ``a`` to the node ``goal``, as points: ``a``, then
+        the nodes. The first lane is the straight line to a node within 1 m, not across a wall.
+        None if the goal cannot be reached."""
+        from .maze_geometry import obstacle_clear
+
+        a = np.asarray(a[:2], float)
+        goal = int(goal)
+        dist = np.full(len(self.nodes), np.inf)
+        prev = np.full(len(self.nodes), -1)
+        heap = []
+        for k in np.flatnonzero(np.linalg.norm(self.nodes - a, axis=1) <= 1.0 + 1e-9):
+            if self.walls and not obstacle_clear(a, self.nodes[k], self.walls, margin=0.0):
+                continue
+            dist[k] = float(np.linalg.norm(self.nodes[k] - a))
+            heapq.heappush(heap, (dist[k], int(k)))
+        while heap:
+            d, i = heapq.heappop(heap)
+            if d > dist[i] + 1e-12:
+                continue
+            if i == goal:
+                break
+            for j in self.neighbours[i]:
+                e = d + float(np.linalg.norm(self.nodes[j] - self.nodes[i]))
+                if e < dist[j] - 1e-12:
+                    dist[j], prev[j] = e, i
+                    heapq.heappush(heap, (e, int(j)))
+        if not np.isfinite(dist[goal]):
+            return None
+        nodes = [goal]
+        while prev[nodes[-1]] >= 0:
+            nodes.append(int(prev[nodes[-1]]))
+        return np.vstack([a] + [self.nodes[n] for n in reversed(nodes)])
+
+    def give_way(self, learner, q, t, other_goal=None, firm=False):
+        """Give way to the other robot: drive along the floor's lanes, never past the other robot,
+        to the nearest node clear of its route, and wait there. Returns whether there was one. A
+        robot deeper in an aisle than the other's goal, with the other between it and the mouth,
+        has none unless it is already clear (the runner then has the other robot give way,
+        ``firm``: it keeps on to its node when it loses sight of the other, since the other
+        needs the aisle clear, not just itself out of sight; only reaching it, or
+        :data:`GIVE_WAY_REACH`, ends it).
+
+        Seed 81002 (coverage_frozen) on the aisles, 2026-12-18: the avoider, deeper in an aisle
+        than the cleaner's goal, its last block, had no way out. The cleaner gave way toward the
+        hall, lost sight of the avoider 0.4 m on, beyond the sensor's range, and took its goal up
+        again, claiming it once more, so the avoider, beside that block, left it to the cleaner:
+        every 6 s from 183 s to the horizon.
+
+        - The route is the other's, told when they meet (``other_goal``): a shortest run along
+          the lanes from the other robot to its goal. A node is clear of it at
+          :data:`SEPARATION`, so in a lane the robot backs out to a junction and steps aside, or
+          goes on past the other's goal. With no goal told, the route is the line through the
+          other robot along its last heading seen moving, both ways (toward this robot if it has
+          not been seen moving).
+        - A lane passes the other robot when it comes closer to it than :data:`GUARD`, or closer
+          than the robot already is. The first lane is the straight line to a node within 1 m,
+          not across a wall.
+
+        Before 2026-12-17 the robot took the neighbouring node farthest from a 2 m stretch of the
+        line, which could lie behind the other robot in a 1 m aisle: the robot drove at it and
+        waited there for good (5 of the topology ladder's walled-floor timeouts on 2026-12-12).
+        Until later that day the line of travel stood for the route even when a goal was known.
+        Two robots face to face in an aisle, each jiggling at the other, have no steady heading,
+        so a node further along the same aisle could pass for clear: they took turns giving way
+        inside it for the rest of the episode (7 of 11 stalled episodes re-run with the first
+        fix)."""
+        from .maze_geometry import obstacle_clear
+
         if self.giving_way is not None or self.other is None:
-            return
+            return False
         q = np.asarray(q[:2], float)
         c = self.other[:2]
-        toward = q - c
-        heading = self.other_heading
-        if heading is None:
-            heading = toward / max(float(np.hypot(*toward)), 1e-9)
-        end = c + 2.0 * heading
+        route = self.route(c, other_goal) if other_goal is not None else None
+        if route is None:
+            heading = self.other_heading
+            if heading is None:
+                toward = q - c
+                heading = toward / max(float(np.hypot(*toward)), 1e-9)
+            across = np.array([-heading[1], heading[0]])
 
-        def clearance(n):
-            p = self.nodes[n]
-            d = end - c
-            k = float(np.clip((p - c) @ d / float(d @ d), 0.0, 1.0))
-            return float(np.linalg.norm(p - (c + k * d)))
+            def clear(p):
+                return abs(float((p - c) @ across)) >= SEPARATION
 
-        here = self.nearest_node(q)
-        node = max(
-            self.neighbours[here] + [here],
-            key=lambda n: (round(clearance(n), 6), math.dist(self.nodes[n], c), -n),
-        )
+        else:
+
+            def clear(p):
+                return polyline_distance(p, route) >= SEPARATION
+
+        def passes(a, b):
+            d = b - a
+            k = float(np.clip((c - a) @ d / max(float(d @ d), 1e-20), 0.0, 1.0))
+            near = float(np.linalg.norm(a + k * d - c))
+            return near < min(GUARD, float(np.linalg.norm(a - c))) - 1e-9
+
+        dist = np.full(len(self.nodes), np.inf)
+        heap = []
+        for k in np.flatnonzero(np.linalg.norm(self.nodes - q, axis=1) <= 1.0 + 1e-9):
+            if self.walls and not obstacle_clear(q, self.nodes[k], self.walls, margin=0.0):
+                continue  # across a wall
+            if not passes(q, self.nodes[k]):
+                dist[k] = float(np.linalg.norm(self.nodes[k] - q))
+                heapq.heappush(heap, (dist[k], int(k)))
+        node = None
+        while heap:
+            d, i = heapq.heappop(heap)
+            if d > dist[i] + 1e-12:
+                continue
+            if clear(self.nodes[i]):
+                node = i
+                break
+            for j in self.neighbours[i]:
+                if passes(self.nodes[i], self.nodes[j]):
+                    continue
+                e = d + float(np.linalg.norm(self.nodes[j] - self.nodes[i]))
+                if e < dist[j] - 1e-12:
+                    dist[j] = e
+                    heapq.heappush(heap, (e, int(j)))
+        if node is None:
+            return False
         self.giving_way = dict(
-            node=int(node), until=None, resume=(self.goal, self.mode, list(self.run), self.progress)
+            node=int(node),
+            until=None,
+            deadline=float(t) + GIVE_WAY_REACH,
+            firm=bool(firm),
+            resume=(self.goal, self.mode, list(self.run), self.progress),
         )
         self.gave_way.append((t, int(node)))
-        self._set(learner, node, "give way", "the cleaner has right of way", t)
+        why = "the cleaner has right of way" if not self.cleaner else "the avoider has no way out"
+        self._set(learner, node, "give way", why, t)
+        return True
 
     def decide(self, learner, x, t, dt):
         """Set the robot's goal for the next step."""
@@ -707,10 +910,13 @@ class Planner:
             g = self.giving_way
             if g["until"] is None and np.linalg.norm(q - self.nodes[g["node"]]) < REACHED:
                 g["until"] = t + GIVE_WAY_HOLD
-            if self.other is not None and (g["until"] is None or t < g["until"]):
+            # it waits there, or on the way there until GIVE_WAY_REACH, while it senses the other
+            waiting = t < g["deadline"] if g["until"] is None else t < g["until"]
+            if waiting and (self.other is not None or (g.get("firm") and g["until"] is None)):
                 return
             goal, mode, run, progress = g["resume"]
             self.giving_way = None
+            self.gave_up = g["until"] is None and t >= g["deadline"]
             if goal is not None and mode not in ("start", "give way"):
                 self.progress = progress
                 self._set(learner, goal, mode, "after giving way", t, run)
@@ -815,11 +1021,55 @@ class Planner:
 # ── the other robot ────────────────────────────────────────────────────────────────────────────
 
 
-def other_robot(q, other, sensor_radius, cfg):
+def polyline_distance(p, points):
+    """The distance from ``p`` to the polyline through ``points``."""
+    p = np.asarray(p, float)
+    points = np.asarray(points, float)
+    if len(points) == 1:
+        return float(np.linalg.norm(p - points[0]))
+    a, b = points[:-1], points[1:]
+    d = b - a
+    k = np.clip(
+        np.einsum("ij,ij->i", p - a, d) / np.maximum(np.einsum("ij,ij->i", d, d), 1e-20), 0, 1
+    )
+    return float(np.min(np.linalg.norm(a + k[:, None] * d - p, axis=1)))
+
+
+def give_way_turn(planners, agents, x, t, yielder, done, goals):
+    """The two are held up and have told each other their ``goals``: one gives way. The avoider
+    (``yielder``) is asked first and the cleaner if it has no way out, except after the avoider
+    has given up on its last give-way: then the cleaner is asked first, that once. Returns the
+    robot that gave way, or None.
+
+    Seed 81003 (off) on the islands, 2026-12-18: both robots made for the node east of the second
+    island. The avoider, pressed into the island's corner 0.77 m from the cleaner, gave way to a
+    node it could reach only past the cleaner, gave up after :data:`GIVE_WAY_REACH`, and was asked
+    again: every 20 s from 121 s to the horizon, the cleaner held all the while."""
+    first = yielder
+    if planners[yielder].gave_up and not done[1 - yielder]:
+        first = 1 - yielder
+        planners[yielder].gave_up = False
+    second = 1 - first
+    if planners[first].give_way(agents[first], x[first], t, other_goal=goals[second]):
+        return first
+    if not done[second] and planners[second].give_way(
+        agents[second], x[second], t, other_goal=goals[first], firm=True
+    ):
+        return second
+    return None
+
+
+def other_robot(q, other, sensor_radius, cfg, walls=()):
     """What a robot at state ``q`` (x, y, vx, vy) gives its controller about the other robot
     (``navigation.guarded_control``): ``(projection, guard, offset)``, or None when it is out of
     sensor range. The discs are ``(x, y, r)``; each keeps the robot ``r + 0.12 + safety_margin``
     from its centre.
+
+    With a wall (a slab of ``walls``) between the two, there is no lane to share: the projection
+    has the guard's disc alone and there is no offset. Before 2026-12-17 two robots in
+    neighbouring aisles, heading opposite ways, each moved over to its right, so both pressed to
+    the wall between them, too close to pass, and held each other off for good (seed 81002 on
+    the aisles).
 
     - The offset moves the routed target :data:`PASS` to the robot's right, across its heading
       (toward the other robot when it is standing), scaled by how far ahead the other robot is
@@ -850,6 +1100,9 @@ def other_robot(q, other, sensor_radius, cfg):
     def disc(c, distance, now):
         return (float(c[0]), float(c[1]), max(min(distance, now - 1e-6) - own, 0.0))
 
+    if any(is_slab(w) and slab_sweep(q, q + d, w) <= 0.0 for w in walls):
+        guard = disc(q + d, GUARD, gap)
+        return guard, guard, (0.0, 0.0)
     v = state[2:4] if len(state) >= 4 else np.zeros(2)
     speed = float(np.hypot(v[0], v[1]))
     heading = v / speed if speed > 0.05 else unit
@@ -878,11 +1131,100 @@ def avoidance(sensed):
 # ── the runner ─────────────────────────────────────────────────────────────────────────────────
 
 
+#: What an episode can hand the next one (``coverage_series``): CoPH's learned controller (policy
+#: and damping), CoPH's learned route field (its cells), and the coverage layer's division of
+#: labour (who covered each block first).
+CARRY_KINDS = ("controller", "field", "prior")
+
+
+def carry_out(spec, agents, first, end):
+    """What this episode can hand the next, every kind (JSON): per robot its CoPH learner's policy
+    and damping and its route-field cells (``TerrainLearner.local_cells``, each with its time made
+    relative to this episode's end, so never positive), and per robot the blocks it covered first,
+    as lattice positions (column, row)."""
+    robots = []
+    for a in agents:
+        cells = [
+            [int(k[0]), int(k[1]), float(t) - float(end), *map(float, anchor)]
+            for k, (t, anchor) in a.local_cells.items()
+        ]
+        robots.append(
+            dict(policy=[float(v) for v in a.policy], damping=float(a.damping), cells=cells)
+        )
+    nodes = np.asarray(spec["network_nodes"], float)
+    shares = [[], []]
+    for node, cells in enumerate(block_cells(spec)):
+        f = first[:, cells]
+        firsts = [int(np.sum(np.isfinite(f[i]) & (f[i] <= f[1 - i]))) for i in range(2)]
+        if not any(firsts):
+            continue
+        earliest = [float(np.min(f[i])) for i in range(2)]
+        owner = max(range(2), key=lambda i: (firsts[i], -earliest[i], -i))
+        shares[owner].append([int(round(nodes[node][0])), int(round(nodes[node][1]))])
+    return dict(floor=spec.get("floor", "open"), end=float(end), robots=robots, shares=shares)
+
+
+def carry_in(carry, spec, agents, planners):
+    """Start this episode from an earlier one's :func:`carry_out`, only the kinds in
+    ``carry["kinds"]``; what was carried (JSON). The route field is a map of one floor, so it is
+    carried only onto that floor; the division of labour is by lattice position, so it carries to
+    any floor on the lattice, less the blocks that floor does not have."""
+    from .model import tensor
+
+    kinds = tuple(carry.get("kinds", ()))
+    unknown = set(kinds) - set(CARRY_KINDS)
+    if unknown:
+        raise ValueError(f"no carry kind {sorted(unknown)}: {', '.join(CARRY_KINDS)}")
+    state = carry.get("state")
+    out = dict(kinds=list(kinds), applied=[], source_floor=None)
+    if state is None or not kinds:
+        return out
+    out["source_floor"] = state["floor"]
+    if "controller" in kinds:
+        for a, r in zip(agents, state["robots"]):
+            a.policy = tensor(r["policy"])
+            a.damping = float(r["damping"])
+        out["applied"].append("controller")
+        out["controller"] = [
+            dict(policy=r["policy"], damping=r["damping"]) for r in state["robots"]
+        ]
+    if "field" in kinds:
+        if state["floor"] != spec.get("floor", "open"):
+            out["field_dropped"] = "another floor"
+        else:
+            for a, r in zip(agents, state["robots"]):
+                a.local_cells = {
+                    (int(c[0]), int(c[1])): (float(c[2]), tuple(c[3:])) for c in r["cells"]
+                }
+                a.local_model_anchors = [v[1] for v in a.local_cells.values()]
+                a.refresh_terrain()
+            out["applied"].append("field")
+            out["field_cells"] = [len(r["cells"]) for r in state["robots"]]
+    if "prior" in kinds:
+        for i, p in enumerate(planners):
+            p.set_prior(state["shares"][i], state["shares"][1 - i])
+        out["applied"].append("prior")
+        out["shares"] = [len(p.prior_own) for p in planners]
+    return out
+
+
 def execute(
-    spec, arm, comm=None, config=None, boundary_callback=None, delivery_callback=None, progress=None
+    spec,
+    arm,
+    comm=None,
+    config=None,
+    boundary_callback=None,
+    delivery_callback=None,
+    progress=None,
+    carry=None,
 ):
     """One episode of ``arm``. Follows ``staggered_demo.execute`` (both robots start at 0 s);
-    returns its record (the runner's lists, plus goals, spills, coverage and metrics)."""
+    returns its record (the runner's lists, plus goals, spills, coverage and metrics).
+
+    ``carry`` (``coverage_series``): ``dict(kinds=..., state=...)``, an earlier episode's
+    :func:`carry_out` as ``state`` and the kinds of it to start from (:func:`carry_in`). With a
+    ``carry``, the record also holds what was carried in (``carried``) and what this episode can
+    hand the next (``carry``). Without one, the episode is as it always was."""
     from .cooperative import advertise
     from .diagnostics import snapshot
     from .model import potential, tensor
@@ -895,6 +1237,7 @@ def execute(
     cfg = config or configuration(spec["steps"])
     comm = comm or communication()
     spills = SpillField(spec["spills"])
+    walls = tuple(tuple(o) for o in spec.get("obstacles", ()))  # each robot's sensor sees them
     x = [np.array(z, dtype=float) for z in spec["initials"]]
     worlds, agents, planners = [], [], []
     for i in range(2):
@@ -912,6 +1255,7 @@ def execute(
         worlds.append(w)
         agents.append(learner(spec, i, cfg, x[i], comm, "frozen" if arm in FROZEN else "full"))
         planners.append(Planner(spec, i, approach, cfg.sensor_radius))
+    carried = None if carry is None else carry_in(carry, spec, agents, planners)
     centres = grid(spec)
     floor = floor_mask(spec)  # the cells to cover: every one but a blocked block's
     brush = spec["coverage"]["brush"]
@@ -922,6 +1266,7 @@ def execute(
     yielder = 1 - spec["cleaner"]
     records, samples, updates, observations = [[], []], [[], []], [[], []], [[], []]
     sent = [dict(payload=0, status=0, ack=0, coverage=0) for _ in range(2)]
+    told = [0, 0]  # bytes each robot sent telling the other its goal when they met (give way)
     packets, events, coverage_events, queues = [], [], [], [[], []]
 
     def spent(i):
@@ -1114,11 +1459,17 @@ def execute(
                     kind="sent", time=now, sender=i, receiver=j, packet=m.identity, bytes=m.bytes()
                 )
             )
-        sensed = [other_robot(x[i], x[1 - i], cfg.sensor_radius, cfg) for i in range(2)]
+        sensed = [other_robot(x[i], x[1 - i], cfg.sensor_radius, cfg, walls) for i in range(2)]
         for i in range(2):
             planners[i].see(x[1 - i] if sensed[i] is not None else None)
-        if max(held) >= HELD[0] and planners[yielder].giving_way is None and not done[yielder]:
-            planners[yielder].give_way(agents[yielder], x[yielder], now)
+        if max(held) >= HELD[0] and not done[yielder] and not any(p.giving_way for p in planners):
+            # the two tell each other their goals; the avoider gives way, clear of the cleaner's
+            # route, and with no way out (deeper in an aisle than the cleaner's goal) the cleaner
+            # does, clear of the avoider's
+            goals = [planners[i].goal for i in range(2)]
+            for i in range(2):
+                told[i] += len(json.dumps(dict(goal=goals[i], time=now)).encode())
+            give_way_turn(planners, agents, x, now, yielder, done, goals)
             held = [0, 0]
         for i in range(2):
             a = agents[i]
@@ -1232,6 +1583,7 @@ def execute(
                 bytes=sent[i],
                 idle_seconds=planners[i].idle,
                 gave_way=[list(g) for g in planners[i].gave_way],
+                give_way_bytes=told[i],
                 claims_lapsed=[[t, claim] for t, claim in planners[i].lapsed],
                 wet_seconds=wet_time[i],
                 max_energy_residual=max(
@@ -1271,6 +1623,9 @@ def execute(
         "at a wall hit or a contact (centres under 0.6 m), or at the horizon; each robot's safety "
         "layer avoids the other once sensed (1.25 m); no contact dynamics",
     )
+    if carry is not None:
+        record["carried"] = carried
+        record["carry"] = carry_out(spec, agents, first, now)
     record["metrics"] = metrics(record)
     return record
 
@@ -1527,6 +1882,7 @@ def _metrics(record):
         ),
         avoiding=avoiding,
         gave_way=sum(len(a.get("gave_way", ())) for a in record["agents"]),
+        bytes_give_way=sum(a.get("give_way_bytes", 0) for a in record["agents"]),
         max_energy_residual=max(a["max_energy_residual"] for a in record["agents"]),
     )
     return out
@@ -1667,9 +2023,10 @@ COLUMNS = (
     ("contacts", "robots touched (share)", lambda m: float(m.get("contacts", 0))),
     ("closest", "closest approach (m)", lambda m: number(m.get("closest"))),
     ("avoiding", "avoiding the other robot (s, both)", lambda m: float(sum(m.get("avoiding", ())))),
-    ("gave_way", "times the avoider gave way", lambda m: float(m.get("gave_way", 0))),
+    ("gave_way", "times a robot gave way", lambda m: float(m.get("gave_way", 0))),
     ("bytes_coverage", "coverage bytes", lambda m: float(m["bytes_coverage"])),
     ("bytes_field", "field bytes", lambda m: float(m["bytes_field"])),
+    ("bytes_give_way", "give-way bytes", lambda m: float(m.get("bytes_give_way", 0))),
 )
 
 PRECISE = (

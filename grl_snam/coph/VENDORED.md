@@ -15,7 +15,7 @@ graded hazards. The copy is kept in sync with upstream by re-vendoring and by th
 The copied files keep upstream's formatting and names, so that re-syncing is a mechanical diff.
 black and ruff skip them (`pyproject.toml` lists them). `__init__.py`, `results.py`, `feed.py`,
 `timeline.py`, `runfile.py`, `allocation.py`, `coverage_demo.py`, `coverage_reference.py`,
-`coverage_ladder.py` and `floor.py` are GRL-SNAM's own code and are linted.
+`coverage_ladder.py`, `coverage_series.py` and `floor.py` are GRL-SNAM's own code and are linted.
 
 ## What was copied
 
@@ -78,6 +78,15 @@ the crossing demo's doors. `coverage_demo.py` takes the floor (`--floor`) and ad
 whose learners run in the vendored `Learner`'s existing `mode="frozen"`. `coverage_reference.py`
 plans full-knowledge coverage (greedy, and the min-max two-route travelling-salesman problem), and
 `coverage_ladder.py` runs every floor and reports. None of this changes a vendored module.
+
+**Demo 2c's episode series** (GRL-SNAM code; step 2 of the plan for Dr. Bajaj's ask, learning
+across episodes): `coverage_series.py` runs episodes one after another, each starting
+from one kind of state the episode before ended with. `coverage_demo.execute` takes a `carry`
+(`carry_in`, `carry_out`): a learner's policy and damping, its route-field cells
+(`TerrainLearner.local_cells`, each kept with its age), or the coverage layer's division of labour
+(`Planner.set_prior`). It sets the attributes a learner already has, on a learner built as before,
+so no vendored module changes. Without a `carry` an episode is as it was. The results are in
+[`docs/coph-series/`](../../docs/coph-series/README.md).
 
 This is 25 of upstream's 120 modules. It is more than the roadmap's estimate of about 15 because
 the demos call into `staggered_demo`, `cooperative_evaluation`, `maze_family`, `terrain_warning`,
@@ -182,7 +191,7 @@ Every change carries a `grl_snam.coph:` comment in the code.
     - In demo 2c's topology ladder (2026-12-11), that happened in 62 stalls: 48 of the 63 timeouts.
       Replaying the router at each one, the unsnapped waypoint was clear every time, and the robot
       was at least 0.20 m from any wall. With the fix, the walled floors ran again (2026-12-12): no
-      stall began with no way on, and the timeouts fell to 29 (`docs/coph-ladder/`).
+      stall began with no way on, and the timeouts fell to 29 (`docs/coph-ladder/router-fix/`).
     - With the optional navigation-context key `route_snap_fallback` set, a failed check tries the
       four corners of the waypoint's 0.1 m grid cell, nearest first, and then the waypoint itself.
       It takes the first one that passes both checks. If none does, the router still returns
@@ -196,6 +205,56 @@ Every change carries a `grl_snam.coph:` comment in the code.
       same key, also off by default (transfix/libcvc#1857).
     - Upstream still snaps this way at main d7829ec (2026-12-05). If a re-sync brings an upstream
       fix, re-run demo 2c's ladder with it and drop this change if the stalls stay gone.
+
+12. **`navigation.guarded_control`: a demo may have the step guard check a wall along the braking
+    path.** As vendored, the step's end must clear each wall (a slab) by the 0.17 m clearance plus
+    the stopping distance, all round. A robot already at the clearance then cannot move along the
+    wall either, since every step it could take ends within that distance, and it brakes at every
+    step.
+    - In demo 2c's topology ladder (2026-12-12), the other robot pushed a robot to a wall's
+      clearance, and the guard then held it there for good: 4 of the 29 timeouts, on the aisles
+      and in the rooms (one 0.1703 m from the end of a doorway's wall, for 164 s).
+    - With the optional navigation-context key `guard_brake_path` set, a wall must instead clear
+      the swept step (as before) and the straight braking path after it, which runs along the
+      velocity for the stopping distance. That is how change 10 checks another robot's disc. The
+      robot may slide along a wall at the clearance, never come closer to it. The braking path is
+      straight because the braking force and the damping both act along the velocity.
+    - `coverage_demo.FloorLearner` sets the key when it is built, with `route_snap_fallback`, so its
+      stage entries, replays and stage predictions guard the same way as the robot. The key is in
+      no packet.
+    - With the key unset (every other demo, the goldens and the C++ port's parity cases), the guard
+      is unchanged. libcvc's `cvc::nav` has the same key, also off by default
+      (transfix/libcvc#1930). Tests:
+      `tests/test_coph_coverage_ladder.py::test_a_robot_at_a_walls_clearance_may_slide_along_it`
+      and `::test_only_demo_2cs_learners_turn_on_the_snap_fallback`.
+    - Upstream checks walls this way at main d7829ec (2026-12-05). If a re-sync brings an upstream
+      change, re-run demo 2c's ladder with it and drop this change if the stalls stay gone.
+
+13. **`maze_learning.maze_route`: a demo may let the router link a robot outside the corridor back
+    to the network.** The router links the robot to a node only if the whole line to it stays
+    within the corridor (0.85 m of a lane) less the 0.17 m clearance, and it checks its waypoint
+    the same way. Demo 2c's floors have no outer walls: the lanes end 0.5 m inside the floor's
+    edge, and nothing keeps a robot inside the corridor but its own route.
+    - In demo 2c's topology ladder (2026-12-17, after changes 11 and 12), the other robot's disc
+      pushed the cleaner (its step guard's projection) 0.17 m past the islands floor's top edge,
+      0.67 m from the nearest lane. With no node it could link to, the router found no route at
+      every step, and the cleaner braked from 75 s to the 300 s horizon (seed 81004, learning off).
+    - With the optional navigation-context key `route_rejoin` set, a robot that links to no node
+      and is past the corridor's edge (more than 0.65 m from the network) gets a second pass. It
+      allows the robot's own distance from the network plus 0.03 m (the sampling's padding)
+      instead of the corridor less the clearance, both for the links and for the route's later
+      checks. So the robot heads back in and never further out. Walls are checked as before.
+    - `coverage_demo.FloorLearner` sets the key when it is built, with the other two. The key is
+      in no packet.
+    - With the key unset (every other demo, the goldens and the C++ port's parity cases), the
+      router is unchanged, and with it set it is unchanged for a robot inside the corridor. Tests:
+      `tests/test_coph_coverage_ladder.py::test_a_robot_pushed_past_the_corridors_edge_routes_back_in`,
+      `::test_a_robot_inside_the_corridor_routes_as_vendored` and
+      `::test_only_demo_2cs_learners_turn_on_the_snap_fallback`. libcvc's `cvc::nav` has the same
+      key, also off by default (transfix/libcvc#1930).
+    - Upstream links the start this way at main d7829ec (2026-12-05). If a re-sync brings an
+      upstream change, re-run demo 2c's ladder with it and drop this change if the stalls stay
+      gone.
 
 The entry point is `grl-snam coph crossing|hazard --out DIR [--seeds N] [--steps N] [--workers N]
 [--summary-only]` in `grl_snam/cli.py`. `--seeds N` runs the first N seeds counted from the

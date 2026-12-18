@@ -314,7 +314,8 @@ A field packet that the receiver's learner accepts tells its planner of wet floo
 
 ### What it measured
 
-Every arm ran on 10 paired seeds (81000–81009), 60 episodes in all. A seed gives every arm the
+Every arm ran on 10 paired seeds (81000–81009), 60 episodes in all, on the code of
+[the topology ladder's results](coph-ladder/README.md) (2026-12-18). A seed gives every arm the
 same spills, starts and sensor noise, so on any seed the difference between two arms is the arms'
 alone. Each cell below is the mean over the seeds, with a 95 % t interval.
 - **done**: the task finished within 300 s.
@@ -328,24 +329,24 @@ alone. Each cell below is the mean over the seeds, with a 95 % t interval.
 
 | arm | done | task (s) | covered (s) | last spill cleaned (s) | spill known after (s) | spill cleaned after (s) | overlap | efficiency | idle, cleaner (s) | idle, avoider (s) | coverage kB | field kB |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| `off` | 10/10 | 137.1 ± 11.6 | 134.2 ± 13.5 | 115.8 ± 19.3 | 32.7 ± 11.1 | 36.8 ± 11.1 | 70% ± 11 | 0.59 ± 0.04 | 0.0 ± 0.0 | 0.0 ± 0.0 | 0 ± 0 | 0 ± 0 |
-| `coverage` | 10/10 | 127.7 ± 23.4 | 92.0 ± 8.6 | 123.9 ± 26.6 | 34.9 ± 12.1 | 39.1 ± 12.2 | 31% ± 12 | 0.78 ± 0.07 | 38.7 ± 21.0 | 40.6 ± 25.8 | 62 ± 11 | 0 ± 0 |
-| `coverage_field` | 10/10 | 112.2 ± 24.4 | 99.7 ± 6.1 | 96.9 ± 29.4 | 16.3 ± 8.9 | 27.9 ± 9.8 | 26% ± 13 | 0.81 ± 0.07 | 17.3 ± 22.3 | 14.4 ± 27.3 | 54 ± 12 | 3738 ± 833 |
-| `vtask_off` | 10/10 | 151.2 ± 12.9 | 151.2 ± 12.9 | 110.7 ± 14.4 | 32.5 ± 8.5 | 38.1 ± 8.4 | 78% ± 10 | 0.56 ± 0.03 | 0.0 ± 0.0 | 0.8 ± 1.5 | 0 ± 0 | 0 ± 0 |
-| `vtask_coverage` | 10/10 | 120.9 ± 14.0 | 105.1 ± 8.8 | 115.3 ± 16.6 | 35.3 ± 8.5 | 39.7 ± 8.8 | 26% ± 10 | 0.80 ± 0.06 | 13.9 ± 15.8 | 20.4 ± 16.0 | 56 ± 7 | 0 ± 0 |
-| `vtask_coverage_field` | 10/10 | 109.4 ± 7.1 | 105.0 ± 10.8 | 97.1 ± 11.2 | 12.9 ± 4.4 | 33.1 ± 8.1 | 21% ± 3 | 0.83 ± 0.02 | 0.6 ± 1.2 | 10.6 ± 8.1 | 51 ± 3 | 3683 ± 372 |
+| `off` | 10/10 | 150.3 ± 15.1 | 150.3 ± 15.1 | 126.8 ± 19.8 | 36.5 ± 9.6 | 41.6 ± 9.8 | 79% ± 12 | 0.56 ± 0.04 | 0.0 ± 0.0 | 0.4 ± 1.0 | 0 ± 0 | 0 ± 0 |
+| `coverage` | 10/10 | 113.8 ± 22.2 | 89.9 ± 5.9 | 107.6 ± 25.4 | 28.7 ± 11.6 | 33.6 ± 11.5 | 25% ± 12 | 0.81 ± 0.07 | 28.6 ± 21.8 | 28.4 ± 24.6 | 55 ± 11 | 0 ± 0 |
+| `coverage_field` | 10/10 | 117.9 ± 25.8 | 101.3 ± 7.2 | 98.7 ± 32.4 | 17.2 ± 10.5 | 28.2 ± 11.5 | 29% ± 13 | 0.79 ± 0.07 | 20.5 ± 24.6 | 21.6 ± 27.1 | 57 ± 12 | 3922 ± 843 |
+| `vtask_off` | 10/10 | 152.2 ± 20.9 | 152.2 ± 20.9 | 119.7 ± 23.2 | 32.5 ± 8.5 | 44.4 ± 17.3 | 75% ± 9 | 0.57 ± 0.03 | 0.3 ± 0.6 | 4.1 ± 9.3 | 0 ± 0 | 0 ± 0 |
+| `vtask_coverage` | 10/10 | 116.7 ± 14.7 | 102.0 ± 6.9 | 111.9 ± 18.0 | 34.1 ± 8.0 | 38.4 ± 8.3 | 28% ± 10 | 0.79 ± 0.06 | 12.7 ± 15.6 | 26.2 ± 14.0 | 54 ± 7 | 0 ± 0 |
+| `vtask_coverage_field` | 10/10 | 106.9 ± 8.4 | 103.2 ± 9.6 | 91.8 ± 12.3 | 14.0 ± 5.4 | 30.7 ± 8.8 | 25% ± 7 | 0.81 ± 0.05 | 0.9 ± 2.0 | 8.1 ± 8.2 | 50 ± 4 | 3639 ± 401 |
 
 | difference, same seed | task (s) | covered (s) | last spill cleaned (s) | spill known after (s) | spill cleaned after (s) | overlap | efficiency | idle, cleaner (s) | idle, avoider (s) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| `coverage` − `off` | -9.3 ± 19.5 | -42.2 ± 14.4 | +8.2 ± 17.9 | +2.2 ± 7.1 | +2.3 ± 7.1 | -40% ± 12 | +0.18 ± 0.07 | +38.7 ± 21.0 | +40.6 ± 25.8 |
-| `coverage_field` − `coverage` | -15.5 ± 18.9 | +7.7 ± 8.9 | -27.1 ± 24.2 | -18.6 ± 11.7 | -11.3 ± 9.8 | -5% ± 7 | +0.03 ± 0.04 | -21.4 ± 14.1 | -26.3 ± 24.8 |
-| `coverage_field` − `off` | -24.8 ± 24.8 | -34.5 ± 15.8 | -18.9 ± 29.9 | -16.4 ± 13.9 | -9.0 ± 13.3 | -45% ± 15 | +0.22 ± 0.07 | +17.3 ± 22.3 | +14.4 ± 27.3 |
-| `vtask_coverage` − `vtask_off` | -30.4 ± 22.1 | -46.2 ± 14.0 | +4.6 ± 22.4 | +2.8 ± 7.4 | +1.6 ± 7.7 | -53% ± 16 | +0.24 ± 0.08 | +13.9 ± 15.8 | +19.5 ± 16.4 |
-| `vtask_coverage_field` − `vtask_coverage` | -11.5 ± 19.1 | -0.1 ± 11.4 | -18.1 ± 21.2 | -22.5 ± 9.6 | -6.6 ± 8.9 | -5% ± 12 | +0.02 ± 0.08 | -13.4 ± 15.9 | -9.8 ± 18.5 |
-| `vtask_coverage_field` − `vtask_off` | -41.9 ± 15.2 | -46.3 ± 17.4 | -13.6 ± 15.9 | -19.7 ± 9.7 | -5.0 ± 7.8 | -57% ± 11 | +0.26 ± 0.04 | +0.6 ± 1.2 | +9.7 ± 7.6 |
-| `vtask_off` − `off` | +14.2 ± 20.1 | +17.1 ± 22.7 | -5.1 ± 18.6 | -0.2 ± 12.7 | +1.3 ± 13.8 | +8% ± 16 | -0.03 ± 0.06 | 0.0 ± 0.0 | +0.8 ± 1.5 |
-| `vtask_coverage` − `coverage` | -6.9 ± 32.0 | +13.1 ± 12.0 | -8.7 ± 35.7 | +0.5 ± 16.6 | +0.6 ± 17.0 | -5% ± 18 | +0.03 ± 0.11 | -24.8 ± 28.0 | -20.2 ± 33.9 |
-| `vtask_coverage_field` − `coverage_field` | -2.8 ± 23.1 | +5.3 ± 15.2 | +0.3 ± 25.7 | -3.4 ± 8.7 | +5.3 ± 9.3 | -4% ± 14 | +0.02 ± 0.08 | -16.8 ± 22.6 | -3.8 ± 30.6 |
+| `coverage` − `off` | -36.5 ± 25.8 | -60.4 ± 16.8 | -19.2 ± 30.7 | -7.8 ± 13.2 | -8.1 ± 13.4 | -54% ± 18 | +0.25 ± 0.09 | +28.6 ± 21.8 | +27.9 ± 24.9 |
+| `coverage_field` − `coverage` | +4.1 ± 20.5 | +11.4 ± 6.1 | -9.0 ± 27.0 | -11.5 ± 11.8 | -5.3 ± 11.2 | +4% ± 8 | -0.02 ± 0.05 | -8.1 ± 18.2 | -6.8 ± 24.0 |
+| `coverage_field` − `off` | -32.4 ± 30.1 | -49.0 ± 18.0 | -28.1 ± 34.0 | -19.3 ± 14.7 | -13.4 ± 14.7 | -50% ± 17 | +0.22 ± 0.08 | +20.5 ± 24.6 | +21.1 ± 27.2 |
+| `vtask_coverage` − `vtask_off` | -35.5 ± 30.0 | -50.1 ± 23.7 | -7.7 ± 36.6 | +1.6 ± 8.9 | -6.0 ± 20.4 | -47% ± 15 | +0.21 ± 0.08 | +12.4 ± 15.8 | +22.0 ± 19.7 |
+| `vtask_coverage_field` − `vtask_coverage` | -9.8 ± 19.0 | +1.1 ± 6.3 | -20.1 ± 19.1 | -20.1 ± 7.8 | -7.7 ± 6.3 | -3% ± 14 | +0.02 ± 0.09 | -11.8 ± 16.2 | -18.0 ± 14.7 |
+| `vtask_coverage_field` − `vtask_off` | -45.3 ± 24.1 | -49.0 ± 23.7 | -27.9 ± 29.0 | -18.6 ± 6.3 | -13.7 ± 19.6 | -50% ± 11 | +0.23 ± 0.05 | +0.6 ± 2.1 | +4.0 ± 13.9 |
+| `vtask_off` − `off` | +1.9 ± 21.5 | +1.9 ± 21.5 | -7.1 ± 27.7 | -3.9 ± 11.7 | +2.8 ± 21.5 | -4% ± 15 | +0.01 ± 0.05 | +0.3 ± 0.6 | +3.7 ± 9.5 |
+| `vtask_coverage` − `coverage` | +2.9 ± 26.6 | +12.1 ± 11.4 | +4.3 ± 32.8 | +5.4 ± 12.9 | +4.8 ± 13.4 | +3% ± 16 | -0.02 ± 0.10 | -16.0 ± 26.9 | -2.2 ± 32.2 |
+| `vtask_coverage_field` − `coverage_field` | -11.0 ± 27.4 | +1.9 ± 14.9 | -6.8 ± 29.9 | -3.3 ± 12.6 | +2.4 ± 12.3 | -4% ± 15 | +0.02 ± 0.09 | -19.7 ± 25.1 | -13.4 ± 26.9 |
 
 The robots' avoidance of each other, per arm:
 - **contacts**: episodes in which the robots touched (centres under 0.6 m), which ends the episode
@@ -358,67 +359,78 @@ The robots' avoidance of each other, per arm:
 
 | arm | contacts | closest approach, mean (m) | closest approach, least (m) | avoiding (s, both) | gave way |
 |---|---:|---:|---:|---:|---:|
-| `off` | 0/10 | 0.99 ± 0.12 | 0.75 | 3.2 ± 3.0 | 0.0 ± 0.0 |
-| `coverage` | 0/10 | 1.01 ± 0.26 | 0.74 | 5.1 ± 3.6 | 0.1 ± 0.2 |
-| `coverage_field` | 0/10 | 1.05 ± 0.19 | 0.80 | 3.6 ± 3.8 | 0.1 ± 0.2 |
-| `vtask_off` | 0/10 | 0.94 ± 0.14 | 0.72 | 12.1 ± 10.4 | 0.2 ± 0.3 |
-| `vtask_coverage` | 0/10 | 0.83 ± 0.05 | 0.75 | 14.5 ± 8.0 | 0.2 ± 0.3 |
-| `vtask_coverage_field` | 0/10 | 0.93 ± 0.09 | 0.80 | 8.7 ± 8.1 | 0.1 ± 0.2 |
+| `off` | 0/10 | 0.91 ± 0.11 | 0.72 | 10.0 ± 9.3 | 0.1 ± 0.2 |
+| `coverage` | 0/10 | 1.29 ± 0.40 | 0.79 | 3.0 ± 3.0 | 0.0 ± 0.0 |
+| `coverage_field` | 0/10 | 1.00 ± 0.17 | 0.77 | 5.4 ± 4.1 | 0.1 ± 0.2 |
+| `vtask_off` | 0/10 | 0.95 ± 0.14 | 0.73 | 15.4 ± 20.8 | 0.4 ± 0.9 |
+| `vtask_coverage` | 0/10 | 0.87 ± 0.06 | 0.75 | 11.0 ± 6.1 | 0.1 ± 0.2 |
+| `vtask_coverage_field` | 0/10 | 1.04 ± 0.31 | 0.72 | 9.2 ± 8.3 | 0.1 ± 0.2 |
 
 What it shows:
 - **Every episode did the task, and the robots never touched.** All 60 finished within 300 s,
   with no wall hit and no contact. The robots' centres came no closer than 0.72 m (they touch under
-  0.6 m), and the avoider gave way in 7 of the 60 episodes (once in each). Every step's energy
-  residual is below 1e-15. The avoider spent no time on wet floor in five arms, and 9 s and 0.5 s
-  in two `vtask_coverage` episodes: it senses a spill from 1.25 m away and routes round it, told or
-  not.
-- **Shared coverage splits the floor, but slows spill finding** (above CoPH, `coverage` against
-  `off`). The floor is covered 42 ± 14 s sooner, overlap falls from 70 % to 31 %, and efficiency
-  rises from 0.59 to 0.78. The task time is 9 ± 20 s sooner, which 10 seeds do not resolve. Each
-  robot now covers about half the floor, so a spill that appears in the avoider's half after the
-  cleaner has left is not seen by the cleaner until it patrols. The robots idle about 40 s each,
-  and the last spill is cleaned 8 s later on average than with no communication.
-- **CoPH's spill field finds spills sooner** (`coverage_field` against `coverage`).
-  - The cleaner learns of a spill 19 ± 12 s sooner (16 s after it appears instead of 35), cleans
-    it 11 ± 10 s sooner, and idles 21 s less.
-  - The task takes 112 s, 25 ± 25 s sooner than with no communication (137 s), an interval that
-    only just excludes zero. Against shared coverage alone (128 s) the gain, −16 ± 19 s, is not
-    resolved.
-  - One seed goes the other way. On 81001 the last spill appeared in the corner block at (0, 5)
-    soon after a robot had swept it, so that block was among the last to be patrolled again. The
-    avoider found the spill at 179 s, and the task took 207 s, 60 s longer than with no
-    communication.
-  - The floor is covered 8 ± 9 s later, as the cleaner leaves its lane for spills sooner, which
-    10 seeds do not resolve.
-- **Coverage in V_task shows the same pattern.**
-  - With nothing shared, the step-by-step descent covers the floor 17 ± 23 s more slowly than the
-    planner's lane runs, which 10 seeds do not resolve. Its target is always the nearest uncovered
-    block, so the pull on the robot stays weak.
-  - With coverage and the field shared, the task takes 109 s, 42 ± 15 s sooner than with nothing
-    shared. The field's gain over shared coverage alone (−11 ± 19 s) is not resolved.
+  0.6 m), and the avoider gave way in 5 of the 60 episodes. Every step's energy residual is below
+  1e-15. The avoider spent no time on wet floor in four arms, and 0.5–4.3 s in four episodes of
+  the two V_task arms that share coverage: it senses a spill from 1.25 m away and routes round it,
+  told or not.
+- **Shared coverage carries the gain** (above CoPH, `coverage` against `off`). The floor is
+  covered 60 ± 17 s sooner, overlap falls from 79 % to 25 %, and efficiency rises from 0.56 to
+  0.81. The task takes 114 s against 150 s, 37 ± 26 s sooner. Each robot now covers about half
+  the floor and then idles, about 28 s each, patrolling for spills. Spills are found no later:
+  the cleaner learns of one 8 ± 13 s sooner, which 10 seeds do not resolve.
+- **CoPH's spill field finds spills sooner, but no longer shortens the task** (`coverage_field`
+  against `coverage`).
+  - Above CoPH the cleaner learns of a spill 12 ± 12 s sooner (17 s after it appears instead of
+    29), an interval that only just includes zero. In V_task it is 20 ± 8 s sooner (14 s against
+    34), which 10 seeds resolve.
+  - The task time is not: +4 ± 21 s above CoPH and −10 ± 19 s in V_task. Above CoPH the floor is
+    covered 11 ± 6 s later, as the cleaner leaves its lane for spills sooner.
+  - Coverage and the field together are still 32 ± 30 s sooner than with nothing shared above
+    CoPH (118 s against 150 s), an interval that only just excludes zero, and 45 ± 24 s sooner in
+    V_task (107 s against 152 s).
+  - Two seeds are slow above CoPH. On 81001 a spill appeared in the corner block at (0, 5) soon
+    after a robot had swept it, and was found 134 s after it appeared with coverage alone and
+    135 s with the field: the task took 184 and 206 s. On 81004, with the field, the third spill
+    was found 108 s after it appeared, and the task took 156 s.
+- **In V_task, the same pattern.** With nothing shared, the step-by-step descent takes as long as
+  the planner's lane runs (2 ± 22 s apart). With coverage shared it is 36 ± 30 s sooner, and
+  with the field as well 45 ± 24 s sooner.
 - **At equal sharing, the two approaches are not told apart by 10 seeds.** With coverage and the
-  field, the task time differs by 3 ± 23 s, and the overlap is 21 % (V_task) against 26 % (above
+  field, the task time differs by 11 ± 27 s, and the overlap is 25 % (V_task) against 29 % (above
   CoPH). The planner's claims did not cut overlap below what a shared map alone gives.
 - **Avoiding each other.** With the other robot in range, the robots' safety layers changed their
-  commands for 3–15 s an episode on average (both robots together), most in the V_task arms. The
-  closest approach in an arm averaged 0.83–1.05 m.
-- **Bytes.** The coverage messages come to 51–62 kB an episode for both robots. CoPH's field
-  packets come to about 3.7 MB, some 70 times more. No byte budget was set; see
+  commands for 3–15 s an episode on average (both robots together). One `vtask_off` episode
+  (81005) spent 95 s at it and gave way 4 times; it took 225 s. The closest approach in an arm
+  averaged 0.87–1.29 m.
+- **Bytes.** The coverage messages come to 50–57 kB an episode for both robots. CoPH's field
+  packets come to 3.6–3.9 MB, some 70 times more. No byte budget was set; see
   [Byte budgets](#byte-budgets) for what one costs.
-- **The gate rejects here.** The validation gate rejected 41–126 updates an arm (1–5 %), where
+- **The gate rejects here.** The validation gate rejected 44–91 updates an arm (1–4 %), where
   demo 2a's episodes kept every update. A spill that appears raises the held-out field loss.
+- **What changed since the 2026-12-09 run.** These runs are on the code of
+  [the topology ladder's results](coph-ladder/README.md): the router's fallback and rejoin, the
+  step guard's braking path, giving way along the lanes and the spill-sensing fixes. Paired with
+  that run on the same seed:
+  - `off` takes 13 ± 11 s longer. As on
+    [the ladder's open floor](coph-ladder/README.md#what-it-shows), with no messages the avoider
+    keeps the nodes of a spill the cleaner has cleaned wet, and leaves that floor to the cleaner.
+  - `coverage` is 14 ± 20 s sooner, most of it on two seeds (81000 and 81004, 72 and 55 s
+    sooner), where the cleaner now finds the third spill 93 and 67 s sooner. `coverage_field` is
+    6 ± 10 s slower; on 81004 its third spill is found 40 s later.
+  - The V_task arms are within 5 s on average.
+  - So the field's earlier gain over coverage alone above CoPH (−16 ± 19 s, never resolved) is
+    gone: shared coverage now finds those spills without it.
 - **What counts as a patrol visit matters.** A patrol goal used to count as reached 0.3 m from its
   node. A robot that came in at an angle then turned back with a far cell unswept, so the block
-  stayed the oldest and the robot came back to it. In the same 60 episodes run under that rule,
-  it happened at 61 of the 99 patrol goals reached. Requiring the block to be swept again changed
-  15 of the 40 episodes that share coverage, and none of those with nothing shared, where no robot
-  patrols. Shared coverage alone above CoPH got 9 ± 15 s faster, and the field's gain over it
-  shrank from −29 ± 25 s to −16 ± 19 s.
+  stayed the oldest and the robot came back to it. In the 2026-12-09 run under that rule, it
+  happened at 61 of the 99 patrol goals reached. Requiring the block to be swept again changed 15
+  of the 40 episodes that share coverage, and none of those with nothing shared, where no robot
+  patrols.
 
 Ten paired seeds is five times the reference's crossing protocol (2 seeds). It resolves the main
 effects:
-- shared coverage on time to cover and overlap;
-- the field on spill detection and idle time;
+- shared coverage on time to cover, overlap and task time;
+- the field on spill detection in V_task (above CoPH only just not);
 - coverage and the field together against communication off: in V_task clearly, above CoPH only
   just.
 
@@ -443,7 +455,7 @@ counted as CoPH counts them: everything it sends, field payload, status, acks an
   main runs no claim lapses.
 
 The budgets are 1 MB, 240 kB (the staggered demo's default), 60 kB and 15 kB a robot. With the field
-a robot sends 1.5–3.6 MB unbudgeted, so every budget binds. Coverage alone sends 21–45 kB a robot,
+a robot sends 1.4–3.5 MB unbudgeted, so every budget binds. Coverage alone sends 21–45 kB a robot,
 so its arms ran at 15 kB only. Each budget ran on the 10 seeds above, 100 episodes in all.
 - **task (s)**: over the episodes that finished.
 - **vs unbudgeted** and **vs off**: the paired difference against the same seed's episode in the
@@ -456,74 +468,70 @@ so its arms ran at 15 kB only. Each budget ran on the 10 seeds above, 100 episod
 
 | arm | budget | done | task (s) | vs unbudgeted (s) | vs off (s) | covered (s) | spill known after (s) | sent (kB) | field stopped (s) | coverage stopped (s) | claim lapsed (s) |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| `coverage` | none | 10/10 | 128 ± 23 | | -9 ± 20 | 92 ± 9 | 35 ± 12 | 30.8 ± 5.6 | - | - | - |
-| `coverage` | 15 kB | 10/10 | 132 ± 44 | +5 ± 30 | -5 ± 40 | 94 ± 9 | 37 ± 15 | 14.9 | - | 62 (20) | 64 (20) |
-| `coverage_field` | none | 10/10 | 112 ± 24 | | -25 ± 25 | 100 ± 6 | 16 ± 9 | 1896 ± 422 | - | - | - |
-| `coverage_field` | 1 MB | 10/10 | 128 ± 47 | +15 ± 26 | -9 ± 46 | 95 ± 6 | 24 ± 18 | 993 ± 10 | 62 (20) | 73 (15) | 72 (13) |
-| `coverage_field` | 240 kB | 10/10 | 132 ± 16 | +20 ± 28 | -5 ± 16 | 118 ± 11 | 33 ± 9 | 239.9 | 16 (20) | 29 (20) | 31 (20) |
-| `coverage_field` | 60 kB | 10/10 | 131 ± 19 | +19 ± 32 | -6 ± 23 | 121 ± 14 | 29 ± 12 | 59.9 | 5 (20) | 19 (20) | 21 (20) |
-| `coverage_field` | 15 kB | 10/10 | 135 ± 12 | +23 ± 25 | -2 ± 19 | 130 ± 11 | 30 ± 12 | 14.9 | 2 (20) | 13 (20) | 15 (20) |
-| `vtask_coverage` | none | 10/10 | 121 ± 14 | | -30 ± 22 | 105 ± 9 | 35 ± 9 | 28.2 ± 3.3 | - | - | - |
-| `vtask_coverage` | 15 kB | 10/10 | 145 ± 32 | +24 ± 21 | -6 ± 40 | 114 ± 12 | 42 ± 12 | 14.9 | - | 64 (20) | - |
-| `vtask_coverage_field` | none | 10/10 | 109 ± 7 | | -42 ± 15 | 105 ± 11 | 13 ± 4 | 1867 ± 187 | - | - | - |
-| `vtask_coverage_field` | 1 MB | 10/10 | 118 ± 11 | +9 ± 9 | -33 ± 16 | 115 ± 14 | 16 ± 6 | 997 ± 6 | 62 (20) | 85 (17) | - |
-| `vtask_coverage_field` | 240 kB | 10/10 | 126 ± 12 | +17 ± 15 | -25 ± 20 | 125 ± 13 | 35 ± 8 | 239.9 | 16 (20) | 38 (20) | - |
-| `vtask_coverage_field` | 60 kB | 10/10 | 130 ± 13 | +20 ± 11 | -22 ± 14 | 126 ± 10 | 31 ± 11 | 59.9 | 5 (20) | 20 (20) | - |
-| `vtask_coverage_field` | 15 kB | 10/10 | 128 ± 13 | +18 ± 16 | -23 ± 9 | 127 ± 14 | 28 ± 6 | 14.9 | 2 (20) | 13 (20) | - |
+| `coverage` | none | 10/10 | 114 ± 22 |  | -36 ± 26 | 90 ± 6 | 29 ± 12 | 27.4 ± 5.3 | - | - | - |
+| `coverage` | 15 kB | 10/10 | 123 ± 41 | +9 ± 24 | -27 ± 43 | 97 ± 12 | 32 ± 15 | 14.9 | - | 60–63 (20) | 63–65 (20) |
+| `coverage_field` | none | 10/10 | 118 ± 26 |  | -32 ± 30 | 101 ± 7 | 17 ± 10 | 1989 ± 428 | - | - | - |
+| `coverage_field` | 1 MB | 10/10 | 127 ± 44 | +9 ± 23 | -23 ± 47 | 100 ± 8 | 23 ± 17 | 995 ± 8 | 52–66 (20) | 60–100 (15) | 62–95 (13) |
+| `coverage_field` | 240 kB | 10/10 | 129 ± 15 | +12 ± 29 | -21 ± 20 | 124 ± 12 | 28 ± 10 | 240 | 16 (20) | 20–62 (20) | 22–65 (20) |
+| `coverage_field` | 60 kB | 10/10 | 127 ± 16 | +9 ± 30 | -23 ± 20 | 124 ± 18 | 28 ± 8 | 59.9 | 5 (20) | 15–23 (20) | 18–25 (20) |
+| `coverage_field` | 15 kB | 10/10 | 133 ± 14 | +15 ± 27 | -18 ± 20 | 124 ± 14 | 30 ± 12 | 14.9 | 2 (20) | 9–14 (20) | 11–16 (20) |
+| `vtask_coverage` | none | 10/10 | 117 ± 15 |  | -36 ± 30 | 102 ± 7 | 34 ± 8 | 27.1 ± 3.5 | - | - | - |
+| `vtask_coverage` | 15 kB | 10/10 | 122 ± 16 | +5 ± 9 | -30 ± 30 | 109 ± 7 | 35 ± 9 | 14.9 | - | 64–66 (20) | - |
+| `vtask_coverage_field` | none | 10/10 | 107 ± 8 |  | -45 ± 24 | 103 ± 10 | 14 ± 5 | 1844 ± 202 | - | - | - |
+| `vtask_coverage_field` | 1 MB | 10/10 | 107 ± 9 | +0 ± 3 | -45 ± 25 | 103 ± 9 | 17 ± 7 | 994 ± 9 | 49–65 (20) | 56–106 (15) | - |
+| `vtask_coverage_field` | 240 kB | 10/10 | 123 ± 10 | +16 ± 12 | -29 ± 24 | 122 ± 10 | 33 ± 10 | 240 | 16 (20) | 27–50 (20) | - |
+| `vtask_coverage_field` | 60 kB | 10/10 | 129 ± 13 | +22 ± 12 | -24 ± 26 | 126 ± 12 | 29 ± 12 | 59.9 | 5 (20) | 16–25 (20) | - |
+| `vtask_coverage_field` | 15 kB | 10/10 | 125 ± 11 | +18 ± 11 | -27 ± 22 | 124 ± 12 | 28 ± 6 | 14.9 | 2 (20) | 9–15 (20) | - |
 
 The field's gain over shared coverage alone, task time on the same seed (at 1 MB to 60 kB the
 coverage arm is unbudgeted, since it never reaches those budgets):
 
 | budget | `coverage_field` − `coverage` (s) | `vtask_coverage_field` − `vtask_coverage` (s) |
 |---|---:|---:|
-| none | -16 ± 19 | -11 ± 19 |
-| 1 MB | -0 ± 35 | -3 ± 23 |
-| 240 kB | +5 ± 24 | +5 ± 18 |
-| 60 kB | +4 ± 29 | +9 ± 21 |
-| 15 kB | +3 ± 43 | -18 ± 38 |
+| none | +4 ± 21 | -10 ± 19 |
+| 1 MB | +13 ± 32 | -9 ± 20 |
+| 240 kB | +16 ± 26 | +6 ± 19 |
+| 60 kB | +13 ± 31 | +12 ± 21 |
+| 15 kB | +10 ± 38 | +3 ± 25 |
 
 What it shows:
 - **Every episode finished, no robot went over its budget, and the robots never touched.** All 100
   episodes did the task within 300 s, with no contact and no wall hit. The robots' centres came no
   closer than 0.72 m, and every step's energy residual is below 1e-15.
 - **The field spends the budget in seconds, and shared coverage stops with it.** A robot's field
-  exchanges stop at 2 s (15 kB), 5 s (60 kB), 16 s (240 kB) and 62 s (1 MB). Its coverage messages
-  stop soon after, at 13, 19–20, 29–38 and 73–85 s. With coverage alone, 15 kB lasts until 62–64 s,
-  so at 15 kB sending the field as well cuts shared coverage short by about 50 s. The floor is then
-  covered 19–30 s later than unbudgeted (same seed) at 240 kB and below in both approaches. At 1 MB
-  10 seeds do not resolve a difference.
-- **Below 1 MB the field's gain is gone.** The spills appear between 8.5 and 59 s.
+  exchanges stop at 2 s (15 kB), 5 s (60 kB), 16 s (240 kB) and 49–66 s (1 MB). Its coverage
+  messages stop soon after, at 9–15, 15–25, 20–62 and 56–106 s (at 1 MB, 15 of the 20 robots
+  reach it). With coverage alone, 15 kB lasts until 60–66 s. At 240 kB and below the floor is then
+  covered at 122–126 s, about 20 s later than unbudgeted, in both approaches. At 1 MB it is not.
+- **Below 1 MB the field finds spills no sooner than coverage alone.** The spills appear between
+  8.5 and 59 s.
   - At 1 MB the field lasts through nearly all of them. In V_task the cleaner learns of a spill
-    16 s after it appears, 3 ± 3 s later than unbudgeted. Above CoPH the mean is 24 s because one
-    spill, 81001's last, is found only at 290 s.
-  - At 240 kB and below it learns of one after 28–35 s, 13–22 s later than unbudgeted on the same
-    seed, and about as late as with shared coverage alone (35 s unbudgeted).
+    17 s after it appears, against 14 s unbudgeted. Above CoPH the mean is 23 s, because one spill,
+    81001's corner spill, is found only 248 s after it appears.
+  - At 240 kB and below it learns of one after 28–33 s, about as late as with shared coverage
+    alone (29 s above CoPH and 34 s in V_task, unbudgeted).
   - The field's gain over coverage alone on the task time is not resolved at any budget, nor
-    unbudgeted: −16 ± 19 s above CoPH and −11 ± 19 s in V_task.
-- **What a budget costs.** In V_task, with coverage and the field, 240 kB and below costs 17–20 s
-  against the unbudgeted run, resolved at each of the three. The arm is still 22–33 s sooner than
-  with nothing shared at every budget. Above CoPH the cost is 15–23 s, not resolved at any budget
-  (the unbudgeted run's own spread is wider, as one seed took 207 s), and no budget is told apart
-  from nothing shared.
+    unbudgeted: from −10 to +16 s.
+- **What a budget costs.** In V_task, with coverage and the field, 240 kB and below costs 16–22 s
+  against the unbudgeted run, resolved at each of the three; 1 MB costs nothing (0 ± 3 s). The arm
+  is still 24–29 s sooner than with nothing shared, resolved at 240 kB and 15 kB, not at 60 kB.
+  Above CoPH the cost is 9–15 s, not resolved at any budget, and only at 240 kB and 60 kB is the
+  arm told apart from nothing shared (21 ± 20 and 23 ± 20 s sooner). Coverage alone at 15 kB costs
+  9 ± 24 s above CoPH and 5 ± 9 s in V_task, neither resolved.
 - **A silent robot's claim lapses.** Once a robot's coverage messages stop, the other drops its
   claim 3 s later (**claim lapsed** above). Kept for good, a claim's blocks were never covered or
-  patrolled by the other robot; before the lapse, 4 of these 100 episodes ran out of time with a
-  spill left there. The lapse has a cost when shared coverage stops early: with the field at
-  15 kB, coverage messages stop at 13 s, and once the claims lapse each robot also covers blocks
-  the other swept after that, which it never heard of. Its overlap rose from 0.51 to 0.61 with the
-  lapse, and the task took 8 ± 8 s longer.
-- **The slowest episode**: `coverage` at 15 kB on 81001, done at 285 s. A spill appeared at 46 s
-  in the corner block at (0, 5), about 15 s after the avoider had swept that block. Patrolling
-  oldest block first, the robots come back to a block swept just before a spill appeared near the
-  end. With this episode counted, coverage alone at 15 kB is 5 ± 40 s sooner than with nothing
-  shared, which 10 seeds do not resolve; over the other nine seeds it is 21 ± 19 s sooner.
-- **What the patrol rule changed.** It changed 9 of the 100 episodes, 7 of them by under 6 s.
-  - 81001, `coverage` at 15 kB, ran out of time before it. From 210 s the cleaner went back and
-    forth between two blocks, each counted as reached with a far cell unswept, and never reached
-    the corner. It now finishes.
-  - 81002, `vtask_coverage` at 15 kB, took 60 s longer (230 s). The avoider sensed its last spill
-    at 163 s, but without the field nothing tells the cleaner of a spill, and its patrol took it
-    elsewhere until 226 s.
+  patrolled by the other robot; before the lapse was added, 4 of these 100 episodes ran out of time
+  with a spill left there. The lapse has a cost when shared coverage stops early: each robot then
+  also covers blocks the other swept after its last message, which it never heard of. When the
+  lapse was added (with the field at 15 kB), overlap rose from 0.51 to 0.61, and the task took
+  8 ± 8 s longer.
+- **The slowest episodes are both on 81001.** A spill appears in the corner block at (0, 5) soon
+  after a robot swept it. Patrolling oldest block first, the robots come back to that block
+  late. With the field at 1 MB above CoPH it is found 248 s after it appears and the task takes
+  299 s, 1 s inside the horizon; with coverage alone at 15 kB, 280 s.
+- **What changed since the 2026-12-09 run.** Paired with that run's episode on the same seed, arm
+  and budget, one change is resolved: `vtask_coverage` at 15 kB is 24 ± 18 s sooner. Every other
+  budgeted arm is within 11 s on average. All 100 episodes finished in both runs.
 
 `grl-snam coph coverage --out DIR --byte-budget B --arms coverage_field,vtask_coverage_field`
 reruns one budget.
@@ -599,32 +607,78 @@ at 0.31 m/s.
 `--arms` and `--seeds` narrow it. `grl-snam coph coverage --floor rooms` runs one floor alone.
 
 **The results** are in [`coph-ladder/`](coph-ladder/README.md), with the tables, the data and a
-drawing of each floor. They take the open floor from the first run (2026-12-11) and the walled floors
-from a re-run with the router's waypoint fix (2026-12-12), 200 episodes in all.
-- In 200 episodes the robots never touched and never hit a wall. Every failure was the 300 s
-  horizon.
-- Episodes done with coverage messages, out of 10:
-
-  | open | island | islands | rooms | aisles |
-  |---|---|---|---|---|
-  | 10 | 10 | 9 | 9 | 4 |
-- Coverage messages cut the time to full coverage by 42-54 s on the open, island, islands and rooms
-  floors. With them, the robots took 1.20-1.45 times as long as the shortest routes there.
-- Freezing CoPH's learners changed nothing measurable within an episode. One of the 50 paired
-  intervals excludes zero, only just, about what chance gives.
-- Field packets cost 58-70 times the bytes of coverage messages, and measurably sped coverage on
+drawing of each floor: 200 episodes in one run (2026-12-18), after demo 2c's give-way, avoidance and
+spill-sensing fixes.
+- In 200 episodes the robots never touched and never hit a wall.
+- 199 finished: every block covered and every spill cleaned within 300 s. The one timeout was on the
+  aisles without coverage messages, with 2 blocks left and no stall. With coverage messages every
+  floor finished 10 of 10.
+- Coverage messages cut the time to full coverage by 51-73 s on every floor. With them, the robots
+  took 1.17-1.50 times as long as the shortest routes.
+- Freezing CoPH's learners left coverage unchanged within an episode. It did put the avoider on wet
+  floor: on the open floor and the island, no avoider with a learner ever stood on it, and with the
+  learners frozen it did for about 3 s an episode.
+- Field packets cost 63-73 times the bytes of coverage messages, and measurably sped coverage on
   no floor.
-- **The router fix.** In the first run ([`coph-ladder/first-run/`](coph-ladder/first-run/README.md)),
+- **Earlier runs.** In the first run ([`coph-ladder/first-run/`](coph-ladder/first-run/README.md)),
   48 of the 63 timeouts on the walled floors came from one step of the vendored router.
   - It snaps its waypoint to a 0.1 m grid. Beside a wall's end, the line to the snapped waypoint
     can pass inside the router's 0.17 m clearance when the waypoint itself was clear.
   - The router then reports no way on, and a robot that has stopped gets that answer for good.
   - With the fix (VENDORED.md's local change 11, turned on only by demo 2c), the router takes a
-    clear corner of the waypoint's grid cell, or the waypoint itself, instead. The walled floors'
-    timeouts fell from 63 to 29, and the router never found no way on.
-- **What still fails.** 23 of the 29 timeouts left are on the aisles. The commonest cause is now
-  the robots holding each other up. In 10, a robot was held back by the other for 10 s or more, and
-  demo 2c's give-way rule (GRL-SNAM's, not CoPH's) did not clear it.
+    clear corner of the waypoint's grid cell, or the waypoint itself, instead. In the re-run
+    ([`coph-ladder/router-fix/`](coph-ladder/router-fix/README.md)) the walled floors' timeouts
+    fell from 63 to 29, and the router never found no way on.
+  - That run's commonest failure was the robots holding each other up. Demo 2c's give-way and
+    avoidance, the step guard at a wall (local change 12), the router off the corridor's edge
+    (local change 13) and the robots' reading of a spill's edge were then fixed, which brought the
+    walled floors' timeouts from 29 to 1.
+
+### Learning across episodes
+
+Every ladder episode starts fresh. A series runs episodes one after another, each starting from
+what the one before it ended with, to see whether a team that carries something forward gets better
+from episode to episode ([`coverage_series.py`](../grl_snam/coph/coverage_series.py)). Each kind of
+state is its own arm, measured against `fresh` on the same episodes:
+
+| arm | carries | between floors |
+|---|---|---|
+| `fresh` | nothing | - |
+| `controller` | each robot's CoPH policy (its risk and barrier weights) and plant damping, as the episode before left them | yes |
+| `field` | each robot's CoPH route field: up to 256 cells of learned risk, 0.2 m apart, that its router prices lanes by | no: its cells are places on one floor |
+| `prior` | the coverage layer's division of labour: which robot covered each block first | yes, less the blocks a floor does not have |
+
+- **Why these three.** CoPH carries nothing across episodes itself. Its exports come only from
+  local measurements and expire after 300 s, and its field is a window of stages about the robot.
+  - The policy and damping are the only learned parameters not tied to a place. They are the
+    robot's own, learned from its own transitions.
+  - The field is carried with its cells' ages, so the robot's own new evidence displaces carried
+    cells first, and they never outrank a measurement.
+  - The division of labour is GRL-SNAM's, not CoPH's. With it, each robot leaves the other's share
+    alone, as it leaves a claim, until its own share has nothing left for it.
+- **What does not carry.** Spills are drawn afresh each episode, so a carried field holds the last
+  episode's hazards. Walls are not carried: the lattice already has them.
+- **Pairing.** A series' first episode carries nothing, so the arms share it. Every arm then sees
+  the same floors and spills in the same order. Each later episode starts from its own arm's episode
+  before. Without a carry, an episode is exactly a ladder episode.
+
+`grl-snam coph series --out DIR --floors rooms --episodes 6` runs 8 series on one floor and writes
+`DIR/SERIES.md`, `DIR/series.json` and learning curves (`DIR/curves/*.svg`). `--floors open island
+islands rooms aisles` walks the ladder, one episode per floor. A run that stops part way resumes.
+
+**The results** are in [`coph-series/`](coph-series/README.md): 8 series of 6 episodes on the rooms
+floor with all four arms, and 8 walks up the ladder with `fresh`, `controller` and `prior`, 272
+episodes in all.
+- Nothing carried makes the team better from episode to episode. No arm's curve falls below
+  `fresh`'s.
+- `controller` changes nothing: in 72 paired episodes it matched `fresh` to 0.12 s. Damping refits
+  to the plant's within two updates of any episode, and the policy hardly moves.
+- `field` makes no measurable difference (0.5 ± 3.4 s on the rooms floor). A robot's own evidence
+  replaces its 256 cells in about 20 s.
+- `prior` costs time: 6.4 ± 10.7 s on the rooms floor, 13.3 ± 13.4 s on the walk and 44 s on the
+  aisles. It also costs episodes: 7 timeouts against 2 for `fresh`. A share fixed from a past
+  episode overrides the split the coverage layer already makes as it goes, and takes robots past
+  each other.
 
 ### On the screen
 
@@ -854,4 +908,5 @@ python examples/ariadne/python/coph.py --headless --frames 600  # no window: the
 | The live parity test, torch against libcvc | [`tests/coph/test_native_parity.py`](../tests/coph/test_native_parity.py) |
 | Demo 2c's tests | [`tests/test_coph_coverage.py`](../tests/test_coph_coverage.py) |
 | Demo 2c's topology ladder: the floors, the references, the runs and the report | [`floor.py`](../grl_snam/coph/floor.py) (`FLOORS`), [`coverage_reference.py`](../grl_snam/coph/coverage_reference.py), [`coverage_ladder.py`](../grl_snam/coph/coverage_ladder.py); tests in [`tests/test_coph_coverage_ladder.py`](../tests/test_coph_coverage_ladder.py) |
+| Demo 2c's episode series: what carries, the runner and the report | [`coverage_series.py`](../grl_snam/coph/coverage_series.py), `carry_in`/`carry_out` and `Planner.set_prior` in [`coverage_demo.py`](../grl_snam/coph/coverage_demo.py); tests in [`tests/test_coph_coverage_series.py`](../tests/test_coph_coverage_series.py) |
 | The pages and the poster | [`pages/assemble.py`](../pages/assemble.py) (`--coph`, `--coph-native`), [`pages/site/coph/`](../pages/site/coph/), [`pages/coph_native_link.html`](../pages/coph_native_link.html) |

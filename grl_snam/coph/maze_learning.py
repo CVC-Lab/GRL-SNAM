@@ -6,7 +6,7 @@ from dataclasses import dataclass,asdict
 import numpy as np
 from .cooperative import Packet,CooperativeLearner
 from .terrain_warning import TerrainLearner,terrain_values,dense
-from .maze_geometry import corridor_clear,obstacle_clear,network
+from .maze_geometry import CORRIDOR_RADIUS,corridor_clear,distance_to_network,obstacle_clear,network
 from .shapes import is_slab,slab_distance
 from .model import tensor,potential
 from .records import new_stage
@@ -57,15 +57,25 @@ def maze_route(atlas,x,context,step):
             meta['route_field_work']=dict(field_evaluations=count,graph_cache_miss=graph_costs.cache_info().misses>misses,seconds=time.perf_counter()-started)
         return meta
     # Virtual start connects along the occupied corridor, never through a closure/wall.
-    connections={}
-    for i,j in (() if additive else edges):
-        a,b=nodes[i],nodes[j];t=np.clip((q-a)@(b-a)/np.sum((b-a)**2),0,1)
-        if np.linalg.norm(q-(a+t*(b-a)))>.7:continue
-        for k in (i,j):
-            if corridor_clear(q,nodes[k],nodes=layout[0],edges=edges) and obstacle_clear(q,nodes[k],obstacles):
-                segment=dense([q,nodes[k]],.15);mid=(segment[:-1]+segment[1:])/2
-                vv,vm=values(mid,context,details=True);count+=vm['field_evaluations']
-                connections[k]=float(np.sum(np.linalg.norm(np.diff(segment,axis=0),axis=1)*(1+4*context.get('risk_weight',1.)*vv)))
+    connections={};margin=.17;reach=.7
+    # grl_snam.coph: local change 13 (VENDORED.md). Pushed past the corridor's edge (by the other
+    # robot), a robot links to no node above and brakes for good; with route_rejoin set, a second
+    # pass (and this route's later checks) allows the robot's own distance from the network, so
+    # it heads back in and never further out.
+    for rejoin in (False,True):
+        if rejoin:
+            if connections or additive or not context.get('route_rejoin'):break
+            out=float(distance_to_network(q[None],layout[0],edges)[0])
+            if out<=CORRIDOR_RADIUS-margin-.03:break
+            margin=CORRIDOR_RADIUS-out-.03;reach=out+.03
+        for i,j in (() if additive else edges):
+            a,b=nodes[i],nodes[j];t=np.clip((q-a)@(b-a)/np.sum((b-a)**2),0,1)
+            if np.linalg.norm(q-(a+t*(b-a)))>reach:continue
+            for k in (i,j):
+                if corridor_clear(q,nodes[k],margin,nodes=layout[0],edges=edges) and obstacle_clear(q,nodes[k],obstacles):
+                    segment=dense([q,nodes[k]],.15);mid=(segment[:-1]+segment[1:])/2
+                    vv,vm=values(mid,context,details=True);count+=vm['field_evaluations']
+                    connections[k]=float(np.sum(np.linalg.norm(np.diff(segment,axis=0),axis=1)*(1+4*context.get('risk_weight',1.)*vv)))
     if additive:connections=additive_connections
     distances={};parents={};queue=[]
     for k,v in connections.items():distances[k]=v;parents[k]=None;heapq.heappush(queue,(v,k))
@@ -97,13 +107,13 @@ def maze_route(atlas,x,context,step):
         ids=forced;path=dense([q,*nodes[ids].tolist()]);target=path[-1]
         if additive:path=route_path(ids,q,context,integral_work);target=path[-1]
     for p in path[1:]:
-        if not corridor_clear(q,p,nodes=layout[0],edges=edges) or not obstacle_clear(q,p,obstacles):break
+        if not corridor_clear(q,p,margin,nodes=layout[0],edges=edges) or not obstacle_clear(q,p,obstacles):break
         target=p
         if np.linalg.norm(p-q)>=.65:break
-    if np.linalg.norm(q-nodes[target_node])<1 and corridor_clear(q,nodes[target_node],nodes=layout[0],edges=edges) and obstacle_clear(q,nodes[target_node],obstacles):target=nodes[target_node]
+    if np.linalg.norm(q-nodes[target_node])<1 and corridor_clear(q,nodes[target_node],margin,nodes=layout[0],edges=edges) and obstacle_clear(q,nodes[target_node],obstacles):target=nodes[target_node]
     # Fixed .1 m grid targets preserve state derivatives away from grid switches.
     raw=np.asarray(target,dtype=float);target=np.round(raw/.1)*.1
-    if not corridor_clear(q,target,nodes=layout[0],edges=edges) or not obstacle_clear(q,target,obstacles):
+    if not corridor_clear(q,target,margin,nodes=layout[0],edges=edges) or not obstacle_clear(q,target,obstacles):
         # grl_snam.coph: local change 11 (VENDORED.md). Beside a wall's end the snap can move a clear
         # waypoint so that the line to it falls within the clearance; with route_snap_fallback set,
         # the nearest clear corner of the waypoint's .1 m grid cell, then the waypoint itself, is taken.
@@ -111,9 +121,9 @@ def maze_route(atlas,x,context,step):
         if context.get('route_snap_fallback'):
             corner=np.floor(raw/.1)*.1
             cells=sorted((corner+np.array(d) for d in ((0.,0.),(.1,0.),(0.,.1),(.1,.1))),key=lambda p:float(np.linalg.norm(p-raw)))
-            fallback=next((p for p in (*cells,raw) if corridor_clear(q,p,nodes=layout[0],edges=edges) and obstacle_clear(q,p,obstacles)),None)
+            fallback=next((p for p in (*cells,raw) if corridor_clear(q,p,margin,nodes=layout[0],edges=edges) and obstacle_clear(q,p,obstacles)),None)
         if fallback is not None:target=fallback
-    if not corridor_clear(q,target,nodes=layout[0],edges=edges) or not obstacle_clear(q,target,obstacles):
+    if not corridor_clear(q,target,margin,nodes=layout[0],edges=edges) or not obstacle_clear(q,target,obstacles):
         return tensor(q),finish(dict(no_route=True,route_reason='unsafe_connector',route_expansions=expanded,route_changed=True,blocked_edges=list(blocked),route_nodes=ids,waypoint=q.tolist()))
     changed=ids!=context.get('route_nodes') or list(blocked)!=context.get('blocked_edges')
     context.update(path=path.tolist(),target=target.tolist(),route_nodes=ids,blocked_edges=list(blocked),planned_at=step)
