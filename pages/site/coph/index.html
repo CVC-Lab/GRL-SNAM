@@ -172,19 +172,22 @@
     <table class="numbers">
       <thead><tr><th></th><th>off</th><th>coverage</th><th>+ field</th></tr></thead>
       <tbody>
-        <tr><th>above CoPH</th><td>137&nbsp;±&nbsp;12</td><td>128&nbsp;±&nbsp;23</td><td>112&nbsp;±&nbsp;24</td></tr>
-        <tr><th>in V_task</th><td>151&nbsp;±&nbsp;13</td><td>121&nbsp;±&nbsp;14</td><td>109&nbsp;±&nbsp;7</td></tr>
+        <tr><th>above CoPH</th><td>150&nbsp;±&nbsp;15</td><td>114&nbsp;±&nbsp;22</td><td>118&nbsp;±&nbsp;26</td></tr>
+        <tr><th>in V_task</th><td>152&nbsp;±&nbsp;21</td><td>117&nbsp;±&nbsp;15</td><td>107&nbsp;±&nbsp;8</td></tr>
       </tbody>
     </table>
     <ul>
-      <li><b>Shared coverage</b> splits the floor: covered 42&nbsp;±&nbsp;14&nbsp;s sooner, the
-      share both robots covered down from 70&nbsp;% to 31&nbsp;%. But each robot now covers half
-      the floor, so the cleaner finds spills in the other half late.</li>
-      <li><b>CoPH's spill field</b> helps with that: the cleaner learns of a spill
-      19&nbsp;±&nbsp;12&nbsp;s sooner. Above CoPH the task takes 112&nbsp;s against 137&nbsp;s
-      with no communication, a gain of 25&nbsp;±&nbsp;25&nbsp;s that only just excludes zero.</li>
-      <li><b>The field costs bytes</b>: about 3.7&nbsp;MB an episode, against 51–62&nbsp;kB of
-      coverage messages.</li>
+      <li><b>Shared coverage</b> carries the gain. Above CoPH the floor is covered
+      60&nbsp;±&nbsp;17&nbsp;s sooner, the share both robots covered falls from 79&nbsp;% to
+      25&nbsp;%, and the task takes 114&nbsp;s against 150&nbsp;s, 37&nbsp;±&nbsp;26&nbsp;s
+      sooner.</li>
+      <li><b>CoPH's spill field</b> finds spills sooner, by 20&nbsp;±&nbsp;8&nbsp;s in V_task
+      (12&nbsp;±&nbsp;12&nbsp;s above CoPH), but no longer shortens the task: shared coverage now
+      finds most spills without it.</li>
+      <li><b>The field costs bytes</b>: 3.6–3.9&nbsp;MB an episode, against 50–57&nbsp;kB of
+      coverage messages. <a href="https://github.com/CVC-Lab/GRL-SNAM/blob/main/docs/coph-guide.md#byte-budgets">With
+      a byte budget</a> of 240&nbsp;kB or less the field spends it within 16&nbsp;s, and then
+      finds spills no sooner than coverage alone.</li>
     </ul>
   </article>
 
@@ -194,9 +197,7 @@
       <li><b>A held-out result.</b> One floor, three spills a seed, 10 seeds: a mechanism
       demo. <a href="#ladder">The five floors below</a> run it on more topology.</li>
       <li><b>Which approach is better.</b> At equal sharing the planner and the task-potential
-      arms differ by 3&nbsp;±&nbsp;23&nbsp;s, which 10 seeds do not resolve. Nor do they resolve
-      the field's gain over shared coverage alone: 16&nbsp;±&nbsp;19&nbsp;s above CoPH and
-      11&nbsp;±&nbsp;19&nbsp;s in V_task.</li>
+      arms differ by 11&nbsp;±&nbsp;27&nbsp;s, which 10 seeds do not resolve.</li>
       <li><b>The reference's backing.</b> The planner, the claims and the robots' spill
       bookkeeping are GRL-SNAM's. As in demo 2a, no gain from replay or the receiver's field
       fitting is established.</li>
@@ -301,9 +302,6 @@
   <article class="panel coming">
     <h2>Coming</h2>
     <ul>
-      <li><b>Demo 2c's byte budgets.</b> The arms above send without a budget. CoPH's field
-      packets are about 60 times the coverage messages' bytes, so the next runs vary the
-      budget.</li>
       <li><b>The baselines against this run.</b> The comparison with a classical planner,
       MAPPO and CommNet moves to the ladder above.</li>
       <li><b>CoPH drives the cars</b> (demo 2b, exploratory). One learner per car of libcvc's
