@@ -232,12 +232,23 @@ def test_the_cleaner_leaves_a_spill_patch_it_has_tried():
     assert sorted(cleaner.spill_targets()) == sorted([near, far])
 
 
-def test_classical_robots_that_circle_each_other_give_way():
-    """Seed 81001 on the island floor: without counting a robot circling the other as held up,
-    and the robot giving way that is held up itself handing over, the robots stand off for good
-    (the cleaner stuck for 260 s, two spills never cleaned)."""
-    m = K.episode(81001, "auction", "island")["metrics"]
-    assert m["outcome"] == "done" and m["spills_cleaned"] == 3
+@pytest.mark.parametrize(
+    "name, seed, why",
+    [
+        # Circling the other robot did not count as held up, and a robot giving way that was
+        # held up itself never handed over: the cleaner stood still for 260 s.
+        ("island", 81001, "circling"),
+        # A spill node at a spill's edge turned wet and dry as the avoider moved, and with
+        # coverage messages the cleaner turned back every 4 s.
+        ("island", 81009, "flicker"),
+        # Head to head in an aisle, the line of travel tilted out of the aisle and both robots
+        # gave way inside it; then the cleaner, pushed round a wall's end, drove into the wall.
+        ("aisles", 81002, "aisle"),
+    ],
+)
+def test_classical_standoffs_found_in_the_pilots_clear(name, seed, why):
+    m = K.episode(seed, "auction", name)["metrics"]
+    assert m["outcome"] == "done" and m["spills_cleaned"] == 3, why
     assert m["contacts"] == 0 and m["collisions"] == 0
 
 

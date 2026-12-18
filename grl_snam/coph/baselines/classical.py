@@ -304,6 +304,15 @@ class Robot:
         c, v = np.asarray(other[:2], float), np.asarray(other[2:4], float)
         speed = float(np.hypot(*v))
         heading = v / speed if speed > C.HELD[1] else (q - c) / max(np.linalg.norm(q - c), 1e-9)
+        # Along the lane the other is on, when it heads roughly that way: in a 1 m aisle a
+        # sideways offset of 0.3 m tilts a straight heading out of the aisle, and the refuge it
+        # finds is in the aisle, on the other's way.
+        rel = c - f.a
+        k = np.clip(np.sum(rel * f.d, axis=1) / f.dd, 0.0, 1.0)
+        lane = int(np.argmin(np.linalg.norm(rel - k[:, None] * f.d, axis=1)))
+        along = f.d[lane] / math.sqrt(f.dd[lane])
+        if abs(float(heading @ along)) >= 0.5:
+            heading = along * math.copysign(1.0, float(heading @ along))
         end = c + LINE * heading
         d = end - c
         k = np.clip((f.nodes - c) @ d / (d @ d), 0.0, 1.0)
@@ -357,6 +366,11 @@ class Robot:
             return np.zeros(2)
         while len(self.path) > 1 and np.linalg.norm(q - self.f.nodes[self.path[0]]) < NEAR:
             self.path.pop(0)
+        if self.f.wall_sweep(q[None], self.f.nodes[self.path[0]][None])[0] <= 0.0:
+            # Pushed round a wall's end by the other robot, it would drive into the wall for good.
+            dist, pred = self.routes(q)
+            if np.isfinite(dist[self.path[-1]]):
+                self.path = self.walk(pred, self.path[-1])
         to = self.f.nodes[self.path[0]] - q
         gap = float(np.linalg.norm(to))
         last = len(self.path) == 1
