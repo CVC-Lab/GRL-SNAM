@@ -393,6 +393,7 @@ def test_the_ladder_reports_the_baselines_beside_coph(tmp_path):
     assert set(floor["arms"]) == set(K.ARMS) | {"mappo"}
     assert floor["arms"]["frontier"]["outcomes"]["timeout"] == 1
     assert "coverage" in floor["coph"]  # the published ladder's arms
+    assert out["coph_source"] == "docs/coph-ladder/ladder.json"  # no local paths
     text = (report / "BASELINES.md").read_text(encoding="utf-8")
     assert "| island | CoPH coverage |" in text and "| island | auction | 0/1 |" in text
     assert "| island | mappo | 0/1 |" in text

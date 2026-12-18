@@ -212,7 +212,7 @@ def draw(path, title, points, lines):
     ``lines`` (label, colour, value) as dashed references."""
     pts = [(x, e, v) for x, e, v in points if v is not None]
     values = [v for _, _, v in pts] + [v for _, _, v in lines]
-    w, h, left, right, top, bottom = 640, 320, 64, 150, 44, 44
+    w, h, left, right, top, bottom = 640, 336, 64, 150, 60, 44
     pw, ph = w - left - right, h - top - bottom
     parts = [
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" '
@@ -261,7 +261,10 @@ def draw(path, title, points, lines):
         parts.append(
             f'<text x="{px(x):.1f}" y="{top - 8}" text-anchor="middle" fill="#6b665e">{e}</text>'
         )
-    parts.append(f'<text x="{left + pw + 8}" y="{top - 8}" fill="#6b665e">training episodes</text>')
+    parts.append(
+        f'<text x="{left + pw / 2:.1f}" y="{top - 26}" text-anchor="middle" fill="#6b665e">'
+        "training episodes finished</text>"
+    )
     for j, (label, colour, v) in enumerate(lines):
         parts.append(
             f'<line x1="{left}" y1="{py(v):.1f}" x2="{left + pw}" y2="{py(v):.1f}" '
@@ -279,10 +282,25 @@ def draw(path, title, points, lines):
         )
     for x, _, v in pts:
         parts.append(f'<circle cx="{px(x):.1f}" cy="{py(v):.1f}" r="2.5" fill="#c23b22"/>')
+    if not pts:
+        parts.append(
+            f'<text x="{left + pw / 2:.1f}" y="{top + ph / 2:.1f}" text-anchor="middle" '
+            'fill="#c23b22">learned: no evaluation has a value (none covered the floor)</text>'
+        )
     parts.append(f'<text x="{left + pw + 8}" y="{top + 12}" fill="#c23b22">learned</text>')
     parts.append("</svg>")
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     Path(path).write_text("\n".join(parts) + "\n", encoding="utf-8")
+
+
+def _shown(path):
+    """``path`` as a report shows it: relative to the repository when in it, else its name (a
+    published report carries no local paths)."""
+    path = Path(path).resolve()
+    try:
+        return path.relative_to(DOCS.parents[1]).as_posix()
+    except ValueError:
+        return path.name
 
 
 def summarize(out, floors, arms, coph=None, coph_episodes=None, learned_dirs=None):
@@ -294,7 +312,7 @@ def summarize(out, floors, arms, coph=None, coph_episodes=None, learned_dirs=Non
     published = json.loads(coph.read_text(encoding="utf-8")) if coph.exists() else {"floors": {}}
     refs = references(floors)
     extra, configs = learned(learned_dirs)
-    result = dict(floors={}, speed=R.SPEED, learned=configs, coph_source=str(coph))
+    result = dict(floors={}, speed=R.SPEED, learned=configs, coph_source=_shown(coph))
     for name in floors:
         root = out / name
         rows = _episodes(root) if (root / "episodes").exists() else {}
