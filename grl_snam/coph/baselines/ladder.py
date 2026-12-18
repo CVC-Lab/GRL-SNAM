@@ -5,7 +5,8 @@
 seeds, writing each episode as ``out/<floor>/episodes/<seed>_<arm>.json.gz`` (as
 ``coverage_ladder`` lays out CoPH's), then ``out/baselines.json`` and ``out/BASELINES.md``. A run
 that stops part way resumes. ``--learned DIR ...`` adds trained policies' last evaluations
-(:mod:`.mappo`'s ``final.json``) to the report.
+(:mod:`.mappo`'s ``final.json``) to the report, and draws each one's learning curves
+(``out/curves/<floor>-<arm>-<measure>.svg``) beside the same floor's CoPH and classical means.
 
 The report reads CoPH's arms from the published ladder (``docs/coph-ladder/ladder.json``, or
 ``--coph``) and measures every arm with ``coverage_ladder.MEASURES`` against the same references,
@@ -18,7 +19,9 @@ starts, same spills.
 from __future__ import annotations
 
 import argparse
+import html
 import json
+import math
 import time
 from pathlib import Path
 
@@ -133,6 +136,150 @@ def learned(dirs):
     return out, configs
 
 
+#: The learning curves drawn for a trained policy: (measure, label, scale to the chart's unit).
+CURVES = (
+    ("covered_60", "share of the floor covered by 60 s (%)", 100.0),
+    ("covered_120", "share of the floor covered by 120 s (%)", 100.0),
+    ("done", "episodes finished (%)", 100.0),
+    ("time_to_cover", "time to full coverage, episodes that covered it (s)", 1.0),
+)
+#: The reference lines on each curve: the same floor's published CoPH arms and the classical arms.
+REFERENCES = (
+    ("CoPH off", "#9a9488"),
+    ("CoPH coverage", "#2e8b57"),
+    ("frontier", "#c28a22"),
+    ("auction", "#2a7fbf"),
+)
+
+
+def _evaluations(d):
+    text = (Path(d) / "curve.jsonl").read_text(encoding="utf-8")
+    rows = [json.loads(line) for line in text.splitlines() if line.strip()]
+    return [r for r in rows if r["kind"] == "eval"]
+
+
+def curves(result, dirs, out):
+    """Each trained policy's evaluations on the ladder's seeds as SVG learning curves, over the
+    environment's decisions (training episodes finished marked above), beside the same floor's
+    CoPH and classical means; the paths written."""
+    written = []
+    for d in dirs or ():
+        cfg = json.loads((Path(d) / "final.json").read_text(encoding="utf-8"))["config"]
+        name, arm = cfg["floor"], cfg["arm"]
+        f = result["floors"].get(name)
+        if f is None:
+            continue
+        held = {f"CoPH {a}": s for a, s in f["coph"].items()}
+        held.update({a: s for a, s in f["arms"].items() if a in classical.ARMS})
+        evals = _evaluations(d)
+        for key, label, k in CURVES:
+            points = []
+            for r in evals:
+                v = r["done"] / r["n"] if key == "done" else r.get(key)
+                points.append((r["decisions"], r["episodes"], None if v is None else k * v))
+            lines = []
+            for ref, colour in REFERENCES:
+                mean = held.get(ref, {}).get("stats", {}).get(key, {}).get("mean")
+                if mean is not None:
+                    lines.append((ref, colour, k * mean))
+            path = Path(out) / "curves" / f"{name}-{arm}-{key}.svg"
+            draw(path, f"{arm} on the {name} floor: {label}", points, lines)
+            written.append(path)
+    return written
+
+
+def _ticks(lo, hi, n=5):
+    step = 10 ** math.floor(math.log10((hi - lo) / n))
+    for m in (1, 2, 5, 10):
+        if (hi - lo) / (step * m) <= n:
+            step *= m
+            break
+    first = math.ceil(lo / step) * step
+    return [first + i * step for i in range(int((hi - first) / step) + 1)]
+
+
+def _count(v):
+    return f"{v / 1e6:g}M" if v >= 1e6 else f"{v / 1e3:g}k" if v >= 1e3 else f"{v:g}"
+
+
+def draw(path, title, points, lines):
+    """An SVG learning curve: ``points`` (decisions, training episodes, value or None) as a line,
+    ``lines`` (label, colour, value) as dashed references."""
+    pts = [(x, e, v) for x, e, v in points if v is not None]
+    values = [v for _, _, v in pts] + [v for _, _, v in lines]
+    w, h, left, right, top, bottom = 640, 320, 64, 150, 44, 44
+    pw, ph = w - left - right, h - top - bottom
+    parts = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" '
+        f'height="{h}" font-family="sans-serif" font-size="12">',
+        f'<text x="{left}" y="16" fill="#2f2c28">{html.escape(title)}</text>',
+    ]
+    if not values or not points:
+        parts.append(f'<text x="{left}" y="40" fill="#6b665e">no evaluation has a value</text>')
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+        Path(path).write_text("\n".join(parts + ["</svg>"]) + "\n", encoding="utf-8")
+        return
+    lo, hi = min(values), max(values)
+    if hi - lo < 1e-9:
+        lo, hi = lo - 1, hi + 1
+    lo, hi = lo - 0.08 * (hi - lo), hi + 0.08 * (hi - lo)
+    x_hi = max(x for x, _, _ in points) or 1
+
+    def px(x):
+        return left + pw * x / x_hi
+
+    def py(v):
+        return top + ph * (1 - (v - lo) / (hi - lo))
+
+    parts += [
+        f'<line x1="{left}" y1="{top + ph}" x2="{left + pw}" y2="{top + ph}" stroke="#9a9488"/>',
+        f'<line x1="{left}" y1="{top}" x2="{left}" y2="{top + ph}" stroke="#9a9488"/>',
+    ]
+    for t in _ticks(lo, hi):
+        parts.append(
+            f'<line x1="{left}" y1="{py(t):.1f}" x2="{left + pw}" y2="{py(t):.1f}" stroke="#eee"/>'
+        )
+        parts.append(
+            f'<text x="{left - 6}" y="{py(t) + 4:.1f}" text-anchor="end" fill="#6b665e">{t:g}</text>'
+        )
+    for t in _ticks(0, x_hi):
+        parts.append(
+            f'<text x="{px(t):.1f}" y="{top + ph + 16}" text-anchor="middle" fill="#6b665e">'
+            f"{_count(t)}</text>"
+        )
+    parts.append(
+        f'<text x="{left + pw / 2:.1f}" y="{h - 6}" text-anchor="middle" fill="#6b665e">'
+        "environment steps (decisions of 0.48 s)</text>"
+    )
+    marks = points[:: max(1, len(points) // 5)]
+    for x, e, _ in marks:
+        parts.append(
+            f'<text x="{px(x):.1f}" y="{top - 8}" text-anchor="middle" fill="#6b665e">{e}</text>'
+        )
+    parts.append(f'<text x="{left + pw + 8}" y="{top - 8}" fill="#6b665e">training episodes</text>')
+    for j, (label, colour, v) in enumerate(lines):
+        parts.append(
+            f'<line x1="{left}" y1="{py(v):.1f}" x2="{left + pw}" y2="{py(v):.1f}" '
+            f'stroke="{colour}" stroke-dasharray="5 4"/>'
+        )
+        parts.append(
+            f'<text x="{left + pw + 8}" y="{top + 30 + 16 * j}" fill="{colour}">'
+            f"{html.escape(label)}</text>"
+        )
+    if len(pts) > 1:
+        parts.append(
+            '<polyline fill="none" stroke="#c23b22" stroke-width="2" points="{}"/>'.format(
+                " ".join(f"{px(x):.1f},{py(v):.1f}" for x, _, v in pts)
+            )
+        )
+    for x, _, v in pts:
+        parts.append(f'<circle cx="{px(x):.1f}" cy="{py(v):.1f}" r="2.5" fill="#c23b22"/>')
+    parts.append(f'<text x="{left + pw + 8}" y="{top + 12}" fill="#c23b22">learned</text>')
+    parts.append("</svg>")
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    Path(path).write_text("\n".join(parts) + "\n", encoding="utf-8")
+
+
 def summarize(out, floors, arms, coph=None, coph_episodes=None, learned_dirs=None):
     """``baselines.json`` and ``BASELINES.md`` from the episodes under ``out``."""
     from ..evaluation import dump
@@ -186,6 +333,7 @@ def summarize(out, floors, arms, coph=None, coph_episodes=None, learned_dirs=Non
         )
     dump(out / "baselines.json", C._finite(result))
     (out / "BASELINES.md").write_text(report(result), encoding="utf-8")
+    curves(result, learned_dirs, out)
     return result
 
 

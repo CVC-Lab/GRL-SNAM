@@ -339,16 +339,25 @@ def test_mappo_trains_evaluates_and_resumes(tmp_path):
 
 
 def test_the_ladder_reports_the_baselines_beside_coph(tmp_path):
+    policy = tmp_path / "mappo"
+    kw = dict(batch=2, horizon=4, steps=30, eval_seeds=(SEED,), threads=1, eval_every=1)
+    M.train(policy, "island", iterations=2, **kw)
+    report = tmp_path / "report"
     out = BL.main(
         [
-            "--out", str(tmp_path), "--floors", "island", "--seeds", str(SEED),
-            "--steps", "30", "--workers", "1",
+            "--out", str(report), "--floors", "island", "--seeds", str(SEED),
+            "--steps", "30", "--workers", "1", "--learned", str(policy),
         ]
     )  # fmt: skip
     floor = out["floors"]["island"]
-    assert set(floor["arms"]) == set(K.ARMS)
+    assert set(floor["arms"]) == set(K.ARMS) | {"mappo"}
     assert floor["arms"]["frontier"]["outcomes"]["timeout"] == 1
     assert "coverage" in floor["coph"]  # the published ladder's arms
-    text = (tmp_path / "BASELINES.md").read_text(encoding="utf-8")
+    text = (report / "BASELINES.md").read_text(encoding="utf-8")
     assert "| island | CoPH coverage |" in text and "| island | auction | 0/1 |" in text
+    assert "| island | mappo | 0/1 |" in text
     assert "auction - frontier" in floor["paired"]
+    svg = (report / "curves" / "island-mappo-covered_60.svg").read_text(encoding="utf-8")
+    assert svg.count("<circle") == 2 and "CoPH coverage" in svg and "auction" in svg
+    assert "training episodes" in svg
+    assert len(list((report / "curves").glob("island-mappo-*.svg"))) == len(BL.CURVES)
