@@ -194,9 +194,9 @@ jobs:
   # runs here yet, so the lane reads 0 %, every file listed at 0 % (allow-no-shards), until one
   # does; adding them is a separate task. Report-only (no `min:`).
   ari-coverage:
-    uses: transfix/libcvc/.github/workflows/ari-coverage.yml@ci/acv9-ari-coverage-workflow
+    uses: transfix/libcvc/.github/workflows/ari-coverage.yml@master
     with:
       code-base: ci/ari_coverage/code_base.txt
       title: GRL-SNAM document coverage
       allow-no-shards: true
-      libcvc-ref: ci/acv9-ari-coverage-workflow
+      libcvc-ref: master
