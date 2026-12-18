@@ -22,7 +22,9 @@ init: |
     (state-set "play.speed" "1.0")
     (state-set "play.loop" "1")
     (state-set "play.pos" "0")
-    (state-set "view.camera" "overview"))
+    (state-set "view.camera" "overview")
+    (state-set "agents" "0")
+    (state-set "nav.hud" "0"))
 
 menubar:
   - menu: Player
@@ -126,3 +128,60 @@ scene:
       warmth: 0.5
       environment: 0.5
       ambient: 0.32
+
+# arigl test grl_snam/ariadne/docs/player.ari (the scene needs a GL host; tests/ariadne/run.sh).
+# The port's own verbs and its playback (fog.py, squad.py, _player.py) are tests/test_ariadne_ports.py's.
+tests:
+  init_sets_the_transport: |
+    (assert (= (state-get "play.playing") "1") "it plays from the start")
+    (assert (= (state-get "play.speed") "1.0"))
+    (assert (= (state-get "play.loop") "1") "it loops")
+    (assert (= (state-get "play.pos") "0") "the play head at the start")
+    (assert (= (state-get "view.camera") "overview") "the Camera combo's first value")
+    (assert (= (state-get "agents") "0") "no agent rows before the port writes them")
+    (assert (= (state-get "nav.hud") "0") "no HUD lines before the port writes them")
+
+  its_windows_open: |
+    (set tries 0)
+    (while (and (< tries 50) (not (state-exists "tree.agents.open")))
+      (sleep 0.05)
+      (set tries (+ tries 1)))
+    (for w (list "player" "caption" "agents")
+      (assert (= (state-get (str-concat "tree." w ".open")) "1") (str-concat w " is open")))
+
+  # As the port writes them: host.set_table("agents", rows) (a count, then each row's
+  # columns) and the first agent's HUD as a list (a count, then each line).
+  agent_rows_and_hud_lines: |
+    (defun put-agent (i key speed goal mode)
+      (set p (str-concat "agents." (str i) "."))
+      (state-set (str-concat p "key") key)
+      (state-set (str-concat p "speed") speed)
+      (state-set (str-concat p "goal") goal)
+      (state-set (str-concat p "mode") mode))
+    (put-agent 0 "v0" "9.8" "120.4" "drive")
+    (put-agent 1 "v1" "0.0" "3.1" "arrived")
+    (put-agent 2 "v2" "4.2" "77.0" "escape")
+    (state-set "agents" "3")
+    (state-set "nav.hud.0" "alpha 1.00  beta 3.00  gamma 4.00")
+    (state-set "nav.hud.1" "clearance 6.2 m")
+    (state-set "nav.hud" "2")
+    (sleep 0.2)
+    ; a recording with fewer agents than the last: the rows past the count are not drawn
+    (state-set "agents" "1")
+    (state-set "nav.hud" "0")
+    (sleep 0.1)
+    (assert (= (state-get "agents.0.mode") "drive"))
+    (state-set "agents" "0")
+
+  # _player.py writes the play head, the time and the caption every frame, and reads the
+  # transport back; the slider and the checkboxes bind the same keys.
+  the_port_moves_the_play_head: |
+    (state-set "play.title" "ghost: one vehicle, a hidden blocker")
+    (state-set "play.time" "12.3 s / 40.0 s")
+    (state-set "play.caption" "the blocker comes into view")
+    (state-set "play.pos" "0.31")
+    (state-set "play.playing" "0")
+    (state-set "view.camera" "follow")
+    (sleep 0.1)
+    (assert (= (state-get "play.pos") "0.31") "the slider keeps what the port wrote")
+    (assert (= (state-get "view.camera") "follow"))

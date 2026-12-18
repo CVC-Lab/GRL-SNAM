@@ -61,6 +61,13 @@ init: |
     (state-set "arms.on" "1")
     (state-set "arms.live" "0")
     (state-set "ledger.book" "dU")
+    (state-set "arms.names" "")
+    (state-set "arms.stats" "0")
+    (state-set "ledger.coef" "0")
+    (state-set "ledger.terms" "0")
+    (state-set "ledger.books" "0")
+    (state-set "ledger.tick" "0")
+    (state-set "ledger.plant" "0")
     (state-set "nav_grid.half" "600")
     (state-set "nav_grid.flat.cell" "2.42")
     (state-set "nav_grid.flat.half" "96.8"))
@@ -177,3 +184,55 @@ scene:
         transform: { position: [-95.59, 0, 2.904] }, material: { color: [0.80, 0.78, 0.74] }, body: static }
     - { node: wall_e, world: flat, source: { box: { size: [2.42, 193.6, 5.808] } },
         transform: { position: [95.59, 0, 2.904] }, material: { color: [0.80, 0.78, 0.74] }, body: static }
+
+# arigl test grl_snam/ariadne/docs/replay.ari (the scene needs a GL host; tests/ariadne/run.sh). The
+# tests write what replay.py writes at the play head (the title, the time, the arm lists); the Stats
+# and Ledger tables are tests/ariadne/stats_panels_component.ari's. Reading a run log and seeking in
+# it are tests/test_ariadne_ports.py's.
+tests:
+  init_starts_at_the_beginning: |
+    (assert (= (state-get "sim.paused") "0") "it plays")
+    (assert (= (state-get "sim.speed") "1.0"))
+    (assert (= (state-get "play.pos") "0") "the play head at the start")
+    (assert (= (state-get "play.loop") "0") "it stops at the end")
+    (assert (= (state-get "view.camera") "follow"))
+    (assert (= (state-get "arms.on") "1") "a replay always shows the arms")
+    (assert (= (state-get "arms.live") "0") "no Retarget on a replay")
+    (assert (= (state-get "arms.stats") "0") "no rows before the port writes them")
+    (assert (= (state-get "arms.names") "") "no arms before the port writes them")
+    (assert (= (state-get "scene.world.source") "data"))
+
+  its_windows_open: |
+    (set tries 0)
+    (while (and (< tries 50) (not (state-exists "tree.arms_ledger.open")))
+      (sleep 0.05)
+      (set tries (+ tries 1)))
+    (for w (list "replay" "sim_transport" "arms_stats" "arms_ledger")
+      (assert (= (state-get (str-concat "tree." w ".open")) "1") (str-concat w " is open")))
+
+  the_play_head_and_the_run: |
+    (state-set "arms.names" "trained\nuntrained\nconstant")
+    (state-set "view.arm" "trained")
+    (state-set "ledger.agent" "trained")
+    (state-set "replay.title" "austin-freedrive on kinematic: 3 arms")
+    (state-set "replay.made" "2026-12-17, libcvc 4.0.19; 1800 ticks of 0.05 s")
+    (state-set "play.pos" "0.5")
+    (state-set "play.t" "45.000000")
+    (state-set "play.time" "  45.0 / 90.0 s")
+    (state-set "arms.time" "t = 45.0 s, tick 900 of 1800")
+    (sleep 0.2)
+    (assert (= (state-get "play.pos") "0.5") "the Position slider holds the play head")
+    ; at the end, a replay without Loop pauses (replay.py)
+    (state-set "play.pos" "1")
+    (state-set "sim.paused" "1")
+    (sleep 0.1)
+    (assert (= (state-get "sim.paused") "1"))
+
+  # what the Simulation window's controls and the Camera combo write
+  the_transport_controls: |
+    (state-set "sim.speed" "2.5")
+    (state-set "play.loop" "1")
+    (state-set "view.camera" "orbit")
+    (sleep 0.1)
+    (assert (= (state-get "view.camera") "orbit"))
+    (assert (= (state-get "sim.speed") "2.5"))

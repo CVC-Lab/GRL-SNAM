@@ -56,7 +56,9 @@ init: |
     (state-set "learn.t" "0")
     (state-set "coph.demo" "")
     (state-set "coph.reference" "")
-    (state-set "coph.measured" ""))
+    (state-set "coph.measured" "")
+    (state-set "agents" "0")
+    (state-set "robots" "0"))
 
 menubar:
   - menu: CoPH
@@ -339,3 +341,144 @@ scene:
       warmth: 0.5
       environment: 0.5
       ambient: 0.32
+
+# arigl test grl_snam/ariadne/docs/coph.ari (the scene needs a GL host; tests/ariadne/run.sh).
+# The tests write what coph.py writes, in its shape (a table is a row count plus key.{i}.column
+# cells; a chart is host.set_plot's key.s.{i} and key.m.{j}). Running the episodes, replaying a
+# run and the walkthrough's steps are tests/test_ariadne_ports.py's.
+tests:
+  init_sets_the_transport_and_the_views: |
+    (assert (= (state-get "play.playing") "1") "it plays")
+    (assert (= (state-get "play.live") "1") "it follows a live run")
+    (assert (= (state-get "play.loop") "0"))
+    (assert (= (state-get "view.heat") "truth") "the heat map is the true risk field")
+    (assert (= (state-get "view.camera") "overview"))
+    (assert (= (state-get "view.learning") "1") "the Learning window shows")
+    (assert (= (state-get "view.tour") "0") "no walkthrough")
+    (assert (= (state-get "tour.step") "") "no walkthrough step")
+    (assert (= (state-get "coph.demo") "") "a crossing or hazard demo until coph.py says")
+    (assert (= (state-get "agents") "0") "no agent rows before the port writes them")
+    (assert (= (state-get "robots") "0") "no robot rows before the port writes them")
+
+  its_windows_open: |
+    (set tries 0)
+    (while (and (< tries 50) (not (state-exists "tree.agents.open")))
+      (sleep 0.05)
+      (set tries (+ tries 1)))
+    (for w (list "transport" "headline" "agents")
+      (assert (= (state-get (str-concat "tree." w ".open")) "1") (str-concat w " is open")))
+    (if (has? "chart")
+      (assert (= (state-get "tree.learning.open") "1") "Learning opens on a host with chart:"))
+
+  the_headline_lines: |
+    (state-set "play.title" "crossing: CoPH against the baseline")
+    (state-set "play.time" "12.5 / 60.0 s")
+    (state-set "coph.headline" "the reference: CoPH crosses with fewer collisions")
+    (state-set "coph.reference" "established (12 seeds): fewer collisions")
+    (state-set "coph.measured" "")
+    (state-set "coph.result" "this run: 0 collisions against 3")
+    (state-set "coph.unestablished" "not established: a gain from replay")
+    (state-set "coph.gate" "the validation gate cannot reject at slack 0.1 (2 of 40)")
+    (state-set "coph.status" "both arms finished")
+    (sleep 0.2)
+    (assert (= (state-get "coph.result") "this run: 0 collisions against 3"))
+    ; demo 2c: no reference line, a measured one
+    (state-set "coph.reference" "")
+    (state-set "coph.measured" "measured (8 paired seeds): 92% covered against 71%")
+    (sleep 0.1)
+
+  the_walkthrough: |
+    (state-set "tour.step" "step 2 of 7: the field packets")
+    (state-set "tour.caption" "Each agent sends its field fit to the other.")
+    (sleep 0.1)
+    ; Walkthrough on: the caption stands in for the headline
+    (state-set "view.tour" "1")
+    (sleep 0.2)
+    (assert (= (state-get "view.tour") "1"))
+    (state-set "view.tour" "0")
+    (state-set "tour.step" "")
+    (sleep 0.1)
+
+  agent_rows_for_crossing_and_hazard: |
+    (defun put (i col v)
+      (state-set (str-concat "agents." (str i) "." col) v))
+    (for i (list 0 1 2 3)
+      (put i "arm" (if (< i 2) "coph" "baseline"))
+      (put i "agent" (str (% i 2)))
+      (put i "status" "moving")
+      (put i "version" "3")
+      (for col (list "pi_risk" "pi_barrier" "damping")
+        (put i col "0.50"))
+      (put i "decisions" "3 / 1")
+      (put i "reason" "loss fell")
+      (put i "sent" "2048")
+      (put i "received" "1024")
+      (for col (list "work" "heat" "dke" "shaping" "residual")
+        (put i col "0.01")))
+    (state-set "agents" "4")
+    (sleep 0.2)
+    (assert (= (state-get "agents.3.arm") "baseline"))
+    (state-set "agents" "2")
+    (sleep 0.1)
+
+  robot_rows_for_coverage: |
+    (defun put (i col v)
+      (state-set (str-concat "robots." (str i) "." col) v))
+    (for i (list 0 1)
+      (put i "arm" (if (= i 0) "coph" "baseline"))
+      (put i "covered" "92%")
+      (put i "both" "14%")
+      (put i "spills" "3 / 4")
+      (put i "doing" "cleaning / avoiding")
+      (put i "own" "48% / 44%")
+      (put i "idle" "1.5 / 0.0")
+      (put i "version" "3 / 2")
+      (put i "decisions" "3/1 / 2/0")
+      (put i "field" "4096")
+      (put i "coverage" "512")
+      (put i "work" "1.2 / 0.9")
+      (put i "residual" "0.001"))
+    (state-set "robots" "2")
+    (state-set "coph.demo" "coverage")
+    (sleep 0.2)
+    (assert (= (state-get "robots.1.arm") "baseline"))
+    (state-set "coph.demo" "")
+    (state-set "robots" "0")
+    (sleep 0.1)
+
+  the_learning_charts: |
+    (state-set "learn.caption" "agent 0: what each arm's learner measured at each update")
+    (state-set "learn.heldout.s.0.label" "before")
+    (state-set "learn.heldout.s.0.x" "1,2,3")
+    (state-set "learn.heldout.s.0.y" "0.9,0.6,0.4")
+    (state-set "learn.heldout.s.1.label" "after")
+    (state-set "learn.heldout.s.1.x" "1,2,3")
+    (state-set "learn.heldout.s.1.y" "0.7,0.5,0.35")
+    (state-set "learn.heldout.s" "2")
+    (state-set "learn.heldout.m" "0")
+    (state-set "learn.stat.s.0.label" "own field")
+    (state-set "learn.stat.s.0.x" "1,2,3")
+    (state-set "learn.stat.s.0.y" "0.2,0.1,0.05")
+    (state-set "learn.stat.s" "1")
+    (state-set "learn.stat.m" "0")
+    (state-set "learn.note" "the gate's threshold: dashed")
+    (state-set "learn.t" "2")
+    (state-set "learn.agent" "1")
+    (state-set "learn.show" "damping")
+    (state-set "learn.log" "1")
+    (sleep 0.2)
+    (assert (= (state-get "learn.show") "damping"))
+    ; Learning panels off: the window hides
+    (state-set "view.learning" "0")
+    (sleep 0.1)
+
+  the_transport_controls: |
+    (state-set "play.pos" "0.75")
+    (state-set "play.speed" "4.0")
+    (state-set "play.playing" "0")
+    (state-set "play.live" "0")
+    (state-set "play.loop" "1")
+    (state-set "view.heat" "agent1")
+    (state-set "view.camera" "follow")
+    (sleep 0.1)
+    (assert (= (state-get "view.heat") "agent1"))

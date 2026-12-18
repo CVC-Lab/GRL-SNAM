@@ -77,7 +77,15 @@ init: |
     (state-set "arms.on" "0")
     (state-set "trace.on" "0")
     (state-set "arms.goal" "")
-    (state-set "ledger.book" "dU"))
+    (state-set "ledger.book" "dU")
+    (state-set "hud.hud" "0")
+    (state-set "arms.names" "")
+    (state-set "arms.stats" "0")
+    (state-set "ledger.coef" "0")
+    (state-set "ledger.terms" "0")
+    (state-set "ledger.books" "0")
+    (state-set "ledger.tick" "0")
+    (state-set "ledger.plant" "0"))
 
 menubar:
   - menu: Demo
@@ -250,3 +258,90 @@ scene:
         transform: { position: [-95.59, 0, 2.904] }, material: { color: [0.80, 0.78, 0.74] }, body: static }
     - { node: wall_e, world: flat, source: { box: { size: [2.42, 193.6, 5.808] } },
         transform: { position: [95.59, 0, 2.904] }, material: { color: [0.80, 0.78, 0.74] }, body: static }
+
+# arigl test --component-path <pycvc_gl's directory> grl_snam/ariadne/docs/live.ari (the
+# scene needs a GL host; tests/ariadne/run.sh). The tests write what live.py writes (the HUD, the series, the arms'
+# and the trace's keys); the Stats and Ledger tables are
+# tests/ariadne/stats_panels_component.ari's. The demos, the arms' runs and the trace's record
+# and replay are tests/test_ariadne_ports.py's.
+tests:
+  init_sets_the_view: |
+    (assert (= (state-get "view.paused") "0") "it runs")
+    (assert (= (state-get "view.speed") "1.0"))
+    (assert (= (state-get "view.camera") "follow"))
+    (assert (= (state-get "show.plans") "1") "the predicted path is drawn")
+    (assert (= (state-get "nav_plant.vehicle") "torch") "the demo's own plant")
+    (assert (= (state-get "arms.on") "0") "no arms without --arms")
+    (assert (= (state-get "trace.on") "0") "no trace without --record-trace or --replay-trace")
+    (assert (= (state-get "hud.hud") "0") "no HUD lines before the port writes them")
+    (assert (= (state-get "scene.world.source") "data"))
+
+  its_windows_open_and_trace_and_arms_wait: |
+    (set tries 0)
+    (while (and (< tries 50) (not (state-exists "tree.rasters.open")))
+      (sleep 0.05)
+      (set tries (+ tries 1)))
+    (for w (list "hud" "view" "settings" "world_source" "rasters")
+      (assert (= (state-get (str-concat "tree." w ".open")) "1") (str-concat w " is open")))
+    (assert (not (state-exists "tree.trace.open")) "Trace waits for trace.on")
+    (assert (not (state-exists "tree.arms_stats.open")) "Stats waits for arms.on")
+    (assert (not (state-exists "tree.arms_ledger.open")) "Ledger waits for arms.on")
+
+  the_navigator_window: |
+    (state-set "demo.title" "austin-freedrive: one car through the city")
+    (state-set "hud.hud.0" "alpha 1.00  beta 3.00  gamma 4.00")
+    (state-set "hud.hud.1" "clearance 6.2 m, mode drive")
+    (state-set "hud.hud" "2")
+    (state-set "hud.progress" "0.35")
+    (state-set "series.clearance" "8,7.5,6.2")
+    (state-set "series.speed" "0,4.1,9.8")
+    (sleep 0.2)
+    (assert (= (state-get "hud.hud.1") "clearance 6.2 m, mode drive"))
+    (state-set "hud.hud" "0")
+    (sleep 0.1)
+
+  # live.py --arms: arms.on, arms.live and the arm list, then a row per arm
+  the_arms_windows_open_with_arms_on: |
+    (state-set "arms.names" "trained\nuntrained")
+    (state-set "view.arm" "trained")
+    (state-set "arms.stats.0.arm" "trained")
+    (state-set "arms.stats" "1")
+    (state-set "arms.live" "1")
+    (state-set "arms.on" "1")
+    (set tries 0)
+    (while (and (< tries 50) (not (state-exists "tree.arms_ledger.open")))
+      (sleep 0.05)
+      (set tries (+ tries 1)))
+    (assert (= (state-get "tree.arms_stats.open") "1") "Stats opens")
+    (assert (= (state-get "tree.arms_ledger.open") "1") "Ledger opens")
+    (state-set "arms.on" "0")
+    (state-set "arms.stats" "0")
+    (sleep 0.05)
+
+  the_trace_window_records_and_replays: |
+    (state-set "trace.file" "trace.npz")
+    (state-set "trace.mode" "record")
+    (state-set "trace.status" "recording: tick 12, 12 steps")
+    (state-set "trace.on" "1")
+    (set tries 0)
+    (while (and (< tries 50) (not (state-exists "tree.trace.open")))
+      (sleep 0.05)
+      (set tries (+ tries 1)))
+    (assert (= (state-get "tree.trace.open") "1") "Trace opens with trace.on")
+    ; a replay adds the Position slider and Restart
+    (state-set "trace.mode" "replay")
+    (state-set "trace.status" "tick 40 of 120, hashes match")
+    (state-set "play.pos" "0.333")
+    (sleep 0.2)
+    (assert (= (state-get "play.pos") "0.333"))
+    (state-set "trace.on" "0")
+    (sleep 0.05)
+
+  the_view_controls: |
+    (state-set "nav_plant.vehicle" "dynamic:humvee")
+    (state-set "view.speed" "2.0")
+    (state-set "view.camera" "orbit")
+    (state-set "show.plans" "0")
+    (state-set "view.paused" "1")
+    (sleep 0.1)
+    (assert (= (state-get "nav_plant.vehicle") "dynamic:humvee"))
