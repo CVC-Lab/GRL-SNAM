@@ -78,7 +78,8 @@ clear of the cleaner's route to its goal, and waits there until the cleaner is o
 or :data:`GIVE_WAY_HOLD` has passed, then takes up its own goal again. An avoider with no such node
 (deeper in an aisle than the cleaner's goal, say) stays put if it is already clear, and otherwise
 the cleaner gives way the same way, clear of the avoider's route. A robot that has not reached its
-node by :data:`GIVE_WAY_REACH` gives up and takes up its own goal again.
+node by :data:`GIVE_WAY_REACH` gives up and takes up its own goal again, and when an avoider has given
+up, the next time the two are held up the cleaner is asked first (:func:`give_way_turn`).
 
 **Floors** (``--floor``, :data:`grl_snam.coph.floor.FLOORS`). The open floor is the demo's own.
 The others are the topology ladder (Yi Wang, 2026-12-09: "obstacles with different topology"): one
@@ -460,6 +461,7 @@ class Planner:
         self.other_heading = None  # its last heading seen moving (a unit vector)
         self.giving_way = None  # dict(node, until, resume) while giving way
         self.gave_way = []  # (time, node) each time it gave way
+        self.gave_up = False  # its last give-way ended before it reached its node
 
     # what it knows ───────────────────────────────────────────────────────────────────────────
 
@@ -846,6 +848,7 @@ class Planner:
                 return
             goal, mode, run, progress = g["resume"]
             self.giving_way = None
+            self.gave_up = g["until"] is None and t >= g["deadline"]
             if goal is not None and mode not in ("start", "give way"):
                 self.progress = progress
                 self._set(learner, goal, mode, "after giving way", t, run)
@@ -962,6 +965,30 @@ def polyline_distance(p, points):
         np.einsum("ij,ij->i", p - a, d) / np.maximum(np.einsum("ij,ij->i", d, d), 1e-20), 0, 1
     )
     return float(np.min(np.linalg.norm(a + k[:, None] * d - p, axis=1)))
+
+
+def give_way_turn(planners, agents, x, t, yielder, done, goals):
+    """The two are held up and have told each other their ``goals``: one gives way. The avoider
+    (``yielder``) is asked first and the cleaner if it has no way out, except after the avoider
+    has given up on its last give-way: then the cleaner is asked first, that once. Returns the
+    robot that gave way, or None.
+
+    Seed 81003 (off) on the islands, 2026-12-18: both robots made for the node east of the second
+    island. The avoider, pressed into the island's corner 0.77 m from the cleaner, gave way to a
+    node it could reach only past the cleaner, gave up after :data:`GIVE_WAY_REACH`, and was asked
+    again: every 20 s from 121 s to the horizon, the cleaner held all the while."""
+    first = yielder
+    if planners[yielder].gave_up and not done[1 - yielder]:
+        first = 1 - yielder
+        planners[yielder].gave_up = False
+    second = 1 - first
+    if planners[first].give_way(agents[first], x[first], t, other_goal=goals[second]):
+        return first
+    if not done[second] and planners[second].give_way(
+        agents[second], x[second], t, other_goal=goals[first]
+    ):
+        return second
+    return None
 
 
 def other_robot(q, other, sensor_radius, cfg, walls=()):
@@ -1284,13 +1311,7 @@ def execute(
             goals = [planners[i].goal for i in range(2)]
             for i in range(2):
                 told[i] += len(json.dumps(dict(goal=goals[i], time=now)).encode())
-            if not planners[yielder].give_way(
-                agents[yielder], x[yielder], now, other_goal=goals[1 - yielder]
-            ):
-                if not done[1 - yielder]:
-                    planners[1 - yielder].give_way(
-                        agents[1 - yielder], x[1 - yielder], now, other_goal=goals[yielder]
-                    )
+            give_way_turn(planners, agents, x, now, yielder, done, goals)
             held = [0, 0]
         for i in range(2):
             a = agents[i]

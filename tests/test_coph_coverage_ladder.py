@@ -492,6 +492,32 @@ def test_a_robot_that_cannot_reach_its_give_way_node_gives_up():
     assert avoider.giving_way is None and avoider.mode != "give way"
 
 
+def test_after_the_avoider_gives_up_the_cleaner_gives_way_first():
+    """Seed 81003 (off) on the islands: both robots made for node (6, 4), east of the second
+    island. The avoider, pressed into the island's corner, gave way to a node it could reach only
+    past the cleaner, gave up, and was asked again every 20 s to the horizon. After it gives up,
+    the cleaner is asked first, once, and steps away from the avoider's route."""
+    C, spec, planners = _planners("islands", 81003)
+    cleaner, avoider = planners
+    cfg = C.configuration(spec["steps"])
+    x = [np.array([6.47, 4.56, 0.0, 0.0]), np.array([5.70, 4.60, 0.0, 0.0])]
+    agents = [C.learner(spec, i, cfg, x[i], C.communication()) for i in range(2)]
+    node = int(np.argmin(np.linalg.norm(avoider.nodes - (6.0, 4.0), axis=1)))
+    for i in range(2):
+        planners[i]._set(agents[i], node, "cover", "new run", 141.2)
+        planners[i].see(x[1 - i])
+    goals, done = [node, node], [False, False]
+    assert C.give_way_turn(planners, agents, x, 141.4, 1, done, goals) == 1  # the avoider first
+    t = 141.4 + C.GIVE_WAY_REACH + 0.12
+    avoider.decide(agents[1], x[1], t, 0.12)  # never got there: it gives up
+    assert avoider.giving_way is None and avoider.gave_up
+    assert C.give_way_turn(planners, agents, x, t, 1, done, goals) == 0  # now the cleaner
+    assert cleaner.mode == "give way" and not avoider.gave_up
+    assert tuple(cleaner.nodes[cleaner.goal]) in ((7.0, 4.0), (7.0, 5.0))  # away from it
+    cleaner.giving_way = None
+    assert C.give_way_turn(planners, agents, x, t + 5.0, 1, done, goals) == 1  # then as before
+
+
 def test_through_a_wall_the_robots_keep_apart_without_moving_over():
     """Seed 81002 (coverage) on the aisles: the robots, in aisles 1 and 2 heading past each other,
     each moved over to its right, into the wall between them, too close to pass, and held each
