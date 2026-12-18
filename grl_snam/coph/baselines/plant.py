@@ -655,10 +655,14 @@ class Episodes:
 
 class WetMemory:
     """Which nodes a robot believes wet, from its own readings (and, where a method shares them,
-    the other's): a reading at or above ``coverage_demo.WET`` makes its nearest node wet, and
-    every reading nearest a node below half that makes it dry, as ``coverage_demo.Planner.sense``
-    decides. ``events`` has a ``wet`` event each time a node turns wet, which the metrics read as
-    when the robot knew of a spill."""
+    the other's): a reading at or above ``coverage_demo.WET`` makes its nearest node wet, as
+    ``coverage_demo.Planner.sense`` decides. A node dries only when the readings within
+    :data:`coverage_demo.REACHED` of the node itself are below half that. CoPH's planner dries a
+    node on any reading nearest it; at a spill's edge the readings nearest a node then cross the
+    threshold both ways as the robot moves, and the node turns wet and dry every few steps (a
+    cleaner reading a spill in the next aisle through the wall reversed every second). ``events``
+    has a ``wet`` event each time a node turns wet, which the metrics read as when the robot knew
+    of a spill."""
 
     def __init__(self, f):
         self.f = f
@@ -681,21 +685,17 @@ class WetMemory:
             self.dried[node] = t
             self.events.append(dict(kind="dry", time=t, node=node, source=source))
 
-    def sense(self, points, values, t, hold=(), near=C.REACHED):
-        """Its readings at ``t``. A node in ``hold`` dries only on readings within ``near`` of
-        it (the classical cleaner's spill goal; CoPH's planner holds none)."""
+    def sense(self, points, values, t, near=C.REACHED):
+        """Its readings at ``t``: points (n, 2) and values (n,)."""
         best, close = {}, {}
         nodes = self.f.nearest(points)
         for p, n, v in zip(points, nodes, values):
             n, v = int(n), float(v)
             best[n] = max(best.get(n, -math.inf), v)
-            if n in hold and math.dist(p, self.f.nodes[n]) <= near:
+            if math.dist(p, self.f.nodes[n]) <= near:
                 close[n] = max(close.get(n, -math.inf), v)
         for n, v in sorted(best.items()):
             if v >= C.WET:
                 self.mark_wet(n, t, v, "sensed")
-            elif n in hold:
-                if close.get(n, math.inf) < C.WET / 2:
-                    self.mark_dry(n, t, "sensed")
-            elif v < C.WET / 2:
+            elif close.get(n, math.inf) < C.WET / 2:
                 self.mark_dry(n, t, "sensed")

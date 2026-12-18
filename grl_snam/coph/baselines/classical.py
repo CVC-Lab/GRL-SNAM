@@ -79,7 +79,7 @@ class Robot:
         self.claim = None  # the other's last bid: (node, bid, time)
         self.goal, self.mode, self.path, self.bid = None, "start", [], 0.0
         self.goal_since = -math.inf
-        self.tried = set()
+        self.tried = {}  # node: the wet spell (its first time) it was tried in
         self.idle = 0.0
         self.give = None
         self.gave_way = []
@@ -92,10 +92,7 @@ class Robot:
         self.visits[swept(self.f.centres, a, b, self.f.brush)] = t
 
     def sense(self, points, values, t):
-        # The spill node it is driving to clean dries only on a reading near it: the edge of a
-        # spill it reads from afar (through an aisle's wall, say) comes and goes as it moves.
-        hold = (self.goal,) if self.mode == "clean" and self.goal is not None else ()
-        self.memory.sense(points, values, t, hold=hold)
+        self.memory.sense(points, values, t)
 
     def covered_nodes(self):
         known = np.isfinite(self.visits) | np.isfinite(self.heard)
@@ -105,7 +102,11 @@ class Robot:
         return np.min(np.maximum(self.visits, self.heard)[self.f.blocks], axis=1)
 
     def spill_targets(self):
-        """Per 4-connected patch of wet nodes, its wettest node not yet tried."""
+        """Per 4-connected patch of wet nodes, its wettest node not yet tried. A node tried (the
+        cleaner reached it and it stayed wet) is tried again only once it has dried, and a patch
+        with every node tried is left: its spill is not there (the edge of one across a wall, say).
+        CoPH's planner tries such a patch again at once, and a cleaner can stand at its node for
+        the rest of the episode."""
         wet = self.memory.wet
         left, out = set(wet), []
         while left:
@@ -118,10 +119,9 @@ class Robot:
                         group.add(m)
                         todo.append(m)
             left -= group
-            untried = group - self.tried or group
-            if not group - self.tried:
-                self.tried -= group
-            out.append(max(untried, key=lambda n: (wet[n]["value"], -n)))
+            untried = {n for n in group if self.tried.get(n) != wet[n]["first"]}
+            if untried:
+                out.append(max(untried, key=lambda n: (wet[n]["value"], -n)))
         return out
 
     # ── messages ──────────────────────────────────────────────────────────────────────────────
@@ -280,7 +280,8 @@ class Robot:
             if self.goal not in self.memory.wet:
                 return True
             if np.linalg.norm(q - self.f.nodes[self.goal]) < C.REACHED_CLEAN:
-                self.tried.add(self.goal)  # there and still wet: the patch's next node
+                # There and still wet: the patch's next node.
+                self.tried[self.goal] = self.memory.wet[self.goal]["first"]
                 return True
             return False
         if self.cleaner and self.spill_targets():

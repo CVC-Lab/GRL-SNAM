@@ -199,19 +199,37 @@ def test_auction_messages_are_counted_as_sent(classical_open):
     assert all(sends * 60 < b < sends * 2000 for b in each)  # at least the header each time
 
 
-def test_a_spill_goal_dries_only_on_a_reading_near_it():
-    """A reading at the far edge of node (5, 1)'s cell (from the next aisle, through the wall)
-    dries it, unless it is the cleaner's spill goal; a dry reading at the node does."""
+def test_a_node_dries_only_on_a_reading_near_it():
+    """A dry reading at the far edge of node (5, 1)'s cell (from the next aisle, through the
+    wall) leaves it wet; a dry reading at the node dries it; a wet reading anywhere in the cell
+    wets it."""
     f = P.floor("aisles")
     node = int(f.nearest(np.array([5.0, 1.0])))
     edge = np.array([[5.0, 1.45]])  # still nearest (5, 1), 0.45 m from it
-    for hold, dry in (((), True), ((node,), False)):
-        memory = P.WetMemory(f)
-        memory.mark_wet(node, 0.0, 0.5, "sensed")
-        memory.sense(edge, np.array([0.01]), 1.0, hold=hold)
-        assert (node not in memory.wet) is dry
-    memory.sense(np.array([[5.0, 1.1]]), np.array([0.01]), 2.0, hold=(node,))
-    assert node not in memory.wet
+    memory = P.WetMemory(f)
+    memory.sense(edge, np.array([0.5]), 0.0)
+    assert node in memory.wet
+    memory.sense(edge, np.array([0.01]), 1.0)
+    assert node in memory.wet
+    memory.sense(np.array([[5.0, 1.1]]), np.array([0.01]), 2.0)
+    assert node not in memory.wet and memory.dried[node] == 2.0
+
+
+def test_the_cleaner_leaves_a_spill_patch_it_has_tried():
+    """Wet at (6, 1), whose node it has reached and found still wet, and at (6, 2) across the
+    wall: the cleaner goes to (6, 2), and tries (6, 1) again only after it has dried."""
+    f = P.floor("aisles")
+    spec = C.specification(SEED, floor="aisles")
+    cleaner = K.Robot(f, spec, spec["cleaner"], False)
+    near, far = (int(f.nearest(np.array(p))) for p in ([6.0, 1.0], [6.0, 2.0]))
+    for n in (near, far):
+        cleaner.memory.mark_wet(n, 0.0, 0.5, "sensed")
+    assert sorted(cleaner.spill_targets()) == sorted([near, far])
+    cleaner.tried[near] = cleaner.memory.wet[near]["first"]
+    assert cleaner.spill_targets() == [far]
+    cleaner.memory.mark_dry(near, 1.0, "sensed")
+    cleaner.memory.mark_wet(near, 2.0, 0.5, "sensed")
+    assert sorted(cleaner.spill_targets()) == sorted([near, far])
 
 
 def test_classical_robots_that_circle_each_other_give_way():
