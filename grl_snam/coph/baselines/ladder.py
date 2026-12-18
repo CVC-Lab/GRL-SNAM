@@ -113,11 +113,16 @@ def _arm(ms, ref):
     )
 
 
-def _episodes(root):
+def _episodes(root, arms=None):
+    """The metrics of the episodes under ``root/episodes``: {arm: {seed: metrics}}, only
+    ``arms``' if given (a CoPH run's records are large, and the pairs need two of its arms)."""
     from ..evaluation import load
 
     rows = {}
     for path in sorted((Path(root) / "episodes").glob("*.json.gz")):
+        arm = path.name[: -len(".json.gz")].split("_", 1)[1]
+        if arms is not None and arm not in arms:
+            continue
         if path.stat().st_size:
             m = load(path)["metrics"]
             rows.setdefault(m["arm"], {})[int(m["seed"])] = m
@@ -301,7 +306,8 @@ def summarize(out, floors, arms, coph=None, coph_episodes=None, learned_dirs=Non
             for a in list(arms) + list(extra.get(name, {}))
         }
         theirs = published["floors"].get(name, {}).get("arms", {})
-        coph_rows = _episodes(Path(coph_episodes) / name) if coph_episodes else {}
+        paired_arms = {b for _, _, b in PAIRS}
+        coph_rows = _episodes(Path(coph_episodes) / name, paired_arms) if coph_episodes else {}
         paired = {}
         for label, a, b in PAIRS:
             left = rows.get(a)

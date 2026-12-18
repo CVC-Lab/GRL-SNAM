@@ -379,3 +379,18 @@ def test_the_ladder_reports_the_baselines_beside_coph(tmp_path):
     assert svg.count("<circle") == 2 and "CoPH coverage" in svg and "auction" in svg
     assert "training episodes" in svg
     assert len(list((report / "curves").glob("island-mappo-*.svg"))) == len(BL.CURVES)
+
+    # Paired with a CoPH run by seed: here the frontier episode stands in for CoPH's `off`, so
+    # the pair differs by nothing. Arms no pair needs are not read (this one is not a record).
+    from grl_snam.coph.evaluation import load
+
+    coph = tmp_path / "coph" / "island" / "episodes"
+    coph.mkdir(parents=True)
+    r = load(report / "island" / "episodes" / f"{SEED}_frontier.json.gz")
+    r["metrics"]["arm"] = "off"
+    C._dump_gz(coph / f"{SEED}_off.json.gz", r)
+    (coph / f"{SEED}_coverage_field.json.gz").write_bytes(b"not a record")
+    out = BL.summarize(report, ["island"], K.ARMS, coph_episodes=tmp_path / "coph")
+    pair = out["floors"]["island"]["paired"]["frontier - CoPH off"]
+    assert pair["n"] == 1 and pair["stats"]["covered_60"]["mean"] == 0.0
+    assert "auction - CoPH coverage" not in out["floors"]["island"]["paired"]
