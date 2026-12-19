@@ -680,6 +680,47 @@ episodes in all.
   episode overrides the split the coverage layer already makes as it goes, and takes robots past
   each other.
 
+### The hazard demo across episodes
+
+Demo 2c's spills are drawn afresh each episode, so a carried field holds hazards that are gone. The
+hazard demo's hazard stays put. [`hazard_series.py`](../grl_snam/coph/hazard_series.py) runs its
+scenes one episode after another, with nothing shared between the robots. Each robot's learner
+starts from the route-field cells it ended the episode before with.
+- **What is carried.** `fresh` carries nothing. `recent` carries CoPH's own route memory as the
+  episode ended: the 256 newest cells, which the next episode's evidence evicts first. `episode`
+  carries every cell the learner fitted in the episode, and keeps carried cells out of the eviction
+  (new evidence at a cell still replaces it).
+- **The controls.** Each memory runs with the learners on. `episode` also runs with them frozen. A
+  frozen learner never fits its field, so every cell it carries reads about 0.155, above the 0.02 it
+  assumes for unseen floor: carried forward, it steers off every route it drove, hazard or not. The
+  `clear` scene, the same crossing with no hazard, and mild, which is cheaper to cross than to go
+  round, tell that apart from learning the hazard.
+- **The chains.** Each scene runs three times. `ladder` runs mild, moderate, then severe. The
+  reference is one episode per scene with the scout's field shared.
+
+`grl-snam coph hazard-series --out DIR` runs it all (77 episodes, about 25 minutes on 8 workers),
+resumes a run that stopped, and writes `DIR/REPORT.md`, `DIR/results.json` and `DIR/curves/*.svg`.
+
+**The results** are in [`coph-hazard-series/`](coph-hazard-series/README.md). The demo is
+deterministic, so each number is one episode. The carrier's cost (time + 4 × 6 × exposure):
+
+| scene | fresh | carrying every cell, learners on | frozen | shared, one episode |
+|---|---|---|---|---|
+| clear | 54.0 | 54.0, 54.0, 54.0 | 52.4, 79.4, 83.1 | 54.0 |
+| mild | 70.4 | 70.4, 70.4, 70.4 | 68.3, 79.5, 83.1 | 70.4 |
+| moderate | 108.3 | 108.3, 81.9, 81.9 | 105.4, 79.7, 83.2 | 83.0 |
+| severe | 151.9 | 151.9, 82.8, 82.8 | 211.3, 80.3, 83.3 | 83.8 |
+| ladder | 70.4, 108.3, 151.9 | 70.4, 108.3, 82.8 | 68.3, 79.7, 83.3 | 70.4, 83.0, 83.8 |
+
+- A carrier alone learns the hazard from its own past episode. From its second episode it does as
+  well as one episode with the scout's field shared, and keeps the direct route where there is
+  nothing worth avoiding.
+- What it learned on moderate sends it round severe at the first meeting (82.8, against 151.9).
+- CoPH's own 256-cell memory forgets: a detour's cells evict the hazard's, so moderate goes 108.3,
+  81.9, 108.3, and severe stays at 151.9.
+- The cost falls in one episode and then stays. That is the route field remembering where the
+  hazard is, not a skill improving with practice.
+
 ### On the screen
 
 The window is demo 2a's, with three floors. Left to right they are `off`, `coverage` and
