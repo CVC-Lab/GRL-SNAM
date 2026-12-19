@@ -1,0 +1,16 @@
+# The .ari code base CVC-Lab/GRL-SNAM measures: which documents count toward its document coverage figure
+# (the ari-coverage job in .github/workflows/ci.yml, libcvc's reusable ari-coverage.yml). The format
+# is libcvc's tools/ari_coverage/code_base.txt:
+#
+#   gate    <area> <glob>   the area's files count toward the gated figure
+#   report  <area> <glob>   the area's files are reported, not gated
+#   exclude <glob>          no area takes these
+#
+# Globs are relative to the repository root: `**` is any number of directories, `*` and `?`
+# match within a name. A file goes to the first area that matches it, unless an exclude does.
+#
+# No document test runs in this repository's CI yet, so every file here reads 0 % until one does
+# (allow-no-shards in the job; adding the tests is a separate task).
+
+# The Ariadne documents grl_snam ships (the live, replay, fleet and learning pages).
+gate    docs  grl_snam/ariadne/**/*.ari
