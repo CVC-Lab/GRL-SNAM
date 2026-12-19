@@ -2,38 +2,59 @@
 <text x="64" y="16" fill="#2f2c28">mappo on the open floor: share of the floor covered by 60 s (%)</text>
 <line x1="64" y1="292" x2="490" y2="292" stroke="#9a9488"/>
 <line x1="64" y1="60" x2="64" y2="292" stroke="#9a9488"/>
-<line x1="64" y1="255.0" x2="490" y2="255.0" stroke="#eee"/>
-<text x="58" y="259.0" text-anchor="end" fill="#6b665e">20</text>
-<line x1="64" y1="194.0" x2="490" y2="194.0" stroke="#eee"/>
-<text x="58" y="198.0" text-anchor="end" fill="#6b665e">40</text>
-<line x1="64" y1="133.0" x2="490" y2="133.0" stroke="#eee"/>
-<text x="58" y="137.0" text-anchor="end" fill="#6b665e">60</text>
-<line x1="64" y1="72.0" x2="490" y2="72.0" stroke="#eee"/>
-<text x="58" y="76.0" text-anchor="end" fill="#6b665e">80</text>
+<line x1="64" y1="255.2" x2="490" y2="255.2" stroke="#eee"/>
+<text x="58" y="259.2" text-anchor="end" fill="#6b665e">20</text>
+<line x1="64" y1="194.7" x2="490" y2="194.7" stroke="#eee"/>
+<text x="58" y="198.7" text-anchor="end" fill="#6b665e">40</text>
+<line x1="64" y1="134.2" x2="490" y2="134.2" stroke="#eee"/>
+<text x="58" y="138.2" text-anchor="end" fill="#6b665e">60</text>
+<line x1="64" y1="73.6" x2="490" y2="73.6" stroke="#eee"/>
+<text x="58" y="77.6" text-anchor="end" fill="#6b665e">80</text>
 <text x="64.0" y="308" text-anchor="middle" fill="#6b665e">0</text>
-<text x="194.0" y="308" text-anchor="middle" fill="#6b665e">50k</text>
-<text x="324.0" y="308" text-anchor="middle" fill="#6b665e">100k</text>
-<text x="454.0" y="308" text-anchor="middle" fill="#6b665e">150k</text>
+<text x="272.0" y="308" text-anchor="middle" fill="#6b665e">500k</text>
+<text x="480.0" y="308" text-anchor="middle" fill="#6b665e">1M</text>
 <text x="277.0" y="330" text-anchor="middle" fill="#6b665e">environment steps (decisions of 0.48 s)</text>
 <text x="64.0" y="52" text-anchor="middle" fill="#6b665e">0</text>
-<text x="170.5" y="52" text-anchor="middle" fill="#6b665e">64</text>
-<text x="277.0" y="52" text-anchor="middle" fill="#6b665e">128</text>
-<text x="383.5" y="52" text-anchor="middle" fill="#6b665e">192</text>
-<text x="490.0" y="52" text-anchor="middle" fill="#6b665e">256</text>
+<text x="149.2" y="52" text-anchor="middle" fill="#6b665e">320</text>
+<text x="234.4" y="52" text-anchor="middle" fill="#6b665e">640</text>
+<text x="319.6" y="52" text-anchor="middle" fill="#6b665e">960</text>
+<text x="404.8" y="52" text-anchor="middle" fill="#6b665e">1280</text>
+<text x="490.0" y="52" text-anchor="middle" fill="#6b665e">1632</text>
 <text x="277.0" y="34" text-anchor="middle" fill="#6b665e">training episodes finished</text>
-<line x1="64" y1="97.9" x2="490" y2="97.9" stroke="#9a9488" stroke-dasharray="5 4"/>
+<line x1="64" y1="105.3" x2="490" y2="105.3" stroke="#9a9488" stroke-dasharray="5 4"/>
 <text x="498" y="90" fill="#9a9488">CoPH off</text>
 <line x1="64" y1="76.0" x2="490" y2="76.0" stroke="#2e8b57" stroke-dasharray="5 4"/>
 <text x="498" y="106" fill="#2e8b57">CoPH coverage</text>
-<line x1="64" y1="160.0" x2="490" y2="160.0" stroke="#c28a22" stroke-dasharray="5 4"/>
+<line x1="64" y1="160.9" x2="490" y2="160.9" stroke="#c28a22" stroke-dasharray="5 4"/>
 <text x="498" y="122" fill="#c28a22">frontier</text>
-<line x1="64" y1="100.3" x2="490" y2="100.3" stroke="#2a7fbf" stroke-dasharray="5 4"/>
+<line x1="64" y1="101.7" x2="490" y2="101.7" stroke="#2a7fbf" stroke-dasharray="5 4"/>
 <text x="498" y="138" fill="#2a7fbf">auction</text>
-<polyline fill="none" stroke="#c23b22" stroke-width="2" points="64.0,276.0 170.5,241.7 277.0,236.1 383.5,223.4 490.0,218.7"/>
+<polyline fill="none" stroke="#c23b22" stroke-width="2" points="64.0,276.0 81.0,242.0 98.1,236.4 115.1,223.8 132.2,219.1 149.2,223.2 166.2,208.2 183.3,210.4 200.3,184.7 217.4,177.3 234.4,154.8 251.4,154.2 268.5,149.4 285.5,152.3 302.6,146.8 319.6,132.3 336.6,139.2 353.7,139.0 370.7,143.0 387.8,138.1 404.8,137.2 421.8,141.7 438.9,144.6 455.9,142.5 473.0,136.4 490.0,137.8"/>
 <circle cx="64.0" cy="276.0" r="2.5" fill="#c23b22"/>
-<circle cx="170.5" cy="241.7" r="2.5" fill="#c23b22"/>
-<circle cx="277.0" cy="236.1" r="2.5" fill="#c23b22"/>
-<circle cx="383.5" cy="223.4" r="2.5" fill="#c23b22"/>
-<circle cx="490.0" cy="218.7" r="2.5" fill="#c23b22"/>
+<circle cx="81.0" cy="242.0" r="2.5" fill="#c23b22"/>
+<circle cx="98.1" cy="236.4" r="2.5" fill="#c23b22"/>
+<circle cx="115.1" cy="223.8" r="2.5" fill="#c23b22"/>
+<circle cx="132.2" cy="219.1" r="2.5" fill="#c23b22"/>
+<circle cx="149.2" cy="223.2" r="2.5" fill="#c23b22"/>
+<circle cx="166.2" cy="208.2" r="2.5" fill="#c23b22"/>
+<circle cx="183.3" cy="210.4" r="2.5" fill="#c23b22"/>
+<circle cx="200.3" cy="184.7" r="2.5" fill="#c23b22"/>
+<circle cx="217.4" cy="177.3" r="2.5" fill="#c23b22"/>
+<circle cx="234.4" cy="154.8" r="2.5" fill="#c23b22"/>
+<circle cx="251.4" cy="154.2" r="2.5" fill="#c23b22"/>
+<circle cx="268.5" cy="149.4" r="2.5" fill="#c23b22"/>
+<circle cx="285.5" cy="152.3" r="2.5" fill="#c23b22"/>
+<circle cx="302.6" cy="146.8" r="2.5" fill="#c23b22"/>
+<circle cx="319.6" cy="132.3" r="2.5" fill="#c23b22"/>
+<circle cx="336.6" cy="139.2" r="2.5" fill="#c23b22"/>
+<circle cx="353.7" cy="139.0" r="2.5" fill="#c23b22"/>
+<circle cx="370.7" cy="143.0" r="2.5" fill="#c23b22"/>
+<circle cx="387.8" cy="138.1" r="2.5" fill="#c23b22"/>
+<circle cx="404.8" cy="137.2" r="2.5" fill="#c23b22"/>
+<circle cx="421.8" cy="141.7" r="2.5" fill="#c23b22"/>
+<circle cx="438.9" cy="144.6" r="2.5" fill="#c23b22"/>
+<circle cx="455.9" cy="142.5" r="2.5" fill="#c23b22"/>
+<circle cx="473.0" cy="136.4" r="2.5" fill="#c23b22"/>
+<circle cx="490.0" cy="137.8" r="2.5" fill="#c23b22"/>
 <text x="498" y="72" fill="#c23b22">learned</text>
 </svg>

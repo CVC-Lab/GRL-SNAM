@@ -398,6 +398,8 @@ def test_the_ladder_reports_the_baselines_beside_coph(tmp_path):
     assert "| island | CoPH coverage |" in text and "| island | auction | 0/1 |" in text
     assert "| island | mappo | 0/1 |" in text
     assert "auction - frontier" in floor["paired"]
+    assert {"mappo - frontier", "mappo - auction"} <= set(floor["paired"])
+    assert "| island | mappo - frontier | 1 | 0 | - |" in text and "by 120 s (points)" in text
     svg = (report / "curves" / "island-mappo-covered_60.svg").read_text(encoding="utf-8")
     assert svg.count("<circle") == 3 and "CoPH coverage" in svg and "auction" in svg
     assert "training episodes" in svg
@@ -413,7 +415,18 @@ def test_the_ladder_reports_the_baselines_beside_coph(tmp_path):
     r["metrics"]["arm"] = "off"
     C._dump_gz(coph / f"{SEED}_off.json.gz", r)
     (coph / f"{SEED}_coverage_field.json.gz").write_bytes(b"not a record")
-    out = BL.summarize(report, ["island"], K.ARMS, coph_episodes=tmp_path / "coph")
-    pair = out["floors"]["island"]["paired"]["frontier - CoPH off"]
+    out = BL.summarize(
+        report, ["island"], K.ARMS, coph_episodes=tmp_path / "coph", learned_dirs=[policy]
+    )
+    paired = out["floors"]["island"]["paired"]
+    pair = paired["frontier - CoPH off"]
     assert pair["n"] == 1 and pair["stats"]["covered_60"]["mean"] == 0.0
-    assert "auction - CoPH coverage" not in out["floors"]["island"]["paired"]
+    assert "auction - CoPH coverage" not in paired
+    # The trained policy pairs with CoPH's arms too: against the stand-in, as against the frontier.
+    assert paired["mappo - CoPH off"]["n"] == 1
+    for k in ("covered_60", "covered_120"):
+        assert (
+            paired["mappo - CoPH off"]["stats"][k]["mean"]
+            == paired["mappo - frontier"]["stats"][k]["mean"]
+        )
+    assert "mappo - CoPH coverage" not in paired

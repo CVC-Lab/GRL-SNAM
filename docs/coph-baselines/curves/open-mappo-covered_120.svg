@@ -13,17 +13,17 @@
 <line x1="64" y1="76.0" x2="490" y2="76.0" stroke="#eee"/>
 <text x="58" y="80.0" text-anchor="end" fill="#6b665e">100</text>
 <text x="64.0" y="308" text-anchor="middle" fill="#6b665e">0</text>
-<text x="194.0" y="308" text-anchor="middle" fill="#6b665e">50k</text>
-<text x="324.0" y="308" text-anchor="middle" fill="#6b665e">100k</text>
-<text x="454.0" y="308" text-anchor="middle" fill="#6b665e">150k</text>
+<text x="272.0" y="308" text-anchor="middle" fill="#6b665e">500k</text>
+<text x="480.0" y="308" text-anchor="middle" fill="#6b665e">1M</text>
 <text x="277.0" y="330" text-anchor="middle" fill="#6b665e">environment steps (decisions of 0.48 s)</text>
 <text x="64.0" y="52" text-anchor="middle" fill="#6b665e">0</text>
-<text x="170.5" y="52" text-anchor="middle" fill="#6b665e">64</text>
-<text x="277.0" y="52" text-anchor="middle" fill="#6b665e">128</text>
-<text x="383.5" y="52" text-anchor="middle" fill="#6b665e">192</text>
-<text x="490.0" y="52" text-anchor="middle" fill="#6b665e">256</text>
+<text x="149.2" y="52" text-anchor="middle" fill="#6b665e">320</text>
+<text x="234.4" y="52" text-anchor="middle" fill="#6b665e">640</text>
+<text x="319.6" y="52" text-anchor="middle" fill="#6b665e">960</text>
+<text x="404.8" y="52" text-anchor="middle" fill="#6b665e">1280</text>
+<text x="490.0" y="52" text-anchor="middle" fill="#6b665e">1632</text>
 <text x="277.0" y="34" text-anchor="middle" fill="#6b665e">training episodes finished</text>
-<line x1="64" y1="87.7" x2="490" y2="87.7" stroke="#9a9488" stroke-dasharray="5 4"/>
+<line x1="64" y1="93.9" x2="490" y2="93.9" stroke="#9a9488" stroke-dasharray="5 4"/>
 <text x="498" y="90" fill="#9a9488">CoPH off</text>
 <line x1="64" y1="76.0" x2="490" y2="76.0" stroke="#2e8b57" stroke-dasharray="5 4"/>
 <text x="498" y="106" fill="#2e8b57">CoPH coverage</text>
@@ -31,11 +31,32 @@
 <text x="498" y="122" fill="#c28a22">frontier</text>
 <line x1="64" y1="76.0" x2="490" y2="76.0" stroke="#2a7fbf" stroke-dasharray="5 4"/>
 <text x="498" y="138" fill="#2a7fbf">auction</text>
-<polyline fill="none" stroke="#c23b22" stroke-width="2" points="64.0,276.0 170.5,255.5 277.0,263.1 383.5,246.0 490.0,242.0"/>
+<polyline fill="none" stroke="#c23b22" stroke-width="2" points="64.0,276.0 81.0,255.5 98.1,263.1 115.1,246.0 132.2,242.0 149.2,249.9 166.2,213.6 183.3,213.0 200.3,205.6 217.4,190.9 234.4,173.4 251.4,177.0 268.5,167.1 285.5,169.1 302.6,166.7 319.6,151.7 336.6,152.6 353.7,155.1 370.7,146.0 387.8,138.6 404.8,134.6 421.8,128.6 438.9,128.5 455.9,130.0 473.0,120.2 490.0,132.2"/>
 <circle cx="64.0" cy="276.0" r="2.5" fill="#c23b22"/>
-<circle cx="170.5" cy="255.5" r="2.5" fill="#c23b22"/>
-<circle cx="277.0" cy="263.1" r="2.5" fill="#c23b22"/>
-<circle cx="383.5" cy="246.0" r="2.5" fill="#c23b22"/>
-<circle cx="490.0" cy="242.0" r="2.5" fill="#c23b22"/>
+<circle cx="81.0" cy="255.5" r="2.5" fill="#c23b22"/>
+<circle cx="98.1" cy="263.1" r="2.5" fill="#c23b22"/>
+<circle cx="115.1" cy="246.0" r="2.5" fill="#c23b22"/>
+<circle cx="132.2" cy="242.0" r="2.5" fill="#c23b22"/>
+<circle cx="149.2" cy="249.9" r="2.5" fill="#c23b22"/>
+<circle cx="166.2" cy="213.6" r="2.5" fill="#c23b22"/>
+<circle cx="183.3" cy="213.0" r="2.5" fill="#c23b22"/>
+<circle cx="200.3" cy="205.6" r="2.5" fill="#c23b22"/>
+<circle cx="217.4" cy="190.9" r="2.5" fill="#c23b22"/>
+<circle cx="234.4" cy="173.4" r="2.5" fill="#c23b22"/>
+<circle cx="251.4" cy="177.0" r="2.5" fill="#c23b22"/>
+<circle cx="268.5" cy="167.1" r="2.5" fill="#c23b22"/>
+<circle cx="285.5" cy="169.1" r="2.5" fill="#c23b22"/>
+<circle cx="302.6" cy="166.7" r="2.5" fill="#c23b22"/>
+<circle cx="319.6" cy="151.7" r="2.5" fill="#c23b22"/>
+<circle cx="336.6" cy="152.6" r="2.5" fill="#c23b22"/>
+<circle cx="353.7" cy="155.1" r="2.5" fill="#c23b22"/>
+<circle cx="370.7" cy="146.0" r="2.5" fill="#c23b22"/>
+<circle cx="387.8" cy="138.6" r="2.5" fill="#c23b22"/>
+<circle cx="404.8" cy="134.6" r="2.5" fill="#c23b22"/>
+<circle cx="421.8" cy="128.6" r="2.5" fill="#c23b22"/>
+<circle cx="438.9" cy="128.5" r="2.5" fill="#c23b22"/>
+<circle cx="455.9" cy="130.0" r="2.5" fill="#c23b22"/>
+<circle cx="473.0" cy="120.2" r="2.5" fill="#c23b22"/>
+<circle cx="490.0" cy="132.2" r="2.5" fill="#c23b22"/>
 <text x="498" y="72" fill="#c23b22">learned</text>
 </svg>
