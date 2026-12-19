@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 300" width="600" height="300" font-family="sans-serif" font-size="12">
+<text x="64" y="16" fill="#2f2c28">moderate: the carrier's cost per episode</text>
+<line x1="64" y1="260" x2="440" y2="260" stroke="#9a9488"/>
+<line x1="64" y1="28" x2="64" y2="260" stroke="#9a9488"/>
+<text x="58" y="245.9" text-anchor="end" fill="#6b665e">80</text>
+<line x1="64" y1="241.9" x2="440" y2="241.9" stroke="#eee"/>
+<text x="58" y="175.9" text-anchor="end" fill="#6b665e">90</text>
+<line x1="64" y1="171.9" x2="440" y2="171.9" stroke="#eee"/>
+<text x="58" y="106.0" text-anchor="end" fill="#6b665e">100</text>
+<line x1="64" y1="102.0" x2="440" y2="102.0" stroke="#eee"/>
+<text x="58" y="36.0" text-anchor="end" fill="#6b665e">110</text>
+<line x1="64" y1="32.0" x2="440" y2="32.0" stroke="#eee"/>
+<text x="64.0" y="278" text-anchor="middle" fill="#6b665e">1</text>
+<text x="252.0" y="278" text-anchor="middle" fill="#6b665e">2</text>
+<text x="440.0" y="278" text-anchor="middle" fill="#6b665e">3</text>
+<text x="252.0" y="296" text-anchor="middle" fill="#6b665e">episode</text>
+<polyline fill="none" stroke="#9a9488" stroke-width="1.5" stroke-dasharray="5,4" points="64.0,221.0 252.0,221.0 440.0,221.0"/>
+<polyline fill="none" stroke="#6b665e" stroke-width="2" points="59.5,44.0 247.5,44.0 435.5,44.0"/>
+<circle cx="59.5" cy="44.0" r="3" fill="#6b665e"/>
+<circle cx="247.5" cy="44.0" r="3" fill="#6b665e"/>
+<circle cx="435.5" cy="44.0" r="3" fill="#6b665e"/>
+<polyline fill="none" stroke="#2a7fbf" stroke-width="2" points="62.5,44.0 250.5,228.3 438.5,44.0"/>
+<circle cx="62.5" cy="44.0" r="3" fill="#2a7fbf"/>
+<circle cx="250.5" cy="228.3" r="3" fill="#2a7fbf"/>
+<circle cx="438.5" cy="44.0" r="3" fill="#2a7fbf"/>
+<polyline fill="none" stroke="#c23b22" stroke-width="2" points="65.5,44.0 253.5,228.3 441.5,228.3"/>
+<circle cx="65.5" cy="44.0" r="3" fill="#c23b22"/>
+<circle cx="253.5" cy="228.3" r="3" fill="#c23b22"/>
+<circle cx="441.5" cy="228.3" r="3" fill="#c23b22"/>
+<polyline fill="none" stroke="#2e8b57" stroke-width="2" points="68.5,64.4 256.5,244.0 444.5,219.6"/>
+<circle cx="68.5" cy="64.4" r="3" fill="#2e8b57"/>
+<circle cx="256.5" cy="244.0" r="3" fill="#2e8b57"/>
+<circle cx="444.5" cy="219.6" r="3" fill="#2e8b57"/>
+<text x="452" y="38" fill="#6b665e">full-fresh</text>
+<text x="452" y="54" fill="#2a7fbf">full-recent</text>
+<text x="452" y="70" fill="#c23b22">full-episode</text>
+<text x="452" y="86" fill="#2e8b57">frozen-episode</text>
+<text x="452" y="102" fill="#9a9488">shared (1 episode)</text>
+</svg>

@@ -1,0 +1,2036 @@
+{
+ "chains": {
+  "clear": {
+   "frozen-episode": [
+    {
+     "chain": "clear",
+     "learner": "frozen",
+     "memory": "episode",
+     "episode": 1,
+     "scene": "clear",
+     "carried_in": null,
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      36.10800000000001,
+      52.392000000000124
+     ],
+     "time": [
+      35.40000000000001,
+      35.40000000000001
+     ],
+     "risk": [
+      0.7079999999999984,
+      16.992000000000107
+     ]
+    },
+    {
+     "chain": "clear",
+     "learner": "frozen",
+     "memory": "episode",
+     "episode": 2,
+     "scene": "clear",
+     "carried_in": [
+      305,
+      302
+     ],
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      36.10800000000001,
+      79.38719999999985
+     ],
+     "time": [
+      35.40000000000001,
+      53.639999999999624
+     ],
+     "risk": [
+      0.7079999999999984,
+      25.747200000000223
+     ]
+    },
+    {
+     "chain": "clear",
+     "learner": "frozen",
+     "memory": "episode",
+     "episode": 3,
+     "scene": "clear",
+     "carried_in": [
+      305,
+      770
+     ],
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      36.10800000000001,
+      83.11679999999981
+     ],
+     "time": [
+      35.40000000000001,
+      56.15999999999957
+     ],
+     "risk": [
+      0.7079999999999984,
+      26.95680000000024
+     ]
+    }
+   ],
+   "full-episode": [
+    {
+     "chain": "clear",
+     "learner": "full",
+     "memory": "episode",
+     "episode": 1,
+     "scene": "clear",
+     "carried_in": null,
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      37.20959999999999,
+      53.99040000000011
+     ],
+     "time": [
+      36.47999999999999,
+      36.47999999999999
+     ],
+     "risk": [
+      0.729599999999998,
+      17.510400000000114
+     ]
+    },
+    {
+     "chain": "clear",
+     "learner": "full",
+     "memory": "episode",
+     "episode": 2,
+     "scene": "clear",
+     "carried_in": [
+      303,
+      300
+     ],
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      37.20959999999999,
+      53.99040000000011
+     ],
+     "time": [
+      36.47999999999999,
+      36.47999999999999
+     ],
+     "risk": [
+      0.729599999999998,
+      17.510400000000114
+     ]
+    },
+    {
+     "chain": "clear",
+     "learner": "full",
+     "memory": "episode",
+     "episode": 3,
+     "scene": "clear",
+     "carried_in": [
+      303,
+      300
+     ],
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      37.20959999999999,
+      53.99040000000011
+     ],
+     "time": [
+      36.47999999999999,
+      36.47999999999999
+     ],
+     "risk": [
+      0.729599999999998,
+      17.510400000000114
+     ]
+    }
+   ],
+   "full-fresh": [
+    {
+     "chain": "clear",
+     "learner": "full",
+     "memory": "fresh",
+     "episode": 1,
+     "scene": "clear",
+     "carried_in": null,
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      37.20959999999999,
+      53.99040000000011
+     ],
+     "time": [
+      36.47999999999999,
+      36.47999999999999
+     ],
+     "risk": [
+      0.729599999999998,
+      17.510400000000114
+     ]
+    },
+    {
+     "chain": "clear",
+     "learner": "full",
+     "memory": "fresh",
+     "episode": 2,
+     "scene": "clear",
+     "carried_in": null,
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      37.20959999999999,
+      53.99040000000011
+     ],
+     "time": [
+      36.47999999999999,
+      36.47999999999999
+     ],
+     "risk": [
+      0.729599999999998,
+      17.510400000000114
+     ]
+    },
+    {
+     "chain": "clear",
+     "learner": "full",
+     "memory": "fresh",
+     "episode": 3,
+     "scene": "clear",
+     "carried_in": null,
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      37.20959999999999,
+      53.99040000000011
+     ],
+     "time": [
+      36.47999999999999,
+      36.47999999999999
+     ],
+     "risk": [
+      0.729599999999998,
+      17.510400000000114
+     ]
+    }
+   ],
+   "full-recent": [
+    {
+     "chain": "clear",
+     "learner": "full",
+     "memory": "recent",
+     "episode": 1,
+     "scene": "clear",
+     "carried_in": null,
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      37.20959999999999,
+      53.99040000000011
+     ],
+     "time": [
+      36.47999999999999,
+      36.47999999999999
+     ],
+     "risk": [
+      0.729599999999998,
+      17.510400000000114
+     ]
+    },
+    {
+     "chain": "clear",
+     "learner": "full",
+     "memory": "recent",
+     "episode": 2,
+     "scene": "clear",
+     "carried_in": [
+      256,
+      256
+     ],
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      37.20959999999999,
+      53.99040000000011
+     ],
+     "time": [
+      36.47999999999999,
+      36.47999999999999
+     ],
+     "risk": [
+      0.729599999999998,
+      17.510400000000114
+     ]
+    },
+    {
+     "chain": "clear",
+     "learner": "full",
+     "memory": "recent",
+     "episode": 3,
+     "scene": "clear",
+     "carried_in": [
+      256,
+      256
+     ],
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      37.20959999999999,
+      53.99040000000011
+     ],
+     "time": [
+      36.47999999999999,
+      36.47999999999999
+     ],
+     "risk": [
+      0.729599999999998,
+      17.510400000000114
+     ]
+    }
+   ]
+  },
+  "double_mild": {
+   "frozen-episode": [
+    {
+     "chain": "double_mild",
+     "learner": "frozen",
+     "memory": "episode",
+     "episode": 1,
+     "scene": "double_mild",
+     "carried_in": null,
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      37.87906717364655,
+      94.8975536187398
+     ],
+     "time": [
+      35.40000000000001,
+      35.40000000000001
+     ],
+     "risk": [
+      2.479067173646534,
+      59.497553618739786
+     ]
+    },
+    {
+     "chain": "double_mild",
+     "learner": "frozen",
+     "memory": "episode",
+     "episode": 2,
+     "scene": "double_mild",
+     "carried_in": [
+      305,
+      302
+     ],
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      37.87906946037497,
+      79.6174501688838
+     ],
+     "time": [
+      35.40000000000001,
+      53.639999999999624
+     ],
+     "risk": [
+      2.4790694603749595,
+      25.97745016888418
+     ]
+    },
+    {
+     "chain": "double_mild",
+     "learner": "frozen",
+     "memory": "episode",
+     "episode": 3,
+     "scene": "double_mild",
+     "carried_in": [
+      305,
+      770
+     ],
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      37.87906946037497,
+      83.17558914360058
+     ],
+     "time": [
+      35.40000000000001,
+      56.15999999999957
+     ],
+     "risk": [
+      2.4790694603749595,
+      27.01558914360101
+     ]
+    }
+   ],
+   "full-episode": [
+    {
+     "chain": "double_mild",
+     "learner": "full",
+     "memory": "episode",
+     "episode": 1,
+     "scene": "double_mild",
+     "carried_in": null,
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      39.03580000471585,
+      97.81719485848234
+     ],
+     "time": [
+      36.47999999999999,
+      36.47999999999999
+     ],
+     "risk": [
+      2.5558000047158664,
+      61.33719485848235
+     ]
+    },
+    {
+     "chain": "double_mild",
+     "learner": "full",
+     "memory": "episode",
+     "episode": 2,
+     "scene": "double_mild",
+     "carried_in": [
+      303,
+      300
+     ],
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      39.03580000471585,
+      81.8675608339454
+     ],
+     "time": [
+      36.47999999999999,
+      55.07999999999959
+     ],
+     "risk": [
+      2.5558000047158664,
+      26.78756083394581
+     ]
+    },
+    {
+     "chain": "double_mild",
+     "learner": "full",
+     "memory": "episode",
+     "episode": 3,
+     "scene": "double_mild",
+     "carried_in": [
+      303,
+      806
+     ],
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      39.03580000471585,
+      81.8675608339454
+     ],
+     "time": [
+      36.47999999999999,
+      55.07999999999959
+     ],
+     "risk": [
+      2.5558000047158664,
+      26.78756083394581
+     ]
+    }
+   ],
+   "full-fresh": [
+    {
+     "chain": "double_mild",
+     "learner": "full",
+     "memory": "fresh",
+     "episode": 1,
+     "scene": "double_mild",
+     "carried_in": null,
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      39.03580000471585,
+      97.81719485848234
+     ],
+     "time": [
+      36.47999999999999,
+      36.47999999999999
+     ],
+     "risk": [
+      2.5558000047158664,
+      61.33719485848235
+     ]
+    },
+    {
+     "chain": "double_mild",
+     "learner": "full",
+     "memory": "fresh",
+     "episode": 2,
+     "scene": "double_mild",
+     "carried_in": null,
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      39.03580000471585,
+      97.81719485848234
+     ],
+     "time": [
+      36.47999999999999,
+      36.47999999999999
+     ],
+     "risk": [
+      2.5558000047158664,
+      61.33719485848235
+     ]
+    },
+    {
+     "chain": "double_mild",
+     "learner": "full",
+     "memory": "fresh",
+     "episode": 3,
+     "scene": "double_mild",
+     "carried_in": null,
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      39.03580000471585,
+      97.81719485848234
+     ],
+     "time": [
+      36.47999999999999,
+      36.47999999999999
+     ],
+     "risk": [
+      2.5558000047158664,
+      61.33719485848235
+     ]
+    }
+   ],
+   "full-recent": [
+    {
+     "chain": "double_mild",
+     "learner": "full",
+     "memory": "recent",
+     "episode": 1,
+     "scene": "double_mild",
+     "carried_in": null,
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      39.03580000471585,
+      97.81719485848234
+     ],
+     "time": [
+      36.47999999999999,
+      36.47999999999999
+     ],
+     "risk": [
+      2.5558000047158664,
+      61.33719485848235
+     ]
+    },
+    {
+     "chain": "double_mild",
+     "learner": "full",
+     "memory": "recent",
+     "episode": 2,
+     "scene": "double_mild",
+     "carried_in": [
+      256,
+      256
+     ],
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      39.03580000471585,
+      81.86756083375388
+     ],
+     "time": [
+      36.47999999999999,
+      55.07999999999959
+     ],
+     "risk": [
+      2.5558000047158664,
+      26.787560833754288
+     ]
+    },
+    {
+     "chain": "double_mild",
+     "learner": "full",
+     "memory": "recent",
+     "episode": 3,
+     "scene": "double_mild",
+     "carried_in": [
+      256,
+      256
+     ],
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      39.03580000471585,
+      97.81804719510205
+     ],
+     "time": [
+      36.47999999999999,
+      36.47999999999999
+     ],
+     "risk": [
+      2.5558000047158664,
+      61.33804719510206
+     ]
+    }
+   ]
+  },
+  "ladder": {
+   "frozen-episode": [
+    {
+     "chain": "ladder",
+     "learner": "frozen",
+     "memory": "episode",
+     "episode": 1,
+     "scene": "mild",
+     "carried_in": null,
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      36.77024293553844,
+      68.28582681926054
+     ],
+     "time": [
+      35.40000000000001,
+      35.40000000000001
+     ],
+     "risk": [
+      1.3702429355384316,
+      32.885826819260515
+     ]
+    },
+    {
+     "chain": "ladder",
+     "learner": "frozen",
+     "memory": "episode",
+     "episode": 2,
+     "scene": "moderate",
+     "carried_in": [
+      305,
+      302
+     ],
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      38.31547692484803,
+      79.70042935327938
+     ],
+     "time": [
+      35.40000000000001,
+      53.639999999999624
+     ],
+     "risk": [
+      2.9154769248480163,
+      26.06042935327975
+     ]
+    },
+    {
+     "chain": "ladder",
+     "learner": "frozen",
+     "memory": "episode",
+     "episode": 3,
+     "scene": "severe",
+     "carried_in": [
+      305,
+      770
+     ],
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      42.73043077454406,
+      83.33495920459745
+     ],
+     "time": [
+      35.40000000000001,
+      56.15999999999957
+     ],
+     "risk": [
+      7.330430774544046,
+      27.174959204597883
+     ]
+    }
+   ],
+   "full-episode": [
+    {
+     "chain": "ladder",
+     "learner": "full",
+     "memory": "episode",
+     "episode": 1,
+     "scene": "mild",
+     "carried_in": null,
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      37.89241639398407,
+      70.37772637971699
+     ],
+     "time": [
+      36.47999999999999,
+      36.47999999999999
+     ],
+     "risk": [
+      1.4124163939840786,
+      33.89772637971701
+     ]
+    },
+    {
+     "chain": "ladder",
+     "learner": "full",
+     "memory": "episode",
+     "episode": 2,
+     "scene": "moderate",
+     "carried_in": [
+      303,
+      303
+     ],
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      39.35672397931293,
+      108.28372418371734
+     ],
+     "time": [
+      36.35999999999999,
+      36.35999999999999
+     ],
+     "risk": [
+      2.9967239793129377,
+      71.92372418371734
+     ]
+    },
+    {
+     "chain": "ladder",
+     "learner": "full",
+     "memory": "episode",
+     "episode": 3,
+     "scene": "severe",
+     "carried_in": [
+      304,
+      304
+     ],
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      43.87060938328922,
+      82.80106924292204
+     ],
+     "time": [
+      36.35999999999999,
+      55.07999999999959
+     ],
+     "risk": [
+      7.51060938328923,
+      27.72106924292244
+     ]
+    }
+   ],
+   "full-fresh": [
+    {
+     "chain": "ladder",
+     "learner": "full",
+     "memory": "fresh",
+     "episode": 1,
+     "scene": "mild",
+     "carried_in": null,
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      37.89241639398407,
+      70.37772637971699
+     ],
+     "time": [
+      36.47999999999999,
+      36.47999999999999
+     ],
+     "risk": [
+      1.4124163939840786,
+      33.89772637971701
+     ]
+    },
+    {
+     "chain": "ladder",
+     "learner": "full",
+     "memory": "fresh",
+     "episode": 2,
+     "scene": "moderate",
+     "carried_in": null,
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      39.35672397931293,
+      108.28372418088318
+     ],
+     "time": [
+      36.35999999999999,
+      36.35999999999999
+     ],
+     "risk": [
+      2.9967239793129377,
+      71.9237241808832
+     ]
+    },
+    {
+     "chain": "ladder",
+     "learner": "full",
+     "memory": "fresh",
+     "episode": 3,
+     "scene": "severe",
+     "carried_in": null,
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      43.87060938328922,
+      151.898632136534
+     ],
+     "time": [
+      36.35999999999999,
+      90.00000000000038
+     ],
+     "risk": [
+      7.51060938328923,
+      61.898632136533614
+     ]
+    }
+   ],
+   "full-recent": [
+    {
+     "chain": "ladder",
+     "learner": "full",
+     "memory": "recent",
+     "episode": 1,
+     "scene": "mild",
+     "carried_in": null,
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      37.89241639398407,
+      70.37772637971699
+     ],
+     "time": [
+      36.47999999999999,
+      36.47999999999999
+     ],
+     "risk": [
+      1.4124163939840786,
+      33.89772637971701
+     ]
+    },
+    {
+     "chain": "ladder",
+     "learner": "full",
+     "memory": "recent",
+     "episode": 2,
+     "scene": "moderate",
+     "carried_in": [
+      256,
+      256
+     ],
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      39.35672397931293,
+      108.28372418371734
+     ],
+     "time": [
+      36.35999999999999,
+      36.35999999999999
+     ],
+     "risk": [
+      2.9967239793129377,
+      71.92372418371734
+     ]
+    },
+    {
+     "chain": "ladder",
+     "learner": "full",
+     "memory": "recent",
+     "episode": 3,
+     "scene": "severe",
+     "carried_in": [
+      256,
+      256
+     ],
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      43.87060938328922,
+      82.80106924292204
+     ],
+     "time": [
+      36.35999999999999,
+      55.07999999999959
+     ],
+     "risk": [
+      7.51060938328923,
+      27.72106924292244
+     ]
+    }
+   ]
+  },
+  "mild": {
+   "frozen-episode": [
+    {
+     "chain": "mild",
+     "learner": "frozen",
+     "memory": "episode",
+     "episode": 1,
+     "scene": "mild",
+     "carried_in": null,
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      36.77024293553844,
+      68.28582681926054
+     ],
+     "time": [
+      35.40000000000001,
+      35.40000000000001
+     ],
+     "risk": [
+      1.3702429355384316,
+      32.885826819260515
+     ]
+    },
+    {
+     "chain": "mild",
+     "learner": "frozen",
+     "memory": "episode",
+     "episode": 2,
+     "scene": "mild",
+     "carried_in": [
+      305,
+      302
+     ],
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      36.77024307745442,
+      79.48116880598351
+     ],
+     "time": [
+      35.40000000000001,
+      53.639999999999624
+     ],
+     "risk": [
+      1.3702430774544045,
+      25.84116880598389
+     ]
+    },
+    {
+     "chain": "mild",
+     "learner": "frozen",
+     "memory": "episode",
+     "episode": 3,
+     "scene": "mild",
+     "carried_in": [
+      305,
+      770
+     ],
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      36.77024307745442,
+      83.1386159204593
+     ],
+     "time": [
+      35.40000000000001,
+      56.15999999999957
+     ],
+     "risk": [
+      1.3702430774544045,
+      26.978615920459735
+     ]
+    }
+   ],
+   "full-episode": [
+    {
+     "chain": "mild",
+     "learner": "full",
+     "memory": "episode",
+     "episode": 1,
+     "scene": "mild",
+     "carried_in": null,
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      37.89241639398407,
+      70.37772637971699
+     ],
+     "time": [
+      36.47999999999999,
+      36.47999999999999
+     ],
+     "risk": [
+      1.4124163939840786,
+      33.89772637971701
+     ]
+    },
+    {
+     "chain": "mild",
+     "learner": "full",
+     "memory": "episode",
+     "episode": 2,
+     "scene": "mild",
+     "carried_in": [
+      303,
+      303
+     ],
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      37.89241639398407,
+      70.37772638010851
+     ],
+     "time": [
+      36.47999999999999,
+      36.47999999999999
+     ],
+     "risk": [
+      1.4124163939840786,
+      33.89772638010852
+     ]
+    },
+    {
+     "chain": "mild",
+     "learner": "full",
+     "memory": "episode",
+     "episode": 3,
+     "scene": "mild",
+     "carried_in": [
+      303,
+      303
+     ],
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      37.89241639398407,
+      70.37772638010851
+     ],
+     "time": [
+      36.47999999999999,
+      36.47999999999999
+     ],
+     "risk": [
+      1.4124163939840786,
+      33.89772638010852
+     ]
+    }
+   ],
+   "full-fresh": [
+    {
+     "chain": "mild",
+     "learner": "full",
+     "memory": "fresh",
+     "episode": 1,
+     "scene": "mild",
+     "carried_in": null,
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      37.89241639398407,
+      70.37772637971699
+     ],
+     "time": [
+      36.47999999999999,
+      36.47999999999999
+     ],
+     "risk": [
+      1.4124163939840786,
+      33.89772637971701
+     ]
+    },
+    {
+     "chain": "mild",
+     "learner": "full",
+     "memory": "fresh",
+     "episode": 2,
+     "scene": "mild",
+     "carried_in": null,
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      37.89241639398407,
+      70.37772637971699
+     ],
+     "time": [
+      36.47999999999999,
+      36.47999999999999
+     ],
+     "risk": [
+      1.4124163939840786,
+      33.89772637971701
+     ]
+    },
+    {
+     "chain": "mild",
+     "learner": "full",
+     "memory": "fresh",
+     "episode": 3,
+     "scene": "mild",
+     "carried_in": null,
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      37.89241639398407,
+      70.37772637971699
+     ],
+     "time": [
+      36.47999999999999,
+      36.47999999999999
+     ],
+     "risk": [
+      1.4124163939840786,
+      33.89772637971701
+     ]
+    }
+   ],
+   "full-recent": [
+    {
+     "chain": "mild",
+     "learner": "full",
+     "memory": "recent",
+     "episode": 1,
+     "scene": "mild",
+     "carried_in": null,
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      37.89241639398407,
+      70.37772637971699
+     ],
+     "time": [
+      36.47999999999999,
+      36.47999999999999
+     ],
+     "risk": [
+      1.4124163939840786,
+      33.89772637971701
+     ]
+    },
+    {
+     "chain": "mild",
+     "learner": "full",
+     "memory": "recent",
+     "episode": 2,
+     "scene": "mild",
+     "carried_in": [
+      256,
+      256
+     ],
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      37.89241639398407,
+      70.37772638010851
+     ],
+     "time": [
+      36.47999999999999,
+      36.47999999999999
+     ],
+     "risk": [
+      1.4124163939840786,
+      33.89772638010852
+     ]
+    },
+    {
+     "chain": "mild",
+     "learner": "full",
+     "memory": "recent",
+     "episode": 3,
+     "scene": "mild",
+     "carried_in": [
+      256,
+      256
+     ],
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      37.89241639398407,
+      70.37772638010851
+     ],
+     "time": [
+      36.47999999999999,
+      36.47999999999999
+     ],
+     "risk": [
+      1.4124163939840786,
+      33.89772638010852
+     ]
+    }
+   ]
+  },
+  "moderate": {
+   "frozen-episode": [
+    {
+     "chain": "moderate",
+     "learner": "frozen",
+     "memory": "episode",
+     "episode": 1,
+     "scene": "moderate",
+     "carried_in": null,
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      38.31547645179479,
+      105.37142273086837
+     ],
+     "time": [
+      35.40000000000001,
+      35.40000000000001
+     ],
+     "risk": [
+      2.9154764517947718,
+      69.97142273086837
+     ]
+    },
+    {
+     "chain": "moderate",
+     "learner": "frozen",
+     "memory": "episode",
+     "episode": 2,
+     "scene": "moderate",
+     "carried_in": [
+      305,
+      302
+     ],
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      38.31547692484803,
+      79.70042935327938
+     ],
+     "time": [
+      35.40000000000001,
+      53.639999999999624
+     ],
+     "risk": [
+      2.9154769248480163,
+      26.06042935327975
+     ]
+    },
+    {
+     "chain": "moderate",
+     "learner": "frozen",
+     "memory": "episode",
+     "episode": 3,
+     "scene": "moderate",
+     "carried_in": [
+      305,
+      770
+     ],
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      38.31547692484803,
+      83.18951973486551
+     ],
+     "time": [
+      35.40000000000001,
+      56.15999999999957
+     ],
+     "risk": [
+      2.9154769248480163,
+      27.02951973486594
+     ]
+    }
+   ],
+   "full-episode": [
+    {
+     "chain": "moderate",
+     "learner": "full",
+     "memory": "episode",
+     "episode": 1,
+     "scene": "moderate",
+     "carried_in": null,
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      39.35672397931293,
+      108.28372418088318
+     ],
+     "time": [
+      36.35999999999999,
+      36.35999999999999
+     ],
+     "risk": [
+      2.9967239793129377,
+      71.9237241808832
+     ]
+    },
+    {
+     "chain": "moderate",
+     "learner": "full",
+     "memory": "episode",
+     "episode": 2,
+     "scene": "moderate",
+     "carried_in": [
+      304,
+      303
+     ],
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      39.35672397931293,
+      81.94615129718657
+     ],
+     "time": [
+      36.35999999999999,
+      55.07999999999959
+     ],
+     "risk": [
+      2.9967239793129377,
+      26.86615129718698
+     ]
+    },
+    {
+     "chain": "moderate",
+     "learner": "full",
+     "memory": "episode",
+     "episode": 3,
+     "scene": "moderate",
+     "carried_in": [
+      304,
+      809
+     ],
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      39.35672397931293,
+      81.94615129718657
+     ],
+     "time": [
+      36.35999999999999,
+      55.07999999999959
+     ],
+     "risk": [
+      2.9967239793129377,
+      26.86615129718698
+     ]
+    }
+   ],
+   "full-fresh": [
+    {
+     "chain": "moderate",
+     "learner": "full",
+     "memory": "fresh",
+     "episode": 1,
+     "scene": "moderate",
+     "carried_in": null,
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      39.35672397931293,
+      108.28372418088318
+     ],
+     "time": [
+      36.35999999999999,
+      36.35999999999999
+     ],
+     "risk": [
+      2.9967239793129377,
+      71.9237241808832
+     ]
+    },
+    {
+     "chain": "moderate",
+     "learner": "full",
+     "memory": "fresh",
+     "episode": 2,
+     "scene": "moderate",
+     "carried_in": null,
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      39.35672397931293,
+      108.28372418088318
+     ],
+     "time": [
+      36.35999999999999,
+      36.35999999999999
+     ],
+     "risk": [
+      2.9967239793129377,
+      71.9237241808832
+     ]
+    },
+    {
+     "chain": "moderate",
+     "learner": "full",
+     "memory": "fresh",
+     "episode": 3,
+     "scene": "moderate",
+     "carried_in": null,
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      39.35672397931293,
+      108.28372418088318
+     ],
+     "time": [
+      36.35999999999999,
+      36.35999999999999
+     ],
+     "risk": [
+      2.9967239793129377,
+      71.9237241808832
+     ]
+    }
+   ],
+   "full-recent": [
+    {
+     "chain": "moderate",
+     "learner": "full",
+     "memory": "recent",
+     "episode": 1,
+     "scene": "moderate",
+     "carried_in": null,
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      39.35672397931293,
+      108.28372418088318
+     ],
+     "time": [
+      36.35999999999999,
+      36.35999999999999
+     ],
+     "risk": [
+      2.9967239793129377,
+      71.9237241808832
+     ]
+    },
+    {
+     "chain": "moderate",
+     "learner": "full",
+     "memory": "recent",
+     "episode": 2,
+     "scene": "moderate",
+     "carried_in": [
+      256,
+      256
+     ],
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      39.35672397931293,
+      81.94615129718657
+     ],
+     "time": [
+      36.35999999999999,
+      55.07999999999959
+     ],
+     "risk": [
+      2.9967239793129377,
+      26.86615129718698
+     ]
+    },
+    {
+     "chain": "moderate",
+     "learner": "full",
+     "memory": "recent",
+     "episode": 3,
+     "scene": "moderate",
+     "carried_in": [
+      256,
+      256
+     ],
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      39.35672397931293,
+      108.28385642944349
+     ],
+     "time": [
+      36.35999999999999,
+      36.35999999999999
+     ],
+     "risk": [
+      2.9967239793129377,
+      71.9238564294435
+     ]
+    }
+   ]
+  },
+  "severe": {
+   "frozen-episode": [
+    {
+     "chain": "severe",
+     "learner": "frozen",
+     "memory": "episode",
+     "episode": 1,
+     "scene": "severe",
+     "carried_in": null,
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      42.73042935538433,
+      211.33026819260516
+     ],
+     "time": [
+      35.40000000000001,
+      35.40000000000001
+     ],
+     "risk": [
+      7.330429355384318,
+      175.93026819260515
+     ]
+    },
+    {
+     "chain": "severe",
+     "learner": "frozen",
+     "memory": "episode",
+     "episode": 2,
+     "scene": "severe",
+     "carried_in": [
+      305,
+      302
+     ],
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      42.73043077454406,
+      80.32688805983886
+     ],
+     "time": [
+      35.40000000000001,
+      53.639999999999624
+     ],
+     "risk": [
+      7.330430774544046,
+      26.68688805983924
+     ]
+    },
+    {
+     "chain": "severe",
+     "learner": "frozen",
+     "memory": "episode",
+     "episode": 3,
+     "scene": "severe",
+     "carried_in": [
+      305,
+      770
+     ],
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      42.73043077454406,
+      83.33495920459745
+     ],
+     "time": [
+      35.40000000000001,
+      56.15999999999957
+     ],
+     "risk": [
+      7.330430774544046,
+      27.174959204597883
+     ]
+    }
+   ],
+   "full-episode": [
+    {
+     "chain": "severe",
+     "learner": "full",
+     "memory": "episode",
+     "episode": 1,
+     "scene": "severe",
+     "carried_in": null,
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      43.87060938328922,
+      151.898632136534
+     ],
+     "time": [
+      36.35999999999999,
+      90.00000000000038
+     ],
+     "risk": [
+      7.51060938328923,
+      61.898632136533614
+     ]
+    },
+    {
+     "chain": "severe",
+     "learner": "full",
+     "memory": "episode",
+     "episode": 2,
+     "scene": "severe",
+     "carried_in": [
+      306,
+      711
+     ],
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      43.87060938328922,
+      82.80106924227981
+     ],
+     "time": [
+      36.35999999999999,
+      55.07999999999959
+     ],
+     "risk": [
+      7.51060938328923,
+      27.721069242280215
+     ]
+    },
+    {
+     "chain": "severe",
+     "learner": "full",
+     "memory": "episode",
+     "episode": 3,
+     "scene": "severe",
+     "carried_in": [
+      306,
+      831
+     ],
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      43.87060938328922,
+      82.80106924281827
+     ],
+     "time": [
+      36.35999999999999,
+      55.07999999999959
+     ],
+     "risk": [
+      7.51060938328923,
+      27.72106924281868
+     ]
+    }
+   ],
+   "full-fresh": [
+    {
+     "chain": "severe",
+     "learner": "full",
+     "memory": "fresh",
+     "episode": 1,
+     "scene": "severe",
+     "carried_in": null,
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      43.87060938328922,
+      151.898632136534
+     ],
+     "time": [
+      36.35999999999999,
+      90.00000000000038
+     ],
+     "risk": [
+      7.51060938328923,
+      61.898632136533614
+     ]
+    },
+    {
+     "chain": "severe",
+     "learner": "full",
+     "memory": "fresh",
+     "episode": 2,
+     "scene": "severe",
+     "carried_in": null,
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      43.87060938328922,
+      151.898632136534
+     ],
+     "time": [
+      36.35999999999999,
+      90.00000000000038
+     ],
+     "risk": [
+      7.51060938328923,
+      61.898632136533614
+     ]
+    },
+    {
+     "chain": "severe",
+     "learner": "full",
+     "memory": "fresh",
+     "episode": 3,
+     "scene": "severe",
+     "carried_in": null,
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      43.87060938328922,
+      151.898632136534
+     ],
+     "time": [
+      36.35999999999999,
+      90.00000000000038
+     ],
+     "risk": [
+      7.51060938328923,
+      61.898632136533614
+     ]
+    }
+   ],
+   "full-recent": [
+    {
+     "chain": "severe",
+     "learner": "full",
+     "memory": "recent",
+     "episode": 1,
+     "scene": "severe",
+     "carried_in": null,
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      43.87060938328922,
+      151.898632136534
+     ],
+     "time": [
+      36.35999999999999,
+      90.00000000000038
+     ],
+     "risk": [
+      7.51060938328923,
+      61.898632136533614
+     ]
+    },
+    {
+     "chain": "severe",
+     "learner": "full",
+     "memory": "recent",
+     "episode": 2,
+     "scene": "severe",
+     "carried_in": [
+      256,
+      256
+     ],
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      43.870592815655385,
+      151.89895737731044
+     ],
+     "time": [
+      36.35999999999999,
+      90.00000000000038
+     ],
+     "risk": [
+      7.51059281565539,
+      61.898957377310055
+     ]
+    },
+    {
+     "chain": "severe",
+     "learner": "full",
+     "memory": "recent",
+     "episode": 3,
+     "scene": "severe",
+     "carried_in": [
+      256,
+      256
+     ],
+     "success": [
+      true,
+      true
+     ],
+     "cost": [
+      43.870592815655385,
+      151.89895737731044
+     ],
+     "time": [
+      36.35999999999999,
+      90.00000000000038
+     ],
+     "risk": [
+      7.51059281565539,
+      61.898957377310055
+     ]
+    }
+   ]
+  }
+ },
+ "shared": {
+  "clear": {
+   "chain": "shared",
+   "learner": "full",
+   "memory": "fresh",
+   "episode": 1,
+   "scene": "clear",
+   "carried_in": null,
+   "success": [
+    true,
+    true
+   ],
+   "cost": [
+    37.20959999999999,
+    53.99040000000011
+   ],
+   "time": [
+    36.47999999999999,
+    36.47999999999999
+   ],
+   "risk": [
+    0.729599999999998,
+    17.510400000000114
+   ]
+  },
+  "double_mild": {
+   "chain": "shared",
+   "learner": "full",
+   "memory": "fresh",
+   "episode": 1,
+   "scene": "double_mild",
+   "carried_in": null,
+   "success": [
+    true,
+    true
+   ],
+   "cost": [
+    39.03580000471585,
+    87.52251095442254
+   ],
+   "time": [
+    36.47999999999999,
+    58.91999999999951
+   ],
+   "risk": [
+    2.5558000047158664,
+    28.60251095442303
+   ]
+  },
+  "mild": {
+   "chain": "shared",
+   "learner": "full",
+   "memory": "fresh",
+   "episode": 1,
+   "scene": "mild",
+   "carried_in": null,
+   "success": [
+    true,
+    true
+   ],
+   "cost": [
+    37.89241639398407,
+    70.37772391171066
+   ],
+   "time": [
+    36.47999999999999,
+    36.47999999999999
+   ],
+   "risk": [
+    1.4124163939840786,
+    33.89772391171067
+   ]
+  },
+  "moderate": {
+   "chain": "shared",
+   "learner": "full",
+   "memory": "fresh",
+   "episode": 1,
+   "scene": "moderate",
+   "carried_in": null,
+   "success": [
+    true,
+    true
+   ],
+   "cost": [
+    39.35672397931293,
+    82.9866915584452
+   ],
+   "time": [
+    36.35999999999999,
+    55.79999999999958
+   ],
+   "risk": [
+    2.9967239793129377,
+    27.18669155844562
+   ]
+  },
+  "severe": {
+   "chain": "shared",
+   "learner": "full",
+   "memory": "fresh",
+   "episode": 1,
+   "scene": "severe",
+   "carried_in": null,
+   "success": [
+    true,
+    true
+   ],
+   "cost": [
+    43.87060938328922,
+    83.79160430514086
+   ],
+   "time": [
+    36.35999999999999,
+    55.79999999999958
+   ],
+   "risk": [
+    7.51060938328923,
+    27.99160430514129
+   ]
+  }
+ },
+ "order": [
+  "clear",
+  "mild",
+  "moderate",
+  "double_mild",
+  "severe",
+  "ladder"
+ ],
+ "runs": [
+  "full-fresh",
+  "full-recent",
+  "full-episode",
+  "frozen-episode"
+ ]
+}
