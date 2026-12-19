@@ -23,6 +23,10 @@
 #                 tick's): a row per arm; ledger.agent (the arm whose plant ledger and books chart
 #                 show), ledger.plant (key, value, unit; n/a where the item does not apply) and
 #                 ledger.plant_note; ledger.book and the charts ledger.cum, ledger.compare
+# A document that includes them starts each table's count at "0" and arms.names at "" in its
+# init: (live.ari, replay.ari and scrub.ari do), so the windows read numbers and text before the
+# port has written anything: a repeat: of an unset key, or a string.split of one, fails in the
+# read lane. tests/ariadne/stats_panels_component.ari tests both units (ari test).
 #
 # The charts are pycvc_gl's chart: (libcvc 3.7.14, host.set_plot). On an older host they are
 # hidden, and the rows above them show the same numbers as text. The document that imports this

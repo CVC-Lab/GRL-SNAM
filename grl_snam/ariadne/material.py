@@ -99,13 +99,14 @@ def main(argv=None) -> int:
     def ended_with(story):
         def done(how):
             ended[story] = how
-            if how:  # the spinner stops, and the window says why
-                host.set(f"{story}_status", f"failed: {how}")
+            if how:  # the spinner stops, and the window says why (once: how may say "failed: ")
+                host.set(f"{story}_status", how if how.startswith("failed") else f"failed: {how}")
 
         return done
 
     host.load(str(_host.DOCS / "material.ari"))  # now that what it requires is registered
-    for story in ("scenario", "swarm"):  # as the Run buttons do
+    # As the Run buttons do, without their catch: a failed run ends the program, for done().
+    for story in ("scenario", "swarm"):
         host.run_program(
             f'(begin (state-set "{story}_status" "running") '
             f'(state-set "{story}_status" (run-{story})))',

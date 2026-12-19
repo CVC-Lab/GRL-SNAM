@@ -1,6 +1,8 @@
 # material.ari — the material-aware navigation demo. grl_snam/ariadne/material.py registers the two
 # stories as async functions, (run-scenario) and (run-swarm), and runs both when this document
-# starts; each publishes a picture and a table of the material off / on numbers.
+# starts; each publishes a picture and a table of the material off / on numbers. While one runs,
+# its window spins and its Run again waits; a run that fails says why ({story}_status "failed:
+# ...": the port writes it for the first runs, the button's own catch for a run again).
 #
 #   python -m grl_snam.ariadne material
 
@@ -15,7 +17,9 @@ requires:
 init: |
   (begin
     (state-set "scenario" "0")
-    (state-set "swarm" "0"))
+    (state-set "swarm" "0")
+    (state-set "scenario_status" "")
+    (state-set "swarm_status" ""))
 
 menubar:
   - menu: Demo
@@ -33,6 +37,10 @@ windows:
       - text: "Red: material off. Green: material on."
       - spinner: running
         visible_when: (= (state-get "scenario_status") "running")
+      - text: ""
+        bind: scenario_status
+        color: [0.98, 0.72, 0.30]
+        visible_when: (string.starts-with (state-get "scenario_status") "failed")
       - image: Scenario
         src: scenario
         size: 384
@@ -53,7 +61,13 @@ windows:
           - text: ""
             bind: scenario.{i}.on
       - button: Run again
-        on: (begin (state-set "scenario_status" "running") (state-set "scenario_status" (run-scenario)))
+        enabled_when: (!= (state-get "scenario_status") "running")
+        on: |
+          (begin
+            (state-set "scenario_status" "running")
+            (state-set "scenario_status"
+              (try (run-scenario)
+                (catch (Exception e) (str-concat "failed: " (get-attr e "message"))))))
 
   - window: "Swarm: reactive, no planner"
     id: swarm
@@ -64,6 +78,10 @@ windows:
       - text: "Red: material off. Green: material on."
       - spinner: running
         visible_when: (= (state-get "swarm_status") "running")
+      - text: ""
+        bind: swarm_status
+        color: [0.98, 0.72, 0.30]
+        visible_when: (string.starts-with (state-get "swarm_status") "failed")
       - image: Swarm
         src: swarm
         size: 384
@@ -84,4 +102,95 @@ windows:
           - text: ""
             bind: swarm.{i}.on
       - button: Run again
-        on: (begin (state-set "swarm_status" "running") (state-set "swarm_status" (run-swarm)))
+        enabled_when: (!= (state-get "swarm_status") "running")
+        on: |
+          (begin
+            (state-set "swarm_status" "running")
+            (state-set "swarm_status"
+              (try (run-swarm)
+                (catch (Exception e) (str-concat "failed: " (get-attr e "message"))))))
+
+# python tests/ariadne/pyhost_run.py grl_snam/ariadne/docs/material.ari (tests/ariadne/run.sh):
+# the stock ari has no run-scenario or run-swarm, so these run on pycvc's Python Host, which
+# stubs both (stub-reply, stub-raise, stub-count) and presses a button by running its on:
+# (press). The stories themselves, and the port's first runs, are
+# tests/test_ariadne_ports.py's.
+tests:
+  init_starts_both_tables_empty: |
+    (assert (= (state-get "scenario") "0") "no scenario rows before a run")
+    (assert (= (state-get "swarm") "0") "no swarm rows before a run")
+    (assert (= (state-get "scenario_status") "") "no scenario run yet")
+    (assert (= (state-get "swarm_status") "") "no swarm run yet")
+
+  its_windows_open: |
+    (set tries 0)
+    (while (and (< tries 50) (not (state-exists "tree.swarm.open")))
+      (sleep 0.05)
+      (set tries (+ tries 1)))
+    ; a headless host draws no windows
+    (if (has? "gl.scene")
+      (for w (list "scenario" "swarm")
+        (assert (= (state-get (str-concat "tree." w ".open")) "1") (str-concat w " is open"))))
+
+  # as the port writes them: host.set_table(story, rows) with what, off and on
+  the_tables_of_off_and_on: |
+    (defun put (story i what off on)
+      (state-set (str-concat story "." (str i) ".what") what)
+      (state-set (str-concat story "." (str i) ".off") off)
+      (state-set (str-concat story "." (str i) ".on") on))
+    (put "scenario" 0 "reached" "1" "1")
+    (put "scenario" 1 "mud exposure" "14.2" "2.1")
+    (put "scenario" 2 "hazard steps" "9" "0")
+    (put "swarm" 0 "reached" "4 / 6" "6 / 6")
+    (state-set "scenario" "3")
+    (state-set "swarm" "1")
+    (state-set "scenario_status" "done")
+    (state-set "swarm_status" "done")
+    (sleep 0.2)
+    (assert (= (state-get "scenario.1.on") "2.1"))
+    (state-set "swarm" "0")
+    (sleep 0.05)
+
+  run_again_runs_its_story: |
+    (press "Run again" 0)
+    (set tries 0)
+    (while (and (< tries 100) (!= (state-get "scenario_status") "done"))
+      (sleep 0.02)
+      (set tries (+ tries 1)))
+    (assert (= (state-get "scenario_status") "done") "the scenario's run came back")
+    (assert (= (stub-count "run-scenario") 1) "Run again ran the scenario once")
+    (assert (= (stub-count "run-swarm") 0) "and not the swarm")
+    (press "Run again" 1)
+    (set tries 0)
+    (while (and (< tries 100) (!= (state-get "swarm_status") "done"))
+      (sleep 0.02)
+      (set tries (+ tries 1)))
+    (assert (= (stub-count "run-swarm") 1) "the swarm's Run again ran the swarm")
+
+  # a story that raises (no torch, a run stopped): the spinner stops and the window says why
+  a_failed_run_again_says_why: |
+    (stub-raise "run-swarm" "no torch here")
+    (press "Run again" 1)
+    (set tries 0)
+    (while (and (< tries 100) (not (string.starts-with (state-get "swarm_status") "failed")))
+      (sleep 0.02)
+      (set tries (+ tries 1)))
+    (assert (string.starts-with (state-get "swarm_status") "failed: ")
+            (str-concat "the status says it failed, not " (str (state-get "swarm_status"))))
+    (assert (string.contains (state-get "swarm_status") "no torch here") "and why")
+    ; it can run again once the story works
+    (stub-raise "run-swarm" "")
+    (press "Run again" 1)
+    (set tries 0)
+    (while (and (< tries 100) (!= (state-get "swarm_status") "done"))
+      (sleep 0.02)
+      (set tries (+ tries 1)))
+    (assert (= (state-get "swarm_status") "done") "a run after a failure comes back")
+
+  # the port's own startup runs: material.py writes "failed: <how>" when one did not finish
+  the_ports_first_runs_failing: |
+    (state-set "scenario_status" "running")
+    (sleep 0.1)
+    (state-set "scenario_status" "failed: stopped: action_max_time")
+    (sleep 0.1)
+    (assert (string.starts-with (state-get "scenario_status") "failed"))

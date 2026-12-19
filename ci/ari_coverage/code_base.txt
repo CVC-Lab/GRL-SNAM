@@ -9,8 +9,12 @@
 # Globs are relative to the repository root: `**` is any number of directories, `*` and `?`
 # match within a name. A file goes to the first area that matches it, unless an exclude does.
 #
-# No document test runs in this repository's CI yet, so every file here reads 0 % until one does
-# (allow-no-shards in the job; adding the tests is a separate task).
+# The documents' tests: blocks write the shards: tests/ariadne/run.sh, in ci.yml's
+# ariadne-documents job.
 
 # The Ariadne documents grl_snam ships (the live, replay, fleet and learning pages).
 gate    docs  grl_snam/ariadne/**/*.ari
+
+# The test documents (tests/ariadne: the Stats and Ledger units on their own) test the documents
+# above; they are not part of the code base.
+exclude tests/**

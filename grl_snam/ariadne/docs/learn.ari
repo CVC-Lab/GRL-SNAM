@@ -34,6 +34,7 @@ init: |
     (state-set "learn.terms" "")
     (state-set "learn.heads" "")
     (state-set "learn.runs" "")
+    (state-set "learn.n_runs" "0")
     (state-set "learn.claims" "0")
     (state-set "learn.arms" "0")
     (state-set "learn.planted" "0")
@@ -236,3 +237,100 @@ windows:
             bind: learn.planted.{i}.recovered
           - text: ""
             bind: learn.planted.{i}.untrained
+
+# ari test grl_snam/ariadne/docs/learn.ari (tests/ariadne/run.sh). Each test writes what learn.py's
+# publish_all writes, in its shape: a table is a row count plus key.{i}.column cells; a list is
+# newline-joined text. Reading histories and making the claims are tests/test_ariadne_ports.py's.
+tests:
+  init_sets_the_tables_empty: |
+    (assert (= (state-get "learn.seeds") "band") "runs default to a band")
+    (assert (= (state-get "learn.n_runs") "0") "no runs before the port writes")
+    (assert (= (state-get "learn.claims") "0") "no claims")
+    (assert (= (state-get "learn.arms") "0") "no arms")
+    (assert (= (state-get "learn.planted") "0") "nothing planted")
+    (assert (= (state-get "learn.checkpoints") "0") "no checkpoints")
+    (assert (= (state-get "learn.terms") "") "no terms")
+
+  five_windows_open_and_arms_and_planted_wait: |
+    (set tries 0)
+    (while (and (< tries 50) (not (state-exists "tree.checkpoints.open")))
+      (sleep 0.05)
+      (set tries (+ tries 1)))
+    (for w (list "verdict" "loss" "heads" "training" "checkpoints")
+      (assert (= (state-get (str-concat "tree." w ".open")) "1") (str-concat w " is open")))
+    (assert (not (state-exists "tree.arms.open")) "Arms waits for an arms table")
+    (assert (not (state-exists "tree.planted.open")) "Planted waits for a planted latent")
+
+  claims_and_checkpoints_fill_and_empty: |
+    (defun put (table i col v)
+      (state-set (str-concat table "." (str i) "." col) v))
+    (state-set "learn.caption" "3 runs, held-out term: val_loss")
+    (state-set "learn.summary" "4 of 5 claims pass")
+    (for i (list 0 1 2)
+      (put "learn.claims" i "status" (if (= i 2) "FAIL" "pass"))
+      (put "learn.claims" i "family" "loss")
+      (put "learn.claims" i "claim" "held-out loss falls")
+      (put "learn.claims" i "detail" "0.91 -> 0.42")
+      (put "learn.checkpoints" i "x" (str (* 100 i)))
+      (put "learn.checkpoints" i "kind" "step")
+      (put "learn.checkpoints" i "value" "0.5")
+      (put "learn.checkpoints" i "mark" (if (= i 1) "*" ""))
+      (put "learn.checkpoints" i "blob" "best"))
+    (state-set "learn.ck_caption" "run seed0: 3 checkpoints")
+    (state-set "learn.claims" "3")
+    (state-set "learn.checkpoints" "3")
+    (sleep 0.2)
+    (assert (= (state-get "learn.claims.2.status") "FAIL") "a failed claim is a row too")
+    ; fewer rows than the last write: the rows past the count are not drawn
+    (state-set "learn.claims" "1")
+    (state-set "learn.checkpoints" "0")
+    (sleep 0.1)
+    (state-set "learn.claims" "0")
+    (sleep 0.05)
+
+  lists_fill_the_combos_and_runs_show_the_radio: |
+    (state-set "learn.terms" "val_loss\nval_nll")
+    (state-set "learn.term" "val_loss")
+    (state-set "learn.heads" "goal\nobstacle\nspeed")
+    (state-set "learn.head" "obstacle")
+    (state-set "learn.runs" "seed0\nseed1")
+    (state-set "learn.run" "seed1")
+    (state-set "learn.n_runs" "2")
+    (state-set "learn.loss_text" "best 0.42 at step 300")
+    (state-set "learn.head_chart_text" "obstacle settles at 1200")
+    (state-set "learn.grad_text" "grad norm 3.1 -> 0.4")
+    (state-set "learn.dtheta_text" "goal 0.02, obstacle 0.01")
+    (sleep 0.2)
+    (assert (= (state-get "learn.term") "val_loss") "the combo keeps its term")
+    (state-set "learn.seeds" "each")
+    (sleep 0.05)
+    ; one run: no Runs radio; no terms: an empty combo
+    (state-set "learn.n_runs" "1")
+    (state-set "learn.terms" "")
+    (sleep 0.1)
+
+  arms_and_planted_open_with_their_tables: |
+    (defun put (table i col v)
+      (state-set (str-concat table "." (str i) "." col) v))
+    (put "learn.arms" 0 "case" "maze")
+    (put "learn.arms" 0 "metric" "success")
+    (put "learn.arms" 0 "arm" "trained")
+    (put "learn.arms" 0 "value" "0.81 [0.74, 0.88]")
+    (put "learn.arms" 0 "diff" "+0.22 [0.12, 0.31] *")
+    (put "learn.planted" 0 "region" "A")
+    (put "learn.planted" 0 "bound" "0.10")
+    (put "learn.planted" 0 "picked" "0.04")
+    (put "learn.planted" 0 "start" "0.55")
+    (put "learn.planted" 0 "recovered" "yes")
+    (put "learn.planted" 0 "untrained" "yes")
+    (state-set "learn.arms" "1")
+    (state-set "learn.planted" "1")
+    (set tries 0)
+    (while (and (< tries 50) (not (state-exists "tree.planted.open")))
+      (sleep 0.05)
+      (set tries (+ tries 1)))
+    (assert (= (state-get "tree.arms.open") "1") "Arms opens with an arms table")
+    (assert (= (state-get "tree.planted.open") "1") "Planted opens with a planted latent")
+    (state-set "learn.arms" "0")
+    (state-set "learn.planted" "0")
+    (sleep 0.1)

@@ -43,7 +43,8 @@ init: |
     (state-set "view.paused" "0")
     (state-set "view.camera" "follow")
     (state-set "view.car" "0")
-    (state-set "view.raster_m" "120"))
+    (state-set "view.raster_m" "120")
+    (state-set "agents" "0"))
 
 menubar:
   - menu: Fleet
@@ -208,3 +209,65 @@ scene:
         transform: { position: [-95.59, 0, 2.904] }, material: { color: [0.80, 0.78, 0.74] }, body: static }
     - { node: wall_e, world: flat, source: { box: { size: [2.42, 193.6, 5.808] } },
         transform: { position: [95.59, 0, 2.904] }, material: { color: [0.80, 0.78, 0.74] }, body: static }
+
+# arigl test --component-path <pycvc_gl's directory> grl_snam/ariadne/docs/fleet.ari (the
+# scene needs a GL host; tests/ariadne/run.sh). The tests write what fleet.py's panels() writes, in its shape
+# (set_table, set_many, set_series); the squad, its rebuilds and the world's grid are
+# tests/test_ariadne_ports.py's. The world on stays data: a test that switched it to the
+# generated world would wait on the terrain generator.
+tests:
+  init_sets_the_squad: |
+    (assert (= (state-get "fleet.agents") "6") "six agents")
+    (assert (= (state-get "fleet.ticks") "2") "two ticks a frame")
+    (assert (= (state-get "nav_plant.vehicle") "torch") "the torch squad")
+    (assert (= (state-get "nav_grid.half") "600"))
+    (assert (= (state-get "view.paused") "0") "it runs")
+    (assert (= (state-get "view.camera") "follow") "the camera follows")
+    (assert (= (state-get "view.raster_m") "120"))
+    (assert (= (state-get "agents") "0") "no agent rows before the port writes them")
+    (assert (= (state-get "scene.world.source") "data") "the scene's world on: data")
+
+  its_windows_open: |
+    (set tries 0)
+    (while (and (< tries 50) (not (state-exists "tree.rasters.open")))
+      (sleep 0.05)
+      (set tries (+ tries 1)))
+    (for w (list "fleet" "agents" "settings" "world_source" "rasters")
+      (assert (= (state-get (str-concat "tree." w ".open")) "1") (str-concat w " is open")))
+
+  agent_rows_stats_and_the_speed_plot: |
+    (defun put-agent (i key speed goal mode)
+      (set p (str-concat "agents." (str i) "."))
+      (state-set (str-concat p "key") key)
+      (state-set (str-concat p "speed") speed)
+      (state-set (str-concat p "goal") goal)
+      (state-set (str-concat p "mode") mode))
+    (put-agent 0 "h0" "8.4" "210" "drive")
+    (put-agent 1 "h1" "0.0" "2" "arrived")
+    (state-set "agents" "2")
+    (state-set "stats.plant" "torch (routes)")
+    (state-set "stats.world" "data")
+    (state-set "stats.time" "12.5")
+    (state-set "stats.arrived" "1 / 2")
+    (state-set "stats.note" "")
+    (state-set "plot.speed" "0,2.5,6.1,8.4")
+    (sleep 0.2)
+    (assert (= (state-get "agents.1.mode") "arrived"))
+    ; fleet.py skips an agent with no record yet: fewer rows than agents
+    (state-set "agents" "1")
+    (state-set "stats.note" "generated world: no grid")
+    (sleep 0.1)
+    (state-set "agents" "0")
+    (sleep 0.05)
+
+  # what the sliders, the Camera combo and the Paused checkbox write when moved
+  the_controls_write_their_keys: |
+    (state-set "nav_plant.vehicle" "humvee")
+    (state-set "fleet.agents" "16")
+    (state-set "fleet.ticks" "8")
+    (state-set "view.camera" "overview")
+    (state-set "view.car" "15")
+    (state-set "view.paused" "1")
+    (sleep 0.1)
+    (assert (= (state-get "view.camera") "overview"))
+    (assert (= (state-get "fleet.agents") "16"))

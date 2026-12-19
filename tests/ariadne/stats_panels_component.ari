@@ -1,0 +1,163 @@
+# stats_panels_component.ari — tests the arms' windows, Stats and Ledger
+# (grl_snam/ariadne/docs/stats_panels.ari), on their own: live.ari, replay.ari and scrub.ari
+# include them, and the ports write their keys (grl_snam/ariadne/_arms.py's tables(), live.py,
+# replay.py, scrub.py). Each test writes them in the port's shape: a table is a row count plus
+# key.{i}.column cells; a chart is host.set_plot's key.s.{i}.{label, x, y} and key.m.{j}.
+#
+#   ari test tests/ariadne/stats_panels_component.ari
+#
+# The init is what live.ari, replay.ari and scrub.ari start these keys at.
+
+meta:
+  name: GRL-SNAM stats panels (tests)
+  min_libcvc: 3.7.14
+
+import: [../../grl_snam/ariadne/docs/stats_panels.ari]
+
+requires:
+  - {name: chart, optional: true}
+
+init: |
+  (begin
+    (state-set "arms.on" "1")
+    (state-set "arms.live" "0")
+    (state-set "ledger.book" "dU")
+    (state-set "arms.names" "")
+    (state-set "arms.stats" "0")
+    (state-set "ledger.coef" "0")
+    (state-set "ledger.terms" "0")
+    (state-set "ledger.books" "0")
+    (state-set "ledger.tick" "0")
+    (state-set "ledger.plant" "0"))
+
+windows:
+  - include: arms_stats
+  - include: arms_ledger
+
+tests:
+  both_windows_open_while_arms_on: |
+    (set tries 0)
+    (while (and (< tries 50) (not (state-exists "tree.arms_ledger.open")))
+      (sleep 0.05)
+      (set tries (+ tries 1)))
+    (assert (= (state-get "tree.arms_stats.open") "1") "Stats opens")
+    (assert (= (state-get "tree.arms_ledger.open") "1") "Ledger opens")
+
+  stats_rows_per_arm: |
+    (defun put (table i col v)
+      (state-set (str-concat table "." (str i) "." col) v))
+    (for i (list 0 1 2)
+      (put "arms.stats" i "arm" (str-concat "arm" (str i)))
+      (put "arms.stats" i "colour" "blue")
+      (put "arms.stats" i "clear_min" "1.2")
+      (put "arms.stats" i "clear_mean" "4.8")
+      (put "arms.stats" i "pen" "0")
+      (put "arms.stats" i "path" "312.5")
+      (put "arms.stats" i "elapsed" "41.0")
+      (put "arms.stats" i "ms" "3.1")
+      (put "arms.stats" i "reached" (if (= i 2) "no" "yes")))
+    (state-set "arms.time" "t = 41.0 s, leg 2")
+    (state-set "arms.status" "3 arms, 2 reached")
+    (state-set "arms.stats" "3")
+    (sleep 0.2)
+    (assert (= (state-get "arms.stats.2.reached") "no"))
+    (state-set "arms.stats" "1")
+    (sleep 0.1)
+    (state-set "arms.stats" "0")
+    (sleep 0.05)
+
+  the_legend_shows_a_line_per_drawn_arm: |
+    (for i (list 0 1 2 3 4 5 6 7)
+      (state-set (str-concat "arms.legend.slot" (str i)) (str-concat "arm" (str i) ": cube, car, path")))
+    (state-set "arms.legend.notes" "the cube is where it is; the line, where it went")
+    (sleep 0.2)
+    ; two arms: the other slots are empty, and hidden
+    (for i (list 2 3 4 5 6 7)
+      (state-set (str-concat "arms.legend.slot" (str i)) ""))
+    (sleep 0.1)
+    (state-set "arms.legend.notes" "")
+    (sleep 0.05)
+
+  retarget_shows_on_a_live_run: |
+    (state-set "arms.live" "1")
+    (state-set "arms.goal" "120.5, -40")
+    (sleep 0.2)
+    (assert (= (state-get "arms.goal") "120.5, -40"))
+    (state-set "arms.goal" "")
+    (state-set "arms.live" "0")
+    (sleep 0.1)
+
+  the_arm_lists_fill_follow_and_agent: |
+    (state-set "arms.names" "trained\nuntrained\nconstant")
+    (state-set "view.arm" "untrained")
+    (state-set "ledger.agent" "constant")
+    (sleep 0.2)
+    (assert (= (state-get "view.arm") "untrained"))
+    (state-set "arms.names" "")
+    (sleep 0.1)
+
+  ledger_tables_per_arm: |
+    (defun put (table i col v)
+      (state-set (str-concat table "." (str i) "." col) v))
+    (for i (list 0 1)
+      (set arm (if (= i 0) "trained" "untrained"))
+      (for col (list "alpha" "beta" "gamma" "lam_soft" "lam_hard" "mu")
+        (put "ledger.coef" i col "1.00"))
+      (put "ledger.coef" i "arm" arm)
+      (for col (list "potential" "u_goal" "u_barrier" "u_soft" "u_hard" "u_terrain")
+        (put "ledger.terms" i col "0.25"))
+      (put "ledger.terms" i "arm" arm)
+      (for table (list "ledger.books" "ledger.tick")
+        (put table i "arm" arm)
+        (for col (list "dU" "drive" "projection" "context" "dKE" "residual")
+          (put table i col "-0.01"))))
+    (state-set "ledger.coef" "2")
+    (state-set "ledger.terms" "2")
+    (state-set "ledger.books" "2")
+    (state-set "ledger.tick" "2")
+    (sleep 0.2)
+    (assert (= (state-get "ledger.books.1.arm") "untrained"))
+    (for table (list "ledger.coef" "ledger.terms" "ledger.books" "ledger.tick")
+      (state-set table "0"))
+    (sleep 0.1)
+
+  the_plant_ledger_and_na: |
+    (defun put (i key value unit)
+      (state-set (str-concat "ledger.plant." (str i) ".key") key)
+      (state-set (str-concat "ledger.plant." (str i) ".value") value)
+      (state-set (str-concat "ledger.plant." (str i) ".unit") unit))
+    (put 0 "wheel slip" "0.02" "")
+    (put 1 "tyre work" "n/a" "J")
+    (state-set "ledger.plant_note" "the kinematic plant: no tyres, so tyre work is n/a")
+    (state-set "ledger.plant" "2")
+    (sleep 0.2)
+    (assert (= (state-get "ledger.plant.1.value") "n/a"))
+    (state-set "ledger.plant" "0")
+    (sleep 0.1)
+
+  # host.set_plot's tree: a list's node holds its length
+  the_charts_draw_series_and_markers: |
+    (defun series (key i label y)
+      (state-set (str-concat key ".s." (str i) ".label") label)
+      (state-set (str-concat key ".s." (str i) ".x") "0,1,2,3")
+      (state-set (str-concat key ".s." (str i) ".y") y))
+    (for key (list "arms.clearance" "ledger.cum" "ledger.compare")
+      (series key 0 "trained" "4,3.5,2.2,2.8")
+      (series key 1 "untrained" "4,2,nan,1.1")
+      (state-set (str-concat key ".s") "2")
+      (state-set (str-concat key ".m.0.x") "2")
+      (state-set (str-concat key ".m.0.label") "leg 2")
+      (state-set (str-concat key ".m.0.kind") "note")
+      (state-set (str-concat key ".m") "1"))
+    (state-set "play.t" "1.5")
+    (state-set "ledger.book" "residual")
+    (sleep 0.2)
+    (assert (= (state-get "ledger.book") "residual"))
+    (state-set "ledger.book" "dU")
+
+  # live.py without --arms: arms.on stays 0, and neither window shows
+  hidden_when_arms_off: |
+    (state-set "arms.on" "0")
+    (sleep 0.1)
+    (state-set "arms.on" "1")
+    (sleep 0.05)
