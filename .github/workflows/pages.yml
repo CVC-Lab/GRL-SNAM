@@ -70,8 +70,11 @@ env:
   # 4.0.10: pycvc's CoPH bindings and libcvc's crossing demo on them (libcvc#1504, #1519), which
   # the CoPH page's native arm (coph/native/) runs. 4.0.18: pycvc_gl.cars.HostCars(scale=)
   # (libcvc#1900), world vehicles at the policy's nav scale, which the scrub deploy needs once
-  # the ports leave pycvc_gl.cars.Cars (#245).
-  LIBCVC_REF: v4.0.18
+  # the ports leave pycvc_gl.cars.Cars (#245). 4.0.21: from 4.0.20 a malformed let, such as
+  # (let ((1 2)) 3), raises a TypeError, where 4.0.19 and earlier crash the process evaluating it
+  # (libcvc#1929); everything moves to 4.0.20 or later (Joe, 2026-12-19), and 4.0.21 is the
+  # newest release.
+  LIBCVC_REF: v4.0.21
 
 jobs:
   build:
