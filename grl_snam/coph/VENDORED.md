@@ -15,7 +15,8 @@ graded hazards. The copy is kept in sync with upstream by re-vendoring and by th
 The copied files keep upstream's formatting and names, so that re-syncing is a mechanical diff.
 black and ruff skip them (`pyproject.toml` lists them). `__init__.py`, `results.py`, `feed.py`,
 `timeline.py`, `runfile.py`, `allocation.py`, `coverage_demo.py`, `coverage_reference.py`,
-`coverage_ladder.py`, `coverage_series.py` and `floor.py` are GRL-SNAM's own code and are linted.
+`coverage_ladder.py`, `coverage_series.py`, `hazard_series.py` and `floor.py` are GRL-SNAM's own
+code and are linted.
 
 ## What was copied
 
@@ -87,6 +88,16 @@ from one kind of state the episode before ended with. `coverage_demo.execute` ta
 (`Planner.set_prior`). It sets the attributes a learner already has, on a learner built as before,
 so no vendored module changes. Without a `carry` an episode is as it was. The results are in
 [`docs/coph-series/`](../../docs/coph-series/README.md).
+
+**The hazard demo across episodes** (GRL-SNAM code; learning across episodes on the reference's
+own task): `hazard_series.py` runs `hazard_demo`'s scenes one episode after another, nothing shared
+between the robots, each robot's learner starting from the route-field cells it ended the episode
+before with. `RouteMemory` subclasses `hazard_demo`'s field learner (`sharing.LEDGER_MODES["field"]`):
+it sets `local_cells` and `local_model_anchors` at construction, and, when asked, keeps carried
+cells out of `TerrainLearner.update`'s 256-cell eviction and remembers every cell fitted in the
+episode. With nothing carried and neither switch it is the demo's learner unchanged (a test runs
+both and compares). No vendored module changes. The results are in
+[`docs/coph-hazard-series/`](../../docs/coph-hazard-series/README.md).
 
 This is 25 of upstream's 120 modules. It is more than the roadmap's estimate of about 15 because
 the demos call into `staggered_demo`, `cooperative_evaluation`, `maze_family`, `terrain_warning`,

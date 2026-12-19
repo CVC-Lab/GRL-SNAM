@@ -18,6 +18,7 @@ One entry point for every workflow, from the world model to a running demo:
   grl-snam fog list|record|capture|play|all   fog-of-war demo: record -> replay
   grl-snam coph crossing|hazard --out DIR   CoPH-Stagewise cooperative demos -> results.json
   grl-snam coph coverage --out DIR       demo 2c: two robots cover a floor while spills appear
+  grl-snam coph hazard-series --out DIR  the hazard demo across episodes: what a robot keeps
   grl-snam finale     BUNDLE            8 vehicles on real city geometry, in 3-D
   grl-snam demo        NAME              run a demo live (standalone window; --volrover3 to embed)
   grl-snam lab-demo    [PNG]             standalone lab visualization
@@ -1145,6 +1146,48 @@ def coph_series(out, floors, episodes, count, arms, steps, workers, summary_only
     argv += ["--report-only"] if summary_only else ["--workers", str(workers)]
     coverage_series.main(argv)
     click.echo(f"report={Path(out) / 'SERIES.md'}")
+
+
+@coph.command("hazard-series")
+@click.option("--out", required=True, type=click.Path(file_okay=False))
+@click.option(
+    "--chains",
+    default=None,
+    help="comma-separated chains (default every scene three times, and the ladder mild,moderate,severe)",
+)
+@click.option(
+    "--steps",
+    default=1800,
+    show_default=True,
+    type=click.IntRange(min=1),
+    help="horizon in 0.12 s control steps",
+)
+@click.option("--workers", default=8, show_default=True)
+@click.option("--pause", default=None, help="wait before each episode while this file exists")
+@click.option(
+    "--summary-only",
+    is_flag=True,
+    help="only rewrite results.json, REPORT.md and the curves from an existing --out",
+)
+def coph_hazard_series(out, chains, steps, workers, pause, summary_only) -> None:
+    """The hazard demo across episodes: what a robot alone keeps of its CoPH route field.
+
+    Each robot starts each episode from the route-field cells its learner ended the one before
+    with (CoPH's 256 newest, or every cell it fitted), learners on and frozen; nothing is shared
+    between the robots. An existing --out is resumed. Writes REPORT.md, results.json and curves/.
+    """
+    _coph_threads()
+    from .coph import hazard_series
+
+    argv = ["--out", out, "--steps", str(steps), "--workers", str(workers)]
+    if chains:
+        argv += ["--chains", *(c.strip() for c in chains.split(","))]
+    if pause:
+        argv += ["--pause", pause]
+    if summary_only:
+        argv += ["--summary-only"]
+    hazard_series.main(argv)
+    click.echo(f"report={Path(out) / 'REPORT.md'}")
 
 
 # ── the finale ───────────────────────────────────────────────────────────────
