@@ -14,7 +14,7 @@ browser, with nothing to install:
 - **The computing page**: libcvc's C++ port of the learner and fleet computes the crossing as you
   watch, and you can switch the packets off and on:
   <https://transfix.github.io/grl-snam-demos/coph/native/>
-- **The poster** links both pages. It has the walkthrough video (2:36), and it says what the
+- **The poster** links both pages. It has the walkthrough video (5:13), and it says what the
   reference does and does not establish: <https://transfix.github.io/grl-snam-demos/coph/>. Its
   [demo 2c section](https://transfix.github.io/grl-snam-demos/coph/#demo-2c) has that demo's own
   walkthrough video, its measured numbers and what they do not show.
