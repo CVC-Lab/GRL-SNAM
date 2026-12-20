@@ -185,8 +185,13 @@ elsewhere), on the same scale as the truth, so you can watch its fit find the ha
 ### The walkthrough
 
 The page opens on a scripted walkthrough of its demo. Each step moves the camera, plays part of
-the run (sometimes slower or faster), and holds while its caption is read. The run keeps playing
-slowly during holds and camera moves. The captions' times come from the episode itself.
+the run in real time (two crossing moments in slow motion), and holds while its caption is read.
+The run keeps playing slowly during holds and camera moves. The captions' times come from the
+episode itself.
+
+The play head keeps world time the way the One World demos do: libcvc's world clock, advanced by
+each frame's wall-clock time. A slow frame's time is made up on the next frame, so the run stays
+in step with the wall clock; a stall of more than a quarter of a second (a hidden tab) is skipped.
 
 ![Walkthrough, crossing step 2: agent 1's packet reaches agent 0](img/coph/walkthrough-crossing.jpg)
 

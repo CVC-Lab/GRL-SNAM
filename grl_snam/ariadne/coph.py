@@ -212,6 +212,10 @@ MENU_PX = 24  # the menu bar's height
 DEFAULT_SIZE = (1600, 900)
 VFOV = 30.0  # the camera's vertical field of view (degrees)
 FPS = 30  # frames per simulated second in a tour or a recording
+#: The world clock's quantum and the most world time a frame makes up after a slow one (seconds),
+#: pycvc_gl.cars' defaults (pycvc.SIM_QUANTUM, SIM_CATCHUP where libcvc sets them): :class:`WorldTime`.
+QUANTUM = 1.0 / 120.0
+CATCHUP = 0.25
 
 
 def _args(p):
@@ -493,25 +497,37 @@ class Transport:
         return self.t
 
 
-class Pace:
-    """How much time a frame plays: the frame's own time, capped and smoothed.
+class WorldTime:
+    """How much world time a frame plays, kept as the One World demos keep theirs (pycvc_gl.cars'
+    ``HostCars``): libcvc's world clock (``pycvc.world_clock``) at the simulation quantum,
+    advanced by each frame's wall-clock time.
 
-    A page's Host passes each frame the wall-clock time since the last one. Played as it comes,
-    a slow frame (100-200 ms in a browser) jumps the run ahead after it has stood still, so the
-    robots lag, then rush. Smoothed, the run plays at the frames' average rate, an even amount
-    each frame. Capped at :attr:`CAP`, a stall (a hidden tab, the first frame's setup) is not
-    played as one jump. A fixed ``dt`` (a window, a recording) comes back unchanged."""
-
-    CAP = 0.1  # seconds: at most a tenth of a second a frame
-    WEIGHT = 0.1  # how far each frame moves the average towards its own time
+    A frame plays the world time that passed: the quanta the clock ran plus the part of the next
+    one it banked, so the run keeps to the wall clock. A slow frame is made up on the next, at
+    most :data:`CATCHUP` seconds of it; a stall past that (a hidden tab, the first frame's setup)
+    is dropped, not played as one jump. A fixed ``dt`` (a window, a recording) comes back
+    unchanged. (It replaces a running average of the frames' times, which kept the run behind
+    the wall clock through a slow frame and played it faster for the next twenty.)"""
 
     def __init__(self):
-        self.dt = None
+        try:
+            import pycvc
+
+            quantum = float(getattr(pycvc, "SIM_QUANTUM", QUANTUM))
+            catchup = float(getattr(pycvc, "SIM_CATCHUP", CATCHUP))
+            self.clock = pycvc.world_clock(quantum, 1.0, int(round(catchup / quantum)), 1, True)
+        except (ImportError, AttributeError):  # no libcvc: the same rule, by hand
+            self.clock, quantum, catchup = None, QUANTUM, CATCHUP
+        self.quantum, self.catchup, self.at = quantum, catchup, 0.0
 
     def __call__(self, dt):
-        dt = min(max(float(dt), 0.0), self.CAP)
-        self.dt = dt if self.dt is None else self.dt + self.WEIGHT * (dt - self.dt)
-        return self.dt
+        dt = max(float(dt), 0.0)
+        if self.clock is None:
+            return min(dt, self.catchup)
+        r = self.clock.advance(dt)
+        now = (self.clock.tick() + r.alpha) * self.quantum
+        played, self.at = now - self.at, now
+        return max(played, 0.0)
 
 
 # ── the readouts ───────────────────────────────────────────────────────────────────────────────
@@ -1147,6 +1163,9 @@ class View:
         self.shown = {}  # arm -> what its floor image on screen shows (:meth:`_floor_key`)
         self.tracks = {}  # (arm, agent) -> the track on screen, as (points, last point)
         self.pose, self.last_view = None, ("overview",)
+        self.truth = {}  # demo 2c: ("truth", arm, the spills out) -> the true risk then
+        if self.coverage:
+            self._truth_ahead()
         self.sync_size(refit=False)
         lab = host.lab
         for k, (tl, floor, ox) in enumerate(zip(timelines, self.floors, self.offsets)):
@@ -1367,20 +1386,38 @@ class View:
 
     # ── demo 2c ────────────────────────────────────────────────────────────────────────────
 
-    def _coverage_heat(self, k, tl, t, states):
+    def _truth_ahead(self):
+        """Each arm's true risk for every set of spills out at once in its run, with its heat
+        map's colours (``Floor.heat_layer``), computed before the run plays. The frame a spill
+        comes or is cleaned then repaints only the floor about it; computing them then took that
+        frame about 20 ms of CPython (more in a browser), and the robots stood still for it. A
+        live run's later spills are computed when they come (:meth:`_coverage_heat`)."""
+        for k, (tl, floor) in enumerate(zip(self.timelines, self.floors)):
+            times = {0.0}
+            for sp in tl.spills.values():
+                times.update(
+                    float(sp[key]) for key in ("time", "cleaned") if sp.get(key) is not None
+                )
+            last = None
+            for t in sorted(times):
+                field = self._coverage_heat(k, tl, t, None, source="truth")[1]
+                if last is not None and last is not field:
+                    floor.heat_window(last, field)  # the run's changes, in its order
+                last = field
+
+    def _coverage_heat(self, k, tl, t, states, source=None):
         """Arm ``k``'s heat map now (demo 2c): ``(key, field)``. The truth changes with the
         spills, so its key names the spills out at ``t``."""
-        source = self.host.get("view.heat", "truth")
+        source = source or self.host.get("view.heat", "truth")
         floor = self.floors[k]
         if source in ("agent0", "agent1"):
             return self._heat(k, states)
         out, _ = tl.spills_at(t)
         key = ("truth", k, tuple(s["id"] for s in out))
-        if key not in self.risk_cache:
-            if len(self.risk_cache) > 64:
-                self.risk_cache.clear()
-            self.risk_cache[key] = tl.risk_at(floor.points, t)
-        return key, self.risk_cache[key]
+        if key not in self.truth:
+            self.truth[key] = field = tl.risk_at(floor.points, t)
+            floor.heat_layer(field)
+        return key, self.truth[key]
 
     def _draw_coverage(self, k, tl, floor, ox, t, states, redraw, track):
         """Arm ``k`` of demo 2c: its floor (who covered what, the spills) when ``redraw``,
@@ -1564,7 +1601,11 @@ class Step:
     over ``move`` seconds, set the heat map and the Learning window (``learn`` = (agent, show),
     or None to hide it), play to ``until`` (simulated seconds) at ``speed``, then hold ``hold``
     seconds. The run never stops: during the camera move and the hold it plays on at ``idle``
-    (a frozen picture reads as a hang); at the episode's end the camera drifts instead."""
+    (a frozen picture reads as a hang); at the episode's end the camera drifts instead.
+
+    A step plays in real time (``speed`` 1, on the world clock as every demo does) or slower, for
+    a moment worth watching; never faster, so what the presenter shows is how fast the robots
+    are."""
 
     caption: str
     view: tuple = ("overview",)
@@ -1686,7 +1727,6 @@ def _coverage_tour(timelines, seed):
             "where it has been and which lane it has claimed (the cyan arcs), and they split the "
             "floor between them.",
             until=14.0,
-            speed=1.5,
             hold=3.0,
         ),
     ]
@@ -1698,7 +1738,6 @@ def _coverage_tour(timelines, seed):
             f"{s0['y']:.1f}), the same in every arm. This seed has {len(spills)}, at {when} s. Only "
             "the cleaner can clean one, by driving onto it.",
             until=s0["time"] + 1.0,
-            speed=2.0,
             hold=3.0,
         ))  # fmt: skip
         known = [_known(tl, 0, s0) for tl in timelines]
@@ -1714,7 +1753,6 @@ def _coverage_tour(timelines, seed):
             "The cleaner learns of the spill: " + "; ".join(said) + ". It turns to it at once.",
             view=("arm", right),
             until=min(latest + 1.5, max(ends)),
-            speed=2.0,
             hold=3.5,
         ))  # fmt: skip
         cleaned = [tl.spills.get(s0["id"], {}).get("cleaned") for tl in timelines]
@@ -1724,7 +1762,6 @@ def _coverage_tour(timelines, seed):
                 f"{p} at {c:.1f} s ({c - s0['time']:.1f} s after it appeared)" if c is not None
                 else f"{p} not yet" for p, c in zip(places, cleaned)) + ".",
             until=max(done) + 1.0 if done else s0["time"] + 20.0,
-            speed=3.0,
             hold=3.0,
         ))  # fmt: skip
     wet = [_metric(tl, "avoider_wet_seconds") for tl in timelines]
@@ -1733,7 +1770,6 @@ def _coverage_tour(timelines, seed):
         "its planner leaves wet blocks to the cleaner. Its time on wet floor in this run: "
         + ", ".join(f"{p} {w:.1f} s" for p, w in zip(places, wet)) + ".",
         until=min(c for c in covers + [max(ends)] if math.isfinite(c)),
-        speed=3.0,
         hold=3.0,
     ))  # fmt: skip
     cover = ", ".join(f"{p} {c:.1f} s" if math.isfinite(c) else f"{p} not covered"
@@ -1745,7 +1781,6 @@ def _coverage_tour(timelines, seed):
         f"The floor is covered: {cover}. Overlap, the floor both robots covered (purple): "
         f"{overlap}.",
         until=max(ends),
-        speed=4.0,
         hold=3.0,
     ))  # fmt: skip
     steps.append(Step(
@@ -1801,7 +1836,6 @@ def _tour_steps(demo, timelines, seed, scene):
                 "south corridor.",
                 view=("arm", 1),
                 until=t_north_told + 0.6,
-                speed=3.0,
                 hold=3.0,
             ),
             Step(
@@ -1810,14 +1844,12 @@ def _tour_steps(demo, timelines, seed, scene):
                 "that agent 0 on the right has already reported.",
                 view=("arm", 0),
                 until=t_off_middle + 3.0,
-                speed=1.5,
                 hold=3.0,
             ),
             Step(
                 f"Left: agent 1 finds the north door at {t_off_north1:.1f} s, and agent 0 finds "
                 f"it too at {t_off_north0:.1f} s. Each pays for every dead end itself.",
                 until=t_off_north0 + 0.5,
-                speed=4.0,
                 hold=1.0,
             ),
         ]
@@ -1845,7 +1877,6 @@ def _tour_steps(demo, timelines, seed, scene):
                 f"Right: both arrive, at {on_done[0]:.1f} and {on_done[1]:.1f} s. Left: "
                 f"{left}they arrive at {off_done[0]:.1f} and {off_done[1]:.1f} s.",
                 until=max(off_done),
-                speed=4.0,
                 hold=2.5,
             ),
             Step(
@@ -1880,7 +1911,6 @@ def _tour_steps(demo, timelines, seed, scene):
             "the scout passes. On the right, the scout sends what it has fitted to the carrier.",
             heat="agent0",
             until=start - 2.0,
-            speed=4.0,
             hold=2.5,
         ),
         Step(
@@ -1889,7 +1919,6 @@ def _tour_steps(demo, timelines, seed, scene):
             "weight, 6, and it takes the north corridor.",
             view=("arm", 1),
             until=t_rx + 6.0,
-            speed=1.5,
             hold=3.0,
         ),
         Step(
@@ -1899,20 +1928,17 @@ def _tour_steps(demo, timelines, seed, scene):
             view=("arm", 0),
             heat="agent1",
             until=t_back + 3.0,
-            speed=2.0,
             hold=3.0,
         ),
         Step(
             f"The scout arrived at {scout:.1f} s in both arms. Right: the carrier arrives at "
             f"{on_done:.1f} s.",
             until=on_done + 0.5,
-            speed=4.0,
             hold=2.0,
         ),
         Step(
             f"Left: the carrier arrives at {off_done:.1f} s, after the way back.",
             until=off_done,
-            speed=4.0,
             hold=2.0,
         ),
         Step(
@@ -2401,11 +2427,11 @@ def main(argv=None) -> int:
             )
         else:
             host.set("view.tour", "0")
-        pace, said = Pace(), Said(host)
+        world, said = WorldTime(), Said(host)
 
         @host.on_frame
         def _frame(dt):
-            dt = pace(dt)
+            dt = world(dt)
             if not source.poll() and not drawn and source.live_running:
                 time.sleep(0.02)  # headless frames are not paced: wait for the workers
             if source.error:
