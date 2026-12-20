@@ -14,7 +14,8 @@
 # fractions of the view that coph.py's RIGHT, TOP and BOTTOM repeat for the camera.
 # - CoPH: play / pause, speed, loop, a position slider (play.pos, 0..1), Live (play.live) while a
 #   live run is still going, the heat map, the camera, and the walkthrough's caption and buttons
-#   when coph.py runs one (--tour).
+#   when coph.py runs one (--tour). Playing and Live open on, and stay on while the walkthrough
+#   plays the run: Playing off pauses it; Walkthrough off or a drag of the slider hands it back.
 # - Headline: the claims as the roadmap's §8 labels them: what the reference established, with its
 #   own seed counts (green); this run's number once both arms finish; what it has not established
 #   (amber); and that the validation gate cannot reject at its slack, with this run's count.

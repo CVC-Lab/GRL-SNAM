@@ -189,6 +189,12 @@ the run in real time (two crossing moments in slow motion), and holds while its 
 The run keeps playing slowly during holds and camera moves. The captions' times come from the
 episode itself.
 
+The page opens playing, with Playing and Live checked, as the other demos do, and they stay
+checked while the walkthrough plays the run. Unchecking Playing pauses the walkthrough where it
+is, and checking it again carries on. Unchecking Walkthrough, or dragging the position slider,
+hands the run to you. The Learning window stays open the whole time; a step that names an agent
+picks which of its charts it shows.
+
 The play head keeps world time the way the One World demos do: libcvc's world clock, advanced by
 each frame's wall-clock time. A slow frame's time is made up on the next frame, so the run stays
 in step with the wall clock; a stall of more than a quarter of a second (a hidden tab) is skipped.

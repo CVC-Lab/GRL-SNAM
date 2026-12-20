@@ -466,18 +466,24 @@ class Transport:
         self.host.set("play.playing", True)
         self.host.set("play.live", False)
 
-    def seek(self, t):
-        """Put the play head at ``t`` (a click on a learning chart, or a tour), leaving Live."""
+    def seek(self, t, leave_live=True):
+        """Put the play head at ``t``: a click on a learning chart leaves Live; a walkthrough,
+        which plays the run itself, does not (``leave_live=False``)."""
         self.t = max(float(t), 0.0)
-        self.host.set("play.live", False)
+        if leave_live:
+            self.host.set("play.live", False)
 
-    def tick(self, dt, head, live):
+    def tick(self, dt, head, live, driven=False):
+        """Advance the play head ``dt`` of world time and publish it. ``driven``: a walkthrough
+        moved it this frame, so Playing and Live, which stay on while it plays, move nothing."""
         host, duration = self.host, max(head, 1e-6)
         pos = host.get_float("play.pos", 0.0)
         self.dragged = abs(pos - self._pos) > 1e-6
         if self.dragged:  # dragged: the slider wins
             self.t = min(max(pos, 0.0), 1.0) * duration
             host.set("play.live", False)
+        elif driven:
+            pass
         elif live and host.get_bool("play.live"):
             self.t = head
         elif host.get_bool("play.playing"):
@@ -1598,8 +1604,9 @@ def feed_sensor_radius():
 @dataclass
 class Step:
     """One step of a tour: show ``caption``, move the camera to ``view`` (:meth:`View.pose_for`)
-    over ``move`` seconds, set the heat map and the Learning window (``learn`` = (agent, show),
-    or None to hide it), play to ``until`` (simulated seconds) at ``speed``, then hold ``hold``
+    over ``move`` seconds, set the heat map and what the Learning window shows (``learn`` =
+    (agent, show), or None to leave it), play to ``until`` (simulated seconds) at ``speed``, then
+    hold ``hold``
     seconds. The run never stops: during the camera move and the hold it plays on at ``idle``
     (a frozen picture reads as a hang); at the episode's end the camera drifts instead.
 
@@ -1968,15 +1975,17 @@ def _lerp_pose(a, b, f):
 
 class Tour:
     """Plays :func:`tour_steps` over the transport: ``view.tour`` on, it owns the play head, the
-    camera, the heat map and the Learning window; Next, Back and Restart (``tour_next``,
-    ``tour_back``, ``tour_restart``) move between steps. Playing, or a drag of the position
-    slider, turns it off and hands the run back.
+    camera, the heat map and what the Learning window shows; Next, Back and Restart
+    (``tour_next``, ``tour_back``, ``tour_restart``) move between steps. Playing and Live stay on
+    while it plays the run (a page opens playing, as every demo does): Playing off pauses it and
+    Playing on resumes it. Walkthrough off, or a drag of the position slider, hands the run back.
+    The Learning window stays open throughout; a step that names an agent picks what it shows.
 
-    The heat map and the Learning panels are the presenter's once they change one
-    (:data:`CHOICES`): later steps leave that one as the presenter set it, until Restart."""
+    The heat map is the presenter's once they change it (:data:`CHOICES`): later steps leave it
+    as the presenter set it, until Restart."""
 
     #: The view choices a step makes, which the presenter can take over.
-    CHOICES = ("view.heat", "view.learning")
+    CHOICES = ("view.heat",)
 
     def __init__(self, host, view, transport, steps, *, demo, shots=None, close_at_end=False):
         self.host, self.view, self.transport, self.steps = host, view, transport, steps
@@ -2014,13 +2023,11 @@ class Tour:
         self._notice()
         self.index, self.phase, self.phase_t = i, "move", 0.0
         if seek:
-            self.transport.seek(self.starts[i])
+            self.transport.seek(self.starts[i], leave_live=False)
         host.set("view.tour", "1")
-        host.set("play.playing", False)
-        host.set("play.live", False)
+        host.set("play.playing", True)
         host.set("view.camera", "overview")
         self._choose("view.heat", step.heat)
-        self._choose("view.learning", "1" if step.learn else "0")
         if step.learn:
             host.set("learn.agent", str(step.learn[0]))
             host.set("learn.show", step.learn[1])
@@ -2034,7 +2041,7 @@ class Tour:
             return
         step = self.steps[self.index]
         if step.until is not None:
-            self.transport.seek(max(step.until, self.transport.t))
+            self.transport.seek(max(step.until, self.transport.t), leave_live=False)
         if self.index + 1 < len(self.steps):
             self.view.set_pose(self.cam_to)
             self.begin(self.index + 1)
@@ -2061,18 +2068,21 @@ class Tour:
         return self.phase != "done" and self.host.get_bool("view.tour")
 
     def frame(self, dt, head, live=False):
-        """Before the transport's tick: advance the step; False when the tour is off. While a live
-        run is short of a step's end the step waits for it; a finished run ends where it ends."""
+        """Before the transport's tick: advance the step; False when the tour is off (the
+        transport plays the run itself). Playing off holds the step where it is. While a live run
+        is short of a step's end the step waits for it; a finished run ends where it ends."""
         host = self.host
         if self.phase == "done":
             return False
         if not host.get_bool("view.tour"):
             return False
         self._notice()
-        if host.get_bool("play.playing") or self.transport.dragged:
+        if self.transport.dragged:
             host.set("view.tour", "0")  # the presenter took the run back
             host.set("tour.step", "Walkthrough off: Restart or Next to resume")
             return False
+        if not host.get_bool("play.playing"):
+            return True  # paused: the run, the camera and the step all hold
         step = self.steps[self.index]
         self.phase_t += dt
         if self.phase == "move":
@@ -2090,7 +2100,7 @@ class Tour:
                 self.phase, self.phase_t = "hold", 0.0
                 self._shot()
             else:
-                self.transport.seek(min(until, t + dt * step.speed, head))
+                self.transport.seek(min(until, t + dt * step.speed, head), leave_live=False)
         elif self.phase == "hold":
             if not self._idle(dt, step, head) and self.view.pose:
                 pose = dict(self.view.pose)  # the episode is over: the camera drifts
@@ -2112,7 +2122,7 @@ class Tour:
         t = self.transport.t
         if step.idle <= 0 or t >= head - 1e-9:
             return False
-        self.transport.seek(min(t + dt * step.idle, head))
+        self.transport.seek(min(t + dt * step.idle, head), leave_live=False)
         return True
 
     def _shot(self):
@@ -2403,7 +2413,6 @@ def main(argv=None) -> int:
         transport = Transport(host, title)
         host.set("coph.demo", demo)
         host.set("coph.measured", MEASURED.get(demo, ""))
-        host.on("restart", transport.restart)
         panels = Learning(host, demo, source.timelines, transport, source.learning)
         host.set("view.heat", args.heat)
         if args.at > 0:
@@ -2427,6 +2436,14 @@ def main(argv=None) -> int:
             )
         else:
             host.set("view.tour", "0")
+
+        def _restart():  # the menu's Restart: the walkthrough's step 1 while one plays
+            if tour is not None and tour.active:
+                tour.restart()
+            else:
+                transport.restart()
+
+        host.on("restart", _restart)
         world, said = WorldTime(), Said(host)
 
         @host.on_frame
@@ -2439,9 +2456,8 @@ def main(argv=None) -> int:
                 host.request_close()
                 return
             head = source.head()
-            if tour is not None:
-                tour.frame(dt, head, source.live_running)
-            t = transport.tick(dt, head, source.live_running)
+            driven = tour is not None and tour.frame(dt, head, source.live_running)
+            t = transport.tick(dt, head, source.live_running, driven=driven)
             publish(said, demo, source, t, seed, args.scene)
             panels.publish(source.timelines, t, source.finished and not source.live_running)
             if view is not None:
