@@ -13,13 +13,15 @@ cleaner has since cleaned still counts, and groups them into one place per spill
 in with (``remember_sites``), and how many spills it found (``expected``).
 
 **What it does with them** (the coverage layer, ``Planner.set_sites``). Until it has found as many
-spills as last time, and until :data:`~coverage_demo.WATCH` after the latest time it first saw a
-remembered site wet (when spills came, as far as it knows):
+spills as last time:
 
-- the cleaner goes to look at a remembered site it has not seen dry for
-  :data:`~coverage_demo.WATCH` (20 s), unless it has a spill to clean;
-- the avoider starts its coverage runs at remembered sites it has not covered, so their blocks are
-  done before a spill comes.
+- the cleaner, once it has no floor of its own left to cover, looks at a remembered site rather
+  than patrol: one it has not seen dry for :data:`~coverage_demo.WATCH` (20 s), or, past the
+  latest time it first saw a remembered site wet (by when spills came, as far as it knows), one
+  it has not seen dry since then. Looks taken while it still had floor to cover cost the team
+  more coverage time than they saved;
+- the avoider, until that time, starts its coverage runs at remembered sites it has not covered,
+  so their blocks are done before a spill comes.
 
 CoPH's own router and controller are unchanged, and its learned field is not carried: each episode
 starts it fresh. What carries is the coverage layer's memory, read off what CoPH's field learned.

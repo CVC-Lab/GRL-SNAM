@@ -89,7 +89,7 @@ def test_the_cleaner_looks_at_remembered_sites_until_it_has_found_as_many_spills
     assert p.due(30.0) == [] and not p.watching(30.0)  # nothing carried: as before
     p.set_sites([[*s, 1.0, 60.0] for s in spec["sites"]], expected=2)
     nodes = list(p.sites)
-    assert len(nodes) == C.SITE_COUNT and p.watching(30.0) and p.watch_until == 60.0 + C.WATCH
+    assert len(nodes) == C.SITE_COUNT and p.watching(30.0) and p.spills_by == 60.0
     assert p.due(C.WATCH - 1) == [] and p.due(C.WATCH) == nodes
     p.cleaned[nodes[0]] = 25.0  # seen dry at 25 s: due again at 45 s
     assert nodes[0] not in p.due(44.0) and nodes[0] in p.due(45.0)
@@ -102,13 +102,20 @@ def test_the_cleaner_looks_at_remembered_sites_until_it_has_found_as_many_spills
     assert len(p.found) == 2 and not p.watching(31.0) and p.due(50.0) == []
 
 
-def test_the_cleaner_stops_looking_once_spills_came_last_time():
-    """Spills came by the latest time a remembered site was first seen wet: it watches until
-    WATCH after that, even with spills it expected still unfound."""
+def test_once_spills_came_by_each_site_takes_one_more_look():
+    """Spills came by the latest time a remembered site was first seen wet. Past it, a site last
+    seen dry before then is due at once, and one seen dry since is never due again, even with
+    spills it expected still unfound."""
     spec, p = _planner(C.CLEANER)
     p.set_sites([[*s, 1.0, t] for s, t in zip(spec["sites"], (12.0, 30.0, 25.0, 18.0))], 3)
-    assert p.watch_until == 30.0 + C.WATCH
-    assert p.due(p.watch_until) == list(p.sites) and p.due(p.watch_until + 0.1) == []
+    nodes = list(p.sites)
+    assert p.spills_by == 30.0 and p.due(29.0) == nodes  # 29 s since the start: WATCH passed
+    p.cleaned[nodes[0]], p.cleaned[nodes[1]] = 29.0, 30.0
+    assert p.due(29.5) == nodes[2:]  # nodes[0] seen dry 0.5 s ago
+    assert p.due(30.0) == [nodes[0], *nodes[2:]]  # past 30 s: nodes[0] may have had one since
+    for n in nodes:
+        p.cleaned[n] = 31.0
+    assert p.watching(500.0) and p.due(500.0) == []
 
 
 def test_only_the_cleaner_looks():
