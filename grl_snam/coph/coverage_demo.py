@@ -159,6 +159,16 @@ CLEAR = BACKGROUND + 0.015  # a reading at most this is clean floor (the sensor'
 R_WET = SPILL_SIGMA * math.sqrt(2 * math.log(SPILL_AMPLITUDE / (WET - BACKGROUND)))
 R_CLEAR = SPILL_SIGMA * math.sqrt(2 * math.log(SPILL_AMPLITUDE / (CLEAR - BACKGROUND)))
 SPOT = R_CLEAR - R_WET  # a clean reading this close to where a node read wet rules out its spill
+#: Two wet readings this far apart or more are two spills: a spill reads wet within ``R_WET`` of
+#: its centre, and spills are drawn ``SPILL_CLEARANCE[1]`` (2.5 m) apart.
+SPILL_APART = 2 * R_WET + 0.1
+#: Recurring spills (:mod:`grl_snam.coph.spill_sites`): a floor's leak sites, of which each
+#: episode's :data:`SPILL_COUNT` spills take as many.
+SITE_COUNT = 4
+#: A remembered site is due for a look once the cleaner has not seen it dry for this long (s).
+WATCH = 20.0
+#: A spill whose field peak is within this of a remembered site is that site again (m).
+SITE_MERGE = 1.0
 SPILL_PRIORITY = 3.0  # vtask: a known spill's route cost counts a third of a block's
 TTL = 300.0  # the hazard demo's packet lifetime (s)
 ROBOT_RADIUS = 0.30  # a robot's drawn radius (m; ariadne's coph.ROBOT)
@@ -218,10 +228,51 @@ def draw_spills(seed, nodes=NODES):
     ]
 
 
-def specification(seed, steps=STEPS, floor="open"):
-    """Episode ``seed`` on floor ``floor`` (:data:`grl_snam.coph.floor.FLOORS`)."""
+def draw_sites(seed, nodes=NODES, count=SITE_COUNT):
+    """A floor's leak sites for :mod:`grl_snam.coph.spill_sites`: ``count`` nodes (of ``nodes``)
+    picked by :func:`draw_spills`' rules, at least :data:`SPILL_CLEARANCE` from both starts and
+    from each other. Where no node is that far from the others, the one furthest from them."""
+    rng = np.random.default_rng(np.random.SeedSequence([int(seed), 2026, 12, 19]))
+    pool = [tuple(n) for n in nodes if min(math.dist(n, s) for s in STARTS) >= SPILL_CLEARANCE[0]]
+    chosen = []
+    for _ in range(count):
+        free = [n for n in pool if all(math.dist(n, c) >= SPILL_CLEARANCE[1] for c in chosen)]
+        if free:
+            chosen.append(free[int(rng.integers(len(free)))])
+        else:
+            rest = [n for n in pool if n not in chosen]
+            chosen.append(max(rest, key=lambda n: (min(math.dist(n, c) for c in chosen), n)))
+    return [[float(x), float(y)] for x, y in chosen]
+
+
+def draw_recurring(seed, sites):
+    """Episode ``seed``'s spills when they recur (:mod:`grl_snam.coph.spill_sites`): as
+    :func:`draw_spills` draws them, but each at one of ``sites`` (:data:`SPILL_COUNT` of them,
+    picked afresh each episode), moved by up to :data:`SPILL_JITTER` on each axis. The times are
+    :func:`draw_spills`' for the same seed."""
+    rng = np.random.default_rng(np.random.SeedSequence([int(seed), 2026, 12]))
+    times = np.sort(rng.uniform(*SPILL_WINDOW, SPILL_COUNT))
+    picks = rng.choice(len(sites), SPILL_COUNT, replace=False)
+    jitter = rng.uniform(-SPILL_JITTER, SPILL_JITTER, (SPILL_COUNT, 2))
+    return [
+        dict(
+            id=k,
+            time=float(t),
+            x=float(sites[p][0] + j[0]),
+            y=float(sites[p][1] + j[1]),
+            sigma=SPILL_SIGMA,
+            amplitude=SPILL_AMPLITUDE,
+            site=int(p),
+        )
+        for k, (t, p, j) in enumerate(zip(times, picks, jitter))
+    ]
+
+
+def specification(seed, steps=STEPS, floor="open", sites=None):
+    """Episode ``seed`` on floor ``floor`` (:data:`grl_snam.coph.floor.FLOORS`). With ``sites``
+    (:func:`draw_sites`), its spills recur at those places (:func:`draw_recurring`)."""
     lay = layout(floor)
-    return dict(
+    spec = dict(
         name="coverage_spills",
         floor=floor,
         seed=seed,
@@ -248,6 +299,9 @@ def specification(seed, steps=STEPS, floor="open"):
         clean_radius=CLEAN_RADIUS,
         experiment="development mechanism demo, not held-out evaluation",
     )
+    if sites is not None:
+        spec.update(sites=[list(map(float, p)) for p in sites], spills=draw_recurring(seed, sites))
+    return spec
 
 
 class SpillField:
@@ -473,6 +527,45 @@ class Planner:
         #: The division of labour carried from an earlier episode (:meth:`set_prior`): the blocks
         #: this robot covered first then, and the blocks the other did. Empty: none carried.
         self.prior_own, self.prior_other = (), ()
+        #: Spill sites carried from earlier episodes (:meth:`set_sites`): the remembered sites
+        #: (x, y, episodes seen wet, when first seen wet then), their nearest nodes, and how many
+        #: spills the robot found in the last episode. Empty: none carried.
+        self.site_memory, self.sites, self.expected = [], (), None
+        self.found = []  # where it first found each spill this episode (SPILL_APART apart)
+        self.checks = 0  # the site looks it set out on
+
+    def set_sites(self, sites, expected=None):
+        """Carry spill sites into this episode (``spill_sites``' ``sites`` kind): ``sites``,
+        [x, y, episodes seen wet, first seen wet] each, as :func:`carry_out` remembers them, and
+        ``expected``, the spills found in the episode before. While it has found fewer than
+        ``expected`` this episode, the cleaner looks at a site it has not seen dry for
+        :data:`WATCH` (:meth:`due`), and the avoider starts its runs at sites it has not covered
+        (the layer only)."""
+        self.site_memory = [list(map(float, p)) for p in sites]
+        self.sites = tuple(sorted({self.nearest_node(p[:2]) for p in self.site_memory}))
+        self.expected = None if expected is None else int(expected)
+
+    def watching(self):
+        """Whether the remembered sites still matter: some are carried, and it has found fewer
+        spills this episode than it found in the last."""
+        if not self.sites:
+            return False
+        return self.expected is None or len(self.found) < self.expected
+
+    def due(self, t):
+        """The cleaner's remembered sites due a look: not believed wet, and not seen dry for
+        :data:`WATCH` (counted from the episode's start)."""
+        if not (self.cleaner and self.watching()):
+            return []
+        return [
+            n
+            for n in self.sites
+            if n not in self.wet and t - max(self.cleaned.get(n, -math.inf), 0.0) >= WATCH
+        ]
+
+    def _looked(self):
+        """A site look is done once the robot has seen its node dry since it set out, or wet."""
+        return self.goal in self.wet or self.cleaned.get(self.goal, -math.inf) > self.goal_since
 
     def set_prior(self, own, other):
         """Carry a division of labour into this episode (``coverage_series``' ``prior``): ``own``
@@ -511,6 +604,8 @@ class Planner:
         if held is None:
             self.wet[node] = dict(first=t, last=t, value=value, source=source, at=at)
             self.events.append(dict(kind="wet", time=t, node=node, source=source, value=value))
+            if all(math.dist(at, f) >= SPILL_APART for f in self.found):
+                self.found.append(tuple(map(float, at)))
         elif t >= held["last"]:
             held.update(last=t, value=value, at=at)
 
@@ -959,10 +1054,19 @@ class Planner:
         covered = self.covered_nodes()
         targets = self.spill_targets() if self.cleaner else []
         repick = self.goal is None or self.mode in ("start", "idle")
+        due = self.due(t)
         if self.mode == "clean":
             repick = repick or self._reached(q) or self.goal not in self.wet
+        elif self.mode == "check":
+            repick = repick or bool(targets) or self._looked()
         elif self.mode == "patrol":
-            repick = repick or self._reached(q) or bool(targets) or bool(self.candidates().any())
+            repick = (
+                repick
+                or self._reached(q)
+                or bool(targets)
+                or bool(self.candidates().any())
+                or bool(due)
+            )
         elif self.mode == "cover":
             for k in range(self.progress + 1, len(self.run)):
                 if np.linalg.norm(q - self.nodes[self.run[k]]) < REACHED:
@@ -993,11 +1097,19 @@ class Planner:
             told = any(self.wet[n]["source"] == "told" for n in group)
             self._set(learner, node, "clean", "spill told" if told else "spill sensed", t)
             return
+        due = [n for n in due if np.isfinite(dist[n])]
+        if due:
+            # a remembered spill site not seen dry for WATCH: go and look (the cleaner only)
+            self.checks += 1
+            self._set(learner, min(due, key=lambda n: (dist[n], n)), "check", "spill site", t)
+            return
         ok = self.candidates() & np.isfinite(dist)
         if not ok.any():
             self._patrol(learner, q, t, dist, claims=True)
             return
-        start = min(np.flatnonzero(ok), key=lambda n: (dist[n], n))
+        # the avoider covers remembered spill sites first, before their spills come
+        early = set(self.sites) if not self.cleaner and self.watching() else set()
+        start = min(np.flatnonzero(ok), key=lambda n: (n not in early, dist[n], n))
         runs = []
         for axis in (0, 1):  # along x (the longer lanes) first, so ties go to x
             line = [int(start)]
@@ -1134,14 +1246,63 @@ def avoidance(sensed):
 #: What an episode can hand the next one (``coverage_series``): CoPH's learned controller (policy
 #: and damping), CoPH's learned route field (its cells), and the coverage layer's division of
 #: labour (who covered each block first).
-CARRY_KINDS = ("controller", "field", "prior")
+CARRY_KINDS = ("controller", "field", "prior", "sites")
 
 
-def carry_out(spec, agents, first, end):
+def wet_cells(agent, cells, now):
+    """Note the cells of ``agent``'s CoPH route field (``TerrainLearner.local_cells``) that read
+    wet now (a value at or above :data:`WET`) in ``cells``, {cell: [x, y, highest value, first
+    time]}. Called after each learner update, so it keeps what the field held at any time, also
+    once the robot has seen the floor dry again (a cleaned spill)."""
+    for key, (_, anchor) in agent.local_cells.items():
+        value = float(anchor[2])
+        if value < WET:
+            continue
+        held = cells.get(key)
+        if held is None:
+            cells[key] = [float(anchor[0]), float(anchor[1]), value, float(now)]
+        elif value > held[2]:
+            held[0], held[1], held[2] = float(anchor[0]), float(anchor[1]), value
+
+
+def field_sites(cells):
+    """The spills a robot's route field held wet this episode (:func:`wet_cells`): its wet cells
+    grouped about their peaks (a cell within :data:`SPILL_APART` of a stronger one joins it: a
+    spill's field reads wet a metre or so across, and spills come 2.5 m apart), one [x, y, peak
+    value, first time] per group, strongest first."""
+    peaks = []
+    for x, y, v, t in sorted(cells.values(), key=lambda c: (-c[2], c[3], c[0], c[1])):
+        for p in peaks:
+            if math.dist((x, y), p[:2]) <= SPILL_APART:
+                p[3] = min(p[3], t)
+                break
+        else:
+            peaks.append([x, y, v, t])
+    return peaks
+
+
+def remember_sites(memory, peaks):
+    """``memory`` ([x, y, episodes seen wet, first seen wet] per site) with this episode's
+    :func:`field_sites` added: a peak within :data:`SITE_MERGE` of a remembered site is that site
+    again (one more episode, its place and time this episode's), any other a new site."""
+    out = [list(m) for m in memory]
+    for x, y, _, t in peaks:
+        near = [m for m in out if math.dist((x, y), m[:2]) <= SITE_MERGE]
+        if near:
+            m = min(near, key=lambda m: math.dist((x, y), m[:2]))
+            m[0], m[1], m[2], m[3] = x, y, m[2] + 1, t
+        else:
+            out.append([x, y, 1.0, t])
+    return out
+
+
+def carry_out(spec, agents, first, end, planners=None, wetcells=None):
     """What this episode can hand the next, every kind (JSON): per robot its CoPH learner's policy
     and damping and its route-field cells (``TerrainLearner.local_cells``, each with its time made
-    relative to this episode's end, so never positive), and per robot the blocks it covered first,
-    as lattice positions (column, row)."""
+    relative to this episode's end, so never positive), per robot the blocks it covered first,
+    as lattice positions (column, row), and per robot the spill sites it remembers: the sites it
+    came in with, and the spills its route field held wet this episode (:func:`field_sites`),
+    with how many there were (``expected``; the count carried in when there were none)."""
     robots = []
     for a in agents:
         cells = [
@@ -1151,6 +1312,12 @@ def carry_out(spec, agents, first, end):
         robots.append(
             dict(policy=[float(v) for v in a.policy], damping=float(a.damping), cells=cells)
         )
+    for i, r in enumerate(robots):
+        p = planners[i] if planners else None
+        peaks = field_sites(wetcells[i]) if wetcells else []
+        r["sites"] = remember_sites(p.site_memory if p else [], peaks)
+        r["sites_found"] = [[float(v) for v in k] for k in peaks]
+        r["expected"] = len(peaks) if peaks else (p.expected if p else None)
     nodes = np.asarray(spec["network_nodes"], float)
     shares = [[], []]
     for node, cells in enumerate(block_cells(spec)):
@@ -1205,6 +1372,15 @@ def carry_in(carry, spec, agents, planners):
             p.set_prior(state["shares"][i], state["shares"][1 - i])
         out["applied"].append("prior")
         out["shares"] = [len(p.prior_own) for p in planners]
+    if "sites" in kinds:
+        if state["floor"] != spec.get("floor", "open"):
+            out["sites_dropped"] = "another floor"
+        else:
+            for p, r in zip(planners, state["robots"]):
+                p.set_sites(r.get("sites", []), r.get("expected"))
+            out["applied"].append("sites")
+            out["sites"] = [len(p.sites) for p in planners]
+            out["expected"] = [p.expected for p in planners]
     return out
 
 
@@ -1256,6 +1432,7 @@ def execute(
         agents.append(learner(spec, i, cfg, x[i], comm, "frozen" if arm in FROZEN else "full"))
         planners.append(Planner(spec, i, approach, cfg.sensor_radius))
     carried = None if carry is None else carry_in(carry, spec, agents, planners)
+    wetcells = [{}, {}]  # each robot's route-field cells it held wet (wet_cells)
     centres = grid(spec)
     floor = floor_mask(spec)  # the cells to cover: every one but a blocked block's
     brush = spec["coverage"]["brush"]
@@ -1517,6 +1694,8 @@ def execute(
                 pre = snapshot(a)
                 d = a.update(x[i])
                 post = snapshot(a)
+                if carry is not None:
+                    wet_cells(a, wetcells[i], now)
                 updates[i].append(
                     dict(
                         time=now,
@@ -1611,6 +1790,7 @@ def execute(
         events=events,
         coverage_events=coverage_events,
         planner_events=[p.events for p in planners],
+        checks=[p.checks for p in planners],
         first_cover=[[None if math.isinf(v) else v for v in f] for f in first],
         cleaned={str(k): list(v) for k, v in spills.cleaned.items()},
         geometry_events=[getattr(a, "geometry_events", []) for a in agents],
@@ -1625,7 +1805,7 @@ def execute(
     )
     if carry is not None:
         record["carried"] = carried
-        record["carry"] = carry_out(spec, agents, first, now)
+        record["carry"] = carry_out(spec, agents, first, now, planners, wetcells)
     record["metrics"] = metrics(record)
     return record
 
@@ -1638,7 +1818,7 @@ COVERAGE_TIMES = (60.0, 120.0, 180.0)
 #: A robot is stuck while slower than this (m/s) with work to do (covering, cleaning, starting);
 #: an episode counts as stalled when a robot was stuck this long (s) in one stretch.
 STUCK = (0.05, 10.0)
-WORKING = ("start", "cover", "clean")
+WORKING = ("start", "cover", "clean", "check")
 #: Each episode's outcome, one of these: done; robots touched; a wall (or the floor's edge) hit;
 #: the horizon reached with work left.
 OUTCOMES = ("done", "contact", "wall", "timeout")
@@ -1856,6 +2036,7 @@ def _metrics(record):
         response=response,
         response_mean=float(np.nanmean(response)) if np.isfinite(response).any() else math.nan,
         detection=detect,
+        checks=list(record.get("checks") or [0, 0]),
         avoider_wet_seconds=record["agents"][1 - spec["cleaner"]]["wet_seconds"],
         avoider_risk_cost=record["agents"][1 - spec["cleaner"]]["components"]["risk"],
         bytes=[dict(a["bytes"]) for a in record["agents"]],

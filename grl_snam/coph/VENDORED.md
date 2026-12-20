@@ -15,8 +15,8 @@ graded hazards. The copy is kept in sync with upstream by re-vendoring and by th
 The copied files keep upstream's formatting and names, so that re-syncing is a mechanical diff.
 black and ruff skip them (`pyproject.toml` lists them). `__init__.py`, `results.py`, `feed.py`,
 `timeline.py`, `runfile.py`, `allocation.py`, `coverage_demo.py`, `coverage_reference.py`,
-`coverage_ladder.py`, `coverage_series.py`, `hazard_series.py` and `floor.py` are GRL-SNAM's own
-code and are linted.
+`coverage_ladder.py`, `coverage_series.py`, `hazard_series.py`, `spill_sites.py` and `floor.py`
+are GRL-SNAM's own code and are linted.
 
 ## What was copied
 
@@ -98,6 +98,14 @@ cells out of `TerrainLearner.update`'s 256-cell eviction and remembers every cel
 episode. With nothing carried and neither switch it is the demo's learner unchanged (a test runs
 both and compares). No vendored module changes. The results are in
 [`docs/coph-hazard-series/`](../../docs/coph-hazard-series/README.md).
+
+**Demo 2c with spills that recur** (GRL-SNAM code): `spill_sites.py` runs demo 2c's episodes in
+series whose spills come at a few leak sites. After each learner update the runner notes the cells
+of each robot's route field (`TerrainLearner.local_cells`) that read wet, and carries the places
+they make into the robot's next episode, where the coverage layer acts on them. It reads the
+learner's field and changes nothing in it: CoPH's router, controller and learner run as in every
+other episode, and each episode's learner starts fresh. No vendored module changes. The results are
+in [`docs/coph-spill-sites/`](../../docs/coph-spill-sites/README.md).
 
 This is 25 of upstream's 120 modules. It is more than the roadmap's estimate of about 15 because
 the demos call into `staggered_demo`, `cooperative_evaluation`, `maze_family`, `terrain_warning`,
