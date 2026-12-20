@@ -721,6 +721,41 @@ deterministic, so each number is one episode. The carrier's cost (time + 4 × 6 
 - The cost falls in one episode and then stays. That is the route field remembering where the
   hazard is, not a skill improving with practice.
 
+### Demo 2c with spills that recur
+
+The hazard demo's hazard stays put but nothing in it needs covering. Here demo 2c's spills come back:
+each series has 4 leak sites, and each episode's 3 spills come at 3 of them, at new times.
+[`spill_sites.py`](../grl_snam/coph/spill_sites.py) runs 5-episode series on the open floor.
+- **What a robot remembers.** After each learner update, the cells of its CoPH route field that
+  read wet, one place per spill, with how many spills it found and when. CoPH itself starts fresh
+  each episode.
+- **What it does with them** (the coverage layer, `Planner.set_sites`). Until it has found as many
+  spills as last time: the cleaner, once it has no floor of its own left, looks at a remembered
+  site instead of patrolling; the avoider starts its runs at remembered sites. Looks taken earlier,
+  while the cleaner still had floor to cover, cost the team more coverage time than they saved.
+- **The arms.** `fresh` (nothing remembered), `sites`, `frozen` (CoPH's learners frozen, so its
+  field never reads wet) and `oracle` (told the true sites). A control scene with demo 2c's own
+  spills, anywhere, runs `fresh` and `sites`.
+
+`grl-snam coph spill-sites --out DIR` runs it all (8 series × 5 episodes, 224 episodes, about 5
+hours on 10 workers), resumes a run that stopped, and writes `DIR/SITES.md`, `DIR/sites.json` and
+`DIR/curves/*.svg`.
+
+**The results** are in [`coph-spill-sites/`](coph-spill-sites/README.md). Every robot finished its
+work in all 224 episodes.
+- The robots learn where the spills come: each cleaner remembered all 4 sites after two episodes,
+  in all 8 series, each within 0.9 m of the true site, from its own field alone.
+- Knowing them does not make the team measurably faster. Over episodes 2–5 against `fresh`,
+  `sites` cut the task time by 9.7 ± 11.4 s and the spill wait by 3.4 ± 5.3 s; told the true
+  sites, `oracle` by 12.0 ± 17.0 s and 4.8 ± 6.4 s. Every interval includes zero.
+- So the limit is how the planner uses the sites. A spill is found 20–37 s after it appears, as
+  the cleaner's coverage reaches it, and the cleaner looks at sites only after its floor is
+  covered.
+- With spills anywhere, remembering costs nothing, but the memory keeps one-off places (8.4 by
+  episode 5).
+- Frozen learners leave the avoider on wet floor 1.6 ± 0.9 s longer an episode, the one difference
+  outside the noise.
+
 ### On the screen
 
 The window is demo 2a's, with three floors. Left to right they are `off`, `coverage` and
