@@ -528,34 +528,42 @@ class Planner:
         #: this robot covered first then, and the blocks the other did. Empty: none carried.
         self.prior_own, self.prior_other = (), ()
         #: Spill sites carried from earlier episodes (:meth:`set_sites`): the remembered sites
-        #: (x, y, episodes seen wet, when first seen wet then), their nearest nodes, and how many
-        #: spills the robot found in the last episode. Empty: none carried.
+        #: (x, y, episodes seen wet, when first seen wet then), their nearest nodes, how many
+        #: spills the robot found in the last episode, and until when it watches for them.
+        #: Empty: none carried.
         self.site_memory, self.sites, self.expected = [], (), None
+        self.watch_until = -math.inf
         self.found = []  # where it first found each spill this episode (SPILL_APART apart)
         self.checks = 0  # the site looks it set out on
 
     def set_sites(self, sites, expected=None):
         """Carry spill sites into this episode (``spill_sites``' ``sites`` kind): ``sites``,
         [x, y, episodes seen wet, first seen wet] each, as :func:`carry_out` remembers them, and
-        ``expected``, the spills found in the episode before. While it has found fewer than
-        ``expected`` this episode, the cleaner looks at a site it has not seen dry for
-        :data:`WATCH` (:meth:`due`), and the avoider starts its runs at sites it has not covered
-        (the layer only)."""
+        ``expected``, the spills found in the episode before. While it watches (:meth:`watching`),
+        the cleaner looks at a site it has not seen dry for :data:`WATCH` (:meth:`due`), and the
+        avoider starts its runs at sites it has not covered (the layer only)."""
         self.site_memory = [list(map(float, p)) for p in sites]
         self.sites = tuple(sorted({self.nearest_node(p[:2]) for p in self.site_memory}))
         self.expected = None if expected is None else int(expected)
+        # Spills came by the latest time a remembered site was first seen wet: it watches until
+        # WATCH after that, then its patrol has the floor to itself. Without that, a cleaner that
+        # remembered three of four sites kept going back to the three, dry, until 250 s, and the
+        # spill at the fourth waited 210 s (pilot, 2026-12-19).
+        times = [p[3] for p in self.site_memory]
+        self.watch_until = max(times) + WATCH if times else -math.inf
 
-    def watching(self):
-        """Whether the remembered sites still matter: some are carried, and it has found fewer
-        spills this episode than it found in the last."""
-        if not self.sites:
+    def watching(self, t):
+        """Whether the remembered sites still matter at ``t``: some are carried, it is not past
+        the time it watches until, and it has found fewer spills this episode than it found in
+        the last."""
+        if not self.sites or t > self.watch_until:
             return False
         return self.expected is None or len(self.found) < self.expected
 
     def due(self, t):
         """The cleaner's remembered sites due a look: not believed wet, and not seen dry for
         :data:`WATCH` (counted from the episode's start)."""
-        if not (self.cleaner and self.watching()):
+        if not (self.cleaner and self.watching(t)):
             return []
         return [
             n
@@ -1108,7 +1116,7 @@ class Planner:
             self._patrol(learner, q, t, dist, claims=True)
             return
         # the avoider covers remembered spill sites first, before their spills come
-        early = set(self.sites) if not self.cleaner and self.watching() else set()
+        early = set(self.sites) if not self.cleaner and self.watching(t) else set()
         start = min(np.flatnonzero(ok), key=lambda n: (n not in early, dist[n], n))
         runs = []
         for axis in (0, 1):  # along x (the longer lanes) first, so ties go to x

@@ -86,10 +86,10 @@ def _planner(agent):
 
 def test_the_cleaner_looks_at_remembered_sites_until_it_has_found_as_many_spills():
     spec, p = _planner(C.CLEANER)
-    assert p.due(30.0) == [] and not p.watching()  # nothing carried: as before
-    p.set_sites([[*s, 1.0, 20.0] for s in spec["sites"]], expected=2)
+    assert p.due(30.0) == [] and not p.watching(30.0)  # nothing carried: as before
+    p.set_sites([[*s, 1.0, 60.0] for s in spec["sites"]], expected=2)
     nodes = list(p.sites)
-    assert len(nodes) == C.SITE_COUNT and p.watching()
+    assert len(nodes) == C.SITE_COUNT and p.watching(30.0) and p.watch_until == 60.0 + C.WATCH
     assert p.due(C.WATCH - 1) == [] and p.due(C.WATCH) == nodes
     p.cleaned[nodes[0]] = 25.0  # seen dry at 25 s: due again at 45 s
     assert nodes[0] not in p.due(44.0) and nodes[0] in p.due(45.0)
@@ -97,15 +97,24 @@ def test_the_cleaner_looks_at_remembered_sites_until_it_has_found_as_many_spills
     assert nodes[1] not in p.due(60.0)
     near = p.neighbours[nodes[1]][0]  # a node beside it, read wet half a metre off: the same spill
     p._wet(near, 30.5, 1.0, "sensed", at=p.nodes[nodes[1]] + [0.5, 0.0])
-    assert len(p.found) == 1 and p.watching()
+    assert len(p.found) == 1 and p.watching(31.0)
     p._wet(nodes[2], 31.0, 1.0, "sensed")
-    assert len(p.found) == 2 and not p.watching() and p.due(90.0) == []
+    assert len(p.found) == 2 and not p.watching(31.0) and p.due(50.0) == []
+
+
+def test_the_cleaner_stops_looking_once_spills_came_last_time():
+    """Spills came by the latest time a remembered site was first seen wet: it watches until
+    WATCH after that, even with spills it expected still unfound."""
+    spec, p = _planner(C.CLEANER)
+    p.set_sites([[*s, 1.0, t] for s, t in zip(spec["sites"], (12.0, 30.0, 25.0, 18.0))], 3)
+    assert p.watch_until == 30.0 + C.WATCH
+    assert p.due(p.watch_until) == list(p.sites) and p.due(p.watch_until + 0.1) == []
 
 
 def test_only_the_cleaner_looks():
     spec, p = _planner(1 - C.CLEANER)
-    p.set_sites([[*s, 1.0, 20.0] for s in spec["sites"]], expected=3)
-    assert p.watching() and p.due(100.0) == []
+    p.set_sites([[*s, 1.0, 60.0] for s in spec["sites"]], expected=3)
+    assert p.watching(30.0) and p.due(30.0) == []
 
 
 # ── episodes ───────────────────────────────────────────────────────────────────────────────────
@@ -122,7 +131,7 @@ def test_an_episode_carries_the_sites_its_field_held_wet():
     assert told["carried"]["applied"] == ["sites"] and told["carried"]["sites"] == [4, 4]
     for r in told["carry"]["robots"]:
         # nothing wet yet (the first spill comes at 8 s): the told sites carry on as they were
-        assert r["sites"] == [[x, y, 1.0, 0.0] for x, y in sites] and r["expected"] == 3
+        assert r["sites"] == [[x, y, 1.0, 60.0] for x, y in sites] and r["expected"] == 3
         assert r["sites_found"] == []
     fresh = C.execute(spec, "coverage", carry=dict(kinds=[], state=None))
     assert fresh["carried"]["applied"] == [] and fresh["checks"] == [0, 0]

@@ -13,7 +13,8 @@ cleaner has since cleaned still counts, and groups them into one place per spill
 in with (``remember_sites``), and how many spills it found (``expected``).
 
 **What it does with them** (the coverage layer, ``Planner.set_sites``). Until it has found as many
-spills as last time:
+spills as last time, and until :data:`~coverage_demo.WATCH` after the latest time it first saw a
+remembered site wet (when spills came, as far as it knows):
 
 - the cleaner goes to look at a remembered site it has not seen dry for
   :data:`~coverage_demo.WATCH` (20 s), unless it has a spill to clean;
@@ -30,8 +31,8 @@ starts it fresh. What carries is the coverage layer's memory, read off what CoPH
   episode is ``fresh``'s.
 - ``frozen``: ``sites`` with CoPH's learners frozen (demo 2c's ``coverage_frozen``): its route
   field never fits a spill, so it has nothing to remember. It shows where the memory comes from.
-- ``oracle``: told the floor's true sites from the first episode, and that three spills come.
-  What remembering can give at most.
+- ``oracle``: told the floor's true sites from the first episode, that three spills come, and
+  that they come within the first minute. What remembering can give this layer at most.
 
 **Scenes** (:data:`SCENES`): ``recurring``, the spills above; ``fresh``, demo 2c's own spills,
 drawn anywhere each episode, run with ``fresh`` and ``sites`` only, which measures what a memory
@@ -141,8 +142,10 @@ def episode_path(out, scene, s, arm, k, seed):
 
 
 def oracle_state(p, sites):
-    """What ``oracle`` starts every episode from: the true sites, for both robots."""
-    robot = dict(sites=[[x, y, 1.0, 0.0] for x, y in sites], expected=C.SPILL_COUNT)
+    """What ``oracle`` starts every episode from, for both robots: the true sites, that three
+    spills come, and that they come by the end of the spill window (60 s)."""
+    window = float(C.SPILL_WINDOW[1])
+    robot = dict(sites=[[x, y, 1.0, window] for x, y in sites], expected=C.SPILL_COUNT)
     return dict(floor=p["floor"], robots=[robot, dict(robot)])
 
 
