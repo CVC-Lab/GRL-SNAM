@@ -301,12 +301,26 @@ def test_the_presenter_keeps_the_heat_map_and_learning_panels_they_chose(timelin
     assert host.get("view.heat") == steps[0].heat
 
 
-def test_pace_plays_frames_evenly_and_a_stall_as_no_jump():
-    pace = coph.Pace()
-    assert [pace(1 / 30) for _ in range(5)] == pytest.approx([1 / 30] * 5)  # a fixed dt stays
-    pace = coph.Pace()
-    uneven = [pace(dt) for dt in [0.03, 0.03, 0.03, 0.12] * 50]  # a slow frame every fourth
-    settled = uneven[100:]
-    assert max(settled) - min(settled) < 0.015  # each frame plays about the same
-    assert sum(settled) / len(settled) == pytest.approx(0.0525, rel=0.1)  # at the frames' rate
-    assert coph.Pace()(5.0) == coph.Pace.CAP  # a hidden tab's 5 s comes back as one capped frame
+def test_the_run_plays_in_real_time_on_the_world_clock():
+    """Each frame plays the world time that passed, as the One World demos' clock keeps it: a
+    fixed dt comes back as it is, a slow frame is played on that frame (not spread over the next
+    ones), a stall is cut to CATCHUP, and over uneven frames the run keeps to the wall clock."""
+    pytest.importorskip("pycvc")
+    world = coph.WorldTime()
+    assert world.clock is not None  # libcvc's own clock, not the stand-in
+    assert [world(1 / 30) for _ in range(5)] == pytest.approx([1 / 30] * 5)
+    world = coph.WorldTime()
+    frames = [0.016, 0.017, 0.016, 0.15, 0.016] * 40  # 60 Hz with a slow frame every fifth
+    played = [world(dt) for dt in frames]
+    assert played[3] == pytest.approx(0.15, abs=1e-9)  # the slow frame's time, on that frame
+    assert sum(played) == pytest.approx(sum(frames), abs=1e-6)  # it keeps to the wall clock
+    assert world(5.0) == pytest.approx(coph.CATCHUP)  # a hidden tab's 5 s: one capped frame
+    assert world(1 / 60) == pytest.approx(1 / 60, abs=1e-9)  # and on in real time after it
+
+
+def test_no_walkthrough_step_plays_faster_than_real_time(timelines):
+    """Steps play in real time or in slow motion, never fast-forwarded (demo 2c's walkthrough:
+    test_coph_coverage)."""
+    steps = coph.tour_steps("crossing", timelines, 76000, "severe")
+    assert all(s.speed <= 1.0 and s.idle <= 1.0 for s in steps)
+    assert any(s.speed < 1.0 for s in steps)  # the two slow-motion moments stay

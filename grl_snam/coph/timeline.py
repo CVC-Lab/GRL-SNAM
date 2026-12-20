@@ -533,6 +533,16 @@ class Patch:
     mask: np.ndarray
 
 
+def _differ(old, new):
+    """The rows and columns ``(r0, r1, c0, c1)`` bounding where two heat layers (keep, tint)
+    differ, or None where they are the same."""
+    diff = (old[0] != new[0])[..., 0] | (old[1] != new[1]).any(axis=-1)
+    rows, cols = np.flatnonzero(diff.any(axis=1)), np.flatnonzero(diff.any(axis=0))
+    if not len(rows):
+        return None
+    return int(rows[0]), int(rows[-1]) + 1, int(cols[0]), int(cols[-1]) + 1
+
+
 class Floor:
     """An arm's floor as an image: the corridors, a risk field as a heat map over them, and
     overlays. Row 0 is the south edge (``y0``), column 0 the west edge (``x0``).
@@ -567,7 +577,8 @@ class Floor:
             self.vmax = max(self.vmax, max(float(s["amplitude"]) for s in spills))
         self._cells = None
         self._ground = None  # coverage_base's floor before coverage: (rgb, inside, block edges)
-        self._heat_layer = None  # coverage_base's last field and its (alpha, colours)
+        self._heat_layers = {}  # id(field) -> (field, keep, tint): coverage_base's heat maps
+        self._heat_windows = {}  # (id(old), id(new)) -> (old, new, where their heat maps differ)
         self._painted = None  # coverage_image's [field, covered by each robot, image]
         self._cell_windows = {}  # cell -> its pixels: (r0, r1, c0, c1, mask in that window)
 
@@ -645,38 +656,54 @@ class Floor:
         them, transparent where it is dry.
 
         A viewer redraws this each time a robot covers a cell, so what does not change with the
-        coverage is kept: the floor before coverage and its block edges, and the heat map's
-        colours for the last ``field`` passed (the same array again reuses them)."""
+        coverage is kept: the floor before coverage and its block edges, and the heat maps'
+        colours (:meth:`heat_layer`; the same array again reuses them)."""
+        layer = self.heat_layer(field) if field is not None else None
+        return self._paint(covered[0], covered[1], layer, 0, self.h, 0, self.w)
+
+    def _paint(self, a, b, layer, r0, r1, c0, c1):
+        """coverage_base's pixels in rows ``r0:r1`` and columns ``c0:c1``, covered by the cleaner
+        (``a``) and the avoider (``b``), under the heat map ``layer`` (keep, tint; or None)."""
         rgb0, inside, edge = self._ground_layers()
-        cells = self.cells()
-        idx = np.where(inside, cells, 0)
-        a = np.asarray(covered[0], bool)[idx] & inside
-        b = np.asarray(covered[1], bool)[idx] & inside
-        rgb = rgb0.copy()
+        win = (slice(r0, r1), slice(c0, c1))
+        ins = inside[win]
+        idx = np.where(ins, self.cells()[win], 0)
+        a = np.asarray(a, bool)[idx] & ins
+        b = np.asarray(b, bool)[idx] & ins
+        rgb = rgb0[win].copy()
         for mask, (colour, alpha) in zip((a & ~b, b & ~a, a & b), _COVER):
             rgb[mask] = rgb[mask] * (1 - alpha) + colour * alpha
         if edge is not None:
-            rgb[edge] *= _BLOCK_LINE
-        if field is not None:
-            keep, tint = self._heat_of(field)
-            rgb = rgb * keep + tint
+            rgb[edge[win]] *= _BLOCK_LINE
+        if layer is not None:
+            keep, tint = layer
+            rgb = rgb * keep[win] + tint[win]
         return (np.clip(rgb, 0, 1) * 255).astype(np.uint8)
 
     def coverage_image(self, covered, field=None):
-        """:meth:`coverage_base`, kept up to date: the last call's image with only the cells whose
-        coverage changed since repainted, so a robot covering a cell costs that cell's pixels,
-        not the floor's. Another ``field`` (another array) paints it all again. The same pixels
-        as :meth:`coverage_base`; the image is read-only and changes at the next call."""
+        """:meth:`coverage_base`, kept up to date: the last call's image with only what changed
+        since repainted, so a robot covering a cell costs that cell's pixels, not the floor's,
+        and another ``field`` (a spill came or was cleaned) the pixels where its heat map differs
+        from the last one's (:meth:`heat_layer` it ahead to spare that frame the colouring). The
+        same pixels as :meth:`coverage_base`; the image is read-only and changes at the next
+        call."""
         a = np.asarray(covered[0], bool)
         b = np.asarray(covered[1], bool)
         held = self._painted
-        if held is None or held[0] is not field or held[1].shape != a.shape:
+        if (held is None or held[1].shape != a.shape
+                or (held[0] is not field and (held[0] is None or field is None))):  # fmt: skip
             held = self._painted = [field, a.copy(), b.copy(), self.coverage_base((a, b), field)]
         else:
+            layer = self.heat_layer(field) if field is not None else None
+            if held[0] is not field:
+                window = self.heat_window(held[0], field)
+                if window is not None:
+                    r0, r1, c0, c1 = window
+                    held[3][r0:r1, c0:c1] = self._paint(a, b, layer, r0, r1, c0, c1)
+                held[0] = field
             changed = np.flatnonzero((a != held[1]) | (b != held[2]))
             if len(changed):
                 rgb0, _, edge = self._ground_layers()
-                layer = self._heat_of(field) if field is not None else None
                 for j in changed:
                     self._repaint(held[3], int(j), bool(a[j]), bool(b[j]), rgb0, edge, layer)
                 held[1][:] = a
@@ -733,17 +760,45 @@ class Floor:
             self._ground = (rgb, inside, edge)
         return self._ground
 
-    def _heat_of(self, field):
+    #: How many fields' heat maps :meth:`heat_layer` keeps (a demo 2c run has a field for each
+    #: set of spills out at once, seven at most an arm), and how many changes of field
+    #: :meth:`heat_window` keeps.
+    HEAT_LAYERS = 32
+    #: A heat level below this draws as none: its tint is under a 255th of a colour. A spill's
+    #: Gaussian reaches every pixel (1e-10 at 17 m), and the dry floor's risk is the map's zero,
+    #: so without it a spill coming would change every pixel's heat map, invisibly, and
+    #: coverage_image would repaint the whole floor rather than about the spill.
+    FAINT = 1e-5
+
+    def heat_layer(self, field):
         """``field``'s heat map over the corridors, to blend as ``rgb * keep + tint`` (keep is
-        1 - alpha, tint the colours times alpha). It is kept for the last field (the same array
-        object), since the spills, and so the field, change far less often than the coverage."""
-        held = self._heat_layer
+        1 - alpha, tint the colours times alpha). Kept for each field (the same array object),
+        since the spills, and so the field, change far less often than the coverage, and come
+        back: a viewer computes each set of spills' ahead (``View``), so the frame a spill comes
+        or is cleaned does not."""
+        held = self._heat_layers.get(id(field))
         if held is None or held[0] is not field:
+            if len(self._heat_layers) >= self.HEAT_LAYERS:
+                self._heat_layers.pop(next(iter(self._heat_layers)))
             f = np.nan_to_num(np.asarray(field, float), nan=0.0)
             level = np.clip((f - 0.02) / max(self.vmax - 0.02, 1e-9), 0.0, 1.0)
+            level[level < self.FAINT] = 0.0
             alpha = (0.9 * np.sqrt(level) * self.corridor)[..., None]
-            held = self._heat_layer = (field, 1 - alpha, heat(f, self.vmax) * alpha)
+            held = self._heat_layers[id(field)] = (field, 1 - alpha, heat(f, self.vmax) * alpha)
         return held[1], held[2]
+
+    def heat_window(self, old, new):
+        """The rows and columns ``(r0, r1, c0, c1)`` bounding where fields ``old`` and ``new``'s
+        heat maps differ, None where they draw the same; kept for each pair, so a viewer can
+        work out the run's changes ahead (``View``)."""
+        key = (id(old), id(new))
+        held = self._heat_windows.get(key)
+        if held is None or held[0] is not old or held[1] is not new:
+            if len(self._heat_windows) >= self.HEAT_LAYERS:
+                self._heat_windows.pop(next(iter(self._heat_windows)))
+            window = _differ(self.heat_layer(old), self.heat_layer(new))
+            held = self._heat_windows[key] = (old, new, window)
+        return held[2]
 
     def _window(self, x0, x1, y0, y1):
         """The rows and columns whose pixel centres can lie in ``[x0, x1] x [y0, y1]`` (with a

@@ -22,6 +22,7 @@ import pytest
 from grl_snam.ariadne import coph
 from grl_snam.coph import coverage_demo as C
 from grl_snam.coph import feed, runfile
+from grl_snam.coph import timeline as coph_timeline
 from grl_snam.coph.evaluation import load
 from grl_snam.coph.floor import block_cells, first_cover, grid, spill_risk, swept
 from grl_snam.coph.records import Observation, Reading
@@ -558,6 +559,7 @@ def test_the_walkthrough_reads_the_episodes(episodes):
     timelines = runfile.read(episodes["path"]).timelines()
     steps = coph.tour_steps("coverage", timelines, SEED, "severe")
     assert len(steps) == 8 and steps[-1].learn == (0, "field")
+    assert all(s.speed <= 1.0 and s.idle <= 1.0 for s in steps)  # real time, never faster
     ends = [s.until for s in steps if s.until is not None]
     assert ends == sorted(ends)
     assert "1.0 s: a spill appears" in steps[2].caption
@@ -787,6 +789,30 @@ def test_the_floor_repaints_only_changed_cells_to_the_same_pixels(episodes):
             assert np.array_equal(got, floor.coverage_base(cov, field))
     with pytest.raises(ValueError):
         got[0, 0, 0] = 0  # the held image is the floor's own
+
+
+def test_another_heat_map_repaints_only_where_it_differs_to_the_same_pixels(episodes):
+    """A spill comes or is cleaned: coverage_image repaints the window where the new field's heat
+    map differs from the last one's, to the same pixels as coverage_base, in the run's order,
+    back (a seek) and with the coverage changing in the same call."""
+    run = runfile.read(episodes["path"])
+    tl, floor = run.timelines()[-1], run.floors()[-1]
+    times = sorted({0.0} | {float(s[k]) for s in tl.spills.values() for k in ("time", "cleaned")
+                            if s.get(k) is not None})  # fmt: skip
+    fields = {}
+    for t in times:  # one field per set of spills out, as the viewer keeps them
+        fields.setdefault(tuple(s["id"] for s in tl.spills_at(t)[0]), tl.risk_at(floor.points, t))
+    assert len(fields) >= 3
+    order = list(fields.values())
+    for k, field in enumerate(order + order[::-1]):
+        cov = tl.covered(times[min(k, len(times) - 1)])
+        got = floor.coverage_image(cov, field)
+        assert np.array_equal(got, floor.coverage_base(cov, field))
+    a, b = order[0], order[1]
+    window = coph_timeline._differ(floor.heat_layer(a), floor.heat_layer(b))
+    r0, r1, c0, c1 = window
+    assert (r1 - r0) * (c1 - c0) < floor.h * floor.w  # a patch about the spill, not the floor
+    assert coph_timeline._differ(floor.heat_layer(a), floor.heat_layer(a)) is None
 
 
 class _StateHost:
