@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 300" width="560" height="300" font-family="sans-serif" font-size="12">
+<text x="64" y="16" fill="#2f2c28">distance driven, both (m), recurring spills</text>
+<line x1="64" y1="260" x2="440" y2="260" stroke="#9a9488"/>
+<line x1="64" y1="28" x2="64" y2="260" stroke="#9a9488"/>
+<text x="58" y="248.1" text-anchor="end" fill="#6b665e">55</text>
+<line x1="64" y1="244.1" x2="440" y2="244.1" stroke="#eee"/>
+<text x="58" y="207.2" text-anchor="end" fill="#6b665e">60</text>
+<line x1="64" y1="203.2" x2="440" y2="203.2" stroke="#eee"/>
+<text x="58" y="166.4" text-anchor="end" fill="#6b665e">65</text>
+<line x1="64" y1="162.4" x2="440" y2="162.4" stroke="#eee"/>
+<text x="58" y="125.5" text-anchor="end" fill="#6b665e">70</text>
+<line x1="64" y1="121.5" x2="440" y2="121.5" stroke="#eee"/>
+<text x="58" y="84.7" text-anchor="end" fill="#6b665e">75</text>
+<line x1="64" y1="80.7" x2="440" y2="80.7" stroke="#eee"/>
+<text x="58" y="43.8" text-anchor="end" fill="#6b665e">80</text>
+<line x1="64" y1="39.8" x2="440" y2="39.8" stroke="#eee"/>
+<text x="64.0" y="278" text-anchor="middle" fill="#6b665e">1</text>
+<text x="158.0" y="278" text-anchor="middle" fill="#6b665e">2</text>
+<text x="252.0" y="278" text-anchor="middle" fill="#6b665e">3</text>
+<text x="346.0" y="278" text-anchor="middle" fill="#6b665e">4</text>
+<text x="440.0" y="278" text-anchor="middle" fill="#6b665e">5</text>
+<text x="252.0" y="296" text-anchor="middle" fill="#6b665e">episode</text>
+<polyline fill="none" stroke="#6b665e" stroke-width="2" points="60.0,165.7 154.0,192.5 248.0,160.7 342.0,116.8 436.0,177.9"/>
+<line x1="60.0" y1="215.7" x2="60.0" y2="115.7" stroke="#6b665e" stroke-width="1"/>
+<circle cx="60.0" cy="165.7" r="3" fill="#6b665e"/>
+<line x1="154.0" y1="227.5" x2="154.0" y2="157.6" stroke="#6b665e" stroke-width="1"/>
+<circle cx="154.0" cy="192.5" r="3" fill="#6b665e"/>
+<line x1="248.0" y1="215.0" x2="248.0" y2="106.4" stroke="#6b665e" stroke-width="1"/>
+<circle cx="248.0" cy="160.7" r="3" fill="#6b665e"/>
+<line x1="342.0" y1="189.7" x2="342.0" y2="44.0" stroke="#6b665e" stroke-width="1"/>
+<circle cx="342.0" cy="116.8" r="3" fill="#6b665e"/>
+<line x1="436.0" y1="230.3" x2="436.0" y2="125.6" stroke="#6b665e" stroke-width="1"/>
+<circle cx="436.0" cy="177.9" r="3" fill="#6b665e"/>
+<text x="452" y="38" fill="#6b665e">fresh</text>
+<polyline fill="none" stroke="#c23b22" stroke-width="2" points="64.0,165.7 158.0,181.2 252.0,191.9 346.0,205.2 440.0,217.6"/>
+<line x1="64.0" y1="215.7" x2="64.0" y2="115.7" stroke="#c23b22" stroke-width="1"/>
+<circle cx="64.0" cy="165.7" r="3" fill="#c23b22"/>
+<line x1="158.0" y1="221.6" x2="158.0" y2="140.9" stroke="#c23b22" stroke-width="1"/>
+<circle cx="158.0" cy="181.2" r="3" fill="#c23b22"/>
+<line x1="252.0" y1="226.3" x2="252.0" y2="157.6" stroke="#c23b22" stroke-width="1"/>
+<circle cx="252.0" cy="191.9" r="3" fill="#c23b22"/>
+<line x1="346.0" y1="224.0" x2="346.0" y2="186.3" stroke="#c23b22" stroke-width="1"/>
+<circle cx="346.0" cy="205.2" r="3" fill="#c23b22"/>
+<line x1="440.0" y1="243.4" x2="440.0" y2="191.9" stroke="#c23b22" stroke-width="1"/>
+<circle cx="440.0" cy="217.6" r="3" fill="#c23b22"/>
+<text x="452" y="54" fill="#c23b22">sites</text>
+<polyline fill="none" stroke="#2a7fbf" stroke-width="2" points="68.0,224.3 162.0,204.2 256.0,206.0 350.0,208.0 444.0,217.8"/>
+<line x1="68.0" y1="244.0" x2="68.0" y2="204.6" stroke="#2a7fbf" stroke-width="1"/>
+<circle cx="68.0" cy="224.3" r="3" fill="#2a7fbf"/>
+<line x1="162.0" y1="226.7" x2="162.0" y2="181.6" stroke="#2a7fbf" stroke-width="1"/>
+<circle cx="162.0" cy="204.2" r="3" fill="#2a7fbf"/>
+<line x1="256.0" y1="226.9" x2="256.0" y2="185.1" stroke="#2a7fbf" stroke-width="1"/>
+<circle cx="256.0" cy="206.0" r="3" fill="#2a7fbf"/>
+<line x1="350.0" y1="227.4" x2="350.0" y2="188.6" stroke="#2a7fbf" stroke-width="1"/>
+<circle cx="350.0" cy="208.0" r="3" fill="#2a7fbf"/>
+<line x1="444.0" y1="243.7" x2="444.0" y2="191.8" stroke="#2a7fbf" stroke-width="1"/>
+<circle cx="444.0" cy="217.8" r="3" fill="#2a7fbf"/>
+<text x="452" y="70" fill="#2a7fbf">oracle</text>
+</svg>

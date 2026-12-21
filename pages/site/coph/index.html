@@ -253,6 +253,14 @@
       cover every floor 51–73&nbsp;s sooner. They cost 55–83&nbsp;kB an episode.</li>
       <li><b>The field costs bytes</b>: 63–73 times as many as the coverage messages, and it
       speeds coverage on no floor.</li>
+      <li><b>Learning where spills come pays, and carries to new floors.</b> With spills coming
+      back at four leak sites, each cleaner learns them from its own CoPH field, and starts its
+      coverage runs toward the one most overdue a look. On the open floor the team finishes
+      7.7&nbsp;s sooner than one that remembers nothing, from the second episode on (24 series),
+      and as fast as a team told the true sites by the fourth. Up the five floors, one episode
+      each, the sites carry from floor to floor and the team finishes 7.6&nbsp;s sooner
+      (<a href="https://github.com/CVC-Lab/GRL-SNAM/blob/main/docs/coph-spill-sites/README.md">spills
+      that recur</a>).</li>
     </ul>
   </article>
 
@@ -279,18 +287,14 @@
       <li><b>Learning that speeds coverage.</b> With CoPH's learners frozen, the robots cover the
       floors as fast. Learning keeps the avoider off wet floor: on the open floor and the island
       it never stood on it, against about 3&nbsp;s an episode with the learners frozen.</li>
-      <li><b>Learning across episodes, on this floor.</b> Carrying a robot's controller, its
+      <li><b>Learning across episodes, when the spills are new.</b> Carrying a robot's controller, its
       field or the team's division of labour into the next episode made the team no better: the
       spills are new each episode. On the hazard demo, where the hazard stays put, a carrier alone
       that keeps the route field it fitted goes round the severe hazard from its second episode
       (cost 151.9, then 82.8), as well as with the scout's field shared, and keeps the direct
       route where there is nothing to avoid
       (<a href="https://github.com/CVC-Lab/GRL-SNAM/blob/main/docs/coph-hazard-series/README.md">the
-      hazard series</a>). With demo 2c's spills coming back at four leak sites, each cleaner learns
-      all four from its own field in two episodes, but using them made the team no measurably
-      faster, and neither did telling it the true sites
-      (<a href="https://github.com/CVC-Lab/GRL-SNAM/blob/main/docs/coph-spill-sites/README.md">spills
-      that recur</a>).</li>
+      hazard series</a>).</li>
       <li><b>An edge over a hand-built planner, off the aisles.</b> A classical auction that
       sends coverage messages covers the open, island, islands and rooms floors as fast as
       CoPH's coverage arm, for 58–64% of CoPH's bytes. On the aisles CoPH finished all 10
