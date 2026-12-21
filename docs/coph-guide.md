@@ -14,7 +14,7 @@ browser, with nothing to install:
 - **The computing page**: libcvc's C++ port of the learner and fleet computes the crossing as you
   watch, and you can switch the packets off and on:
   <https://transfix.github.io/grl-snam-demos/coph/native/>
-- **The poster** links both pages. It has the walkthrough video (2:36), and it says what the
+- **The poster** links both pages. It has the walkthrough video (5:13), and it says what the
   reference does and does not establish: <https://transfix.github.io/grl-snam-demos/coph/>. Its
   [demo 2c section](https://transfix.github.io/grl-snam-demos/coph/#demo-2c) has that demo's own
   walkthrough video, its measured numbers and what they do not show.
@@ -188,6 +188,12 @@ The page opens on a scripted walkthrough of its demo. Each step moves the camera
 the run in real time (two crossing moments in slow motion), and holds while its caption is read.
 The run keeps playing slowly during holds and camera moves. The captions' times come from the
 episode itself.
+
+The page opens playing, with Playing and Live checked, as the other demos do, and they stay
+checked while the walkthrough plays the run. Unchecking Playing pauses the walkthrough where it
+is, and checking it again carries on. Unchecking Walkthrough, or dragging the position slider,
+hands the run to you. The Learning window stays open the whole time; a step that names an agent
+picks which of its charts it shows.
 
 The play head keeps world time the way the One World demos do: libcvc's world clock, advanced by
 each frame's wall-clock time. A slow frame's time is made up on the next frame, so the run stays

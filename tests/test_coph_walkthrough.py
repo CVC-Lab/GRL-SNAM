@@ -168,6 +168,8 @@ class _View:
 
 def test_the_tour_plays_every_step_and_hands_the_run_back(timelines):
     host, view = _Host(), _View()
+    for key in ("play.playing", "play.live", "view.learning"):  # as coph.ari's init sets them
+        host.set(key, "1")
     transport = coph.Transport(host, "title")
     steps = coph.tour_steps("crossing", timelines, 76000, "severe")
     tour = coph.Tour(host, view, transport, steps, demo="crossing", shots="unused",
@@ -176,8 +178,11 @@ def test_the_tour_plays_every_step_and_hands_the_run_back(timelines):
     n = len(steps)
     seen, shots, frozen, last = set(), 0, 0, None
     for _ in range(20000):
-        tour.frame(1.0 / coph.FPS, head)
-        transport.tick(1.0 / coph.FPS, head, False)
+        driven = tour.frame(1.0 / coph.FPS, head)
+        if driven:  # the page's checkboxes stay as it opened them: playing, live, Learning open
+            assert host.get_bool("play.playing") and host.get_bool("play.live")
+            assert host.get("view.learning") == "1"
+        transport.tick(1.0 / coph.FPS, head, False, driven=driven)
         seen.add(host.get("tour.step"))
         now = (transport.t, tuple(sorted((view.pose or {}).items())))
         frozen += now == last  # neither the run nor the camera moved: a frozen frame
@@ -191,13 +196,60 @@ def test_the_tour_plays_every_step_and_hands_the_run_back(timelines):
     assert transport.t == pytest.approx(head)  # the run is shorter than the steps' ends
     assert frozen <= n  # at most a frame a step: the run plays on through holds, then drifts
     assert host.get("view.learning") == "1" and host.get("learn.agent") == "0"
-    # Restart, then the presenter presses Playing: the tour hands the run back.
+    # Restart, then the presenter turns the walkthrough off: the tour hands the run back.
     host.handlers["tour_restart"]()
     assert transport.t == 0.0 and host.get("tour.step") == f"Step 1 of {n}"
-    host.set("play.playing", True)
-    assert tour.frame(1.0 / coph.FPS, head) is False and host.get("view.tour") == "0"
+    host.set("view.tour", "0")
+    assert tour.frame(1.0 / coph.FPS, head) is False
     host.handlers["tour_next"]()  # Next resumes it at step 2
     assert host.get("view.tour") == "1" and host.get("tour.step") == f"Step 2 of {n}"
+
+
+def test_playing_off_pauses_the_walkthrough_and_on_resumes_it(timelines):
+    """The walkthrough plays with Playing on. Playing off holds the run, the camera and the step;
+    Playing on carries on from there. A drag of the position slider hands the run back."""
+    host, view = _Host(), _View()
+    host.set("play.playing", True)
+    host.set("play.live", True)
+    transport = coph.Transport(host, "title")
+    tour = coph.Tour(
+        host,
+        view,
+        transport,
+        coph.tour_steps("crossing", timelines, 76000, "severe"),
+        demo="crossing",
+    )
+    head, dt = max(tl.duration for tl in timelines), 1.0 / coph.FPS
+    for _ in range(4 * coph.FPS):
+        transport.tick(dt, head, False, driven=tour.frame(dt, head))
+    t, phase, pose = transport.t, (tour.index, tour.phase, tour.phase_t), dict(view.pose)
+    assert t > 0.0
+    host.set("play.playing", False)
+    for _ in range(coph.FPS):
+        assert tour.frame(dt, head) is True  # still the walkthrough's: it holds
+        transport.tick(dt, head, False, driven=True)
+    assert transport.t == t and (tour.index, tour.phase, tour.phase_t) == phase
+    assert view.pose == pose and host.get("view.tour") == "1"
+    host.set("play.playing", True)
+    transport.tick(dt, head, False, driven=tour.frame(dt, head))
+    assert transport.t > t or tour.phase_t > phase[2]
+    assert host.get_bool("play.live")  # the walkthrough never left Live
+    host.set("play.pos", 0.9)  # the presenter drags the slider
+    transport.tick(dt, head, False, driven=True)
+    assert tour.frame(dt, head) is False and host.get("view.tour") == "0"
+    assert not host.get_bool("play.live")
+
+
+def test_without_the_walkthrough_playing_plays_the_run(timelines):
+    """With the walkthrough off, the transport plays the run itself at Speed."""
+    host = _Host()
+    host.set("play.playing", True)
+    host.set("play.speed", 1.0)
+    transport = coph.Transport(host, "title")
+    head, dt = max(tl.duration for tl in timelines), 1.0 / coph.FPS
+    for _ in range(coph.FPS):
+        transport.tick(dt, head, False)
+    assert transport.t == pytest.approx(1.0)
 
 
 def test_the_recorder_needs_ffmpeg(monkeypatch, tmp_path):
@@ -279,26 +331,31 @@ def test_the_pose_tween_zooms_evenly_and_turns_the_short_way():
     assert mid["center.x"] == pytest.approx(2.0)
 
 
-def test_the_presenter_keeps_the_heat_map_and_learning_panels_they_chose(timelines):
-    """A step chooses the heat map and whether the Learning panels show. Once the presenter
-    changes one, later steps leave it as they set it; Restart hands it back to the tour."""
+def test_the_presenter_keeps_the_heat_map_they_chose_and_learning_stays_open(timelines):
+    """A step chooses the heat map. Once the presenter changes it, later steps leave it as they
+    set it; Restart hands it back to the tour. No step hides the Learning window: one that names
+    an agent picks what it shows, and the presenter's Learning panels box is theirs."""
     host, view = _Host(), _View()
+    host.set("view.learning", "1")
     transport = coph.Transport(host, "title")
     steps = coph.tour_steps("crossing", timelines, 76000, "severe")
     tour = coph.Tour(host, view, transport, steps, demo="crossing")
     head = max(tl.duration for tl in timelines)
-    assert {s.learn is None for s in steps} == {True, False}  # some steps show them, some not
-    host.set("view.learning", "1" if steps[0].learn is None else "0")  # the presenter flips it
-    mine = host.get("view.learning")
+    assert {s.learn is None for s in steps} == {True, False}  # some steps pick a chart, some not
+    for _ in range(len(steps) - 1):
+        tour.frame(1.0 / coph.FPS, head)
+        host.handlers["tour_next"]()
+        assert host.get("view.learning") == "1"
+    host.set("view.learning", "0")  # the presenter closes it
     heat = "agent1" if steps[0].heat != "agent1" else "agent0"
+    host.handlers["tour_restart"]()
     host.set("view.heat", heat)
     for _ in range(len(steps) - 1):
         tour.frame(1.0 / coph.FPS, head)
         host.handlers["tour_next"]()
-        assert host.get("view.learning") == mine and host.get("view.heat") == heat
+        assert host.get("view.learning") == "0" and host.get("view.heat") == heat
     host.handlers["tour_restart"]()
-    assert host.get("view.learning") == ("1" if steps[0].learn else "0")
-    assert host.get("view.heat") == steps[0].heat
+    assert host.get("view.heat") == steps[0].heat and host.get("view.learning") == "0"
 
 
 def test_the_run_plays_in_real_time_on_the_world_clock():
