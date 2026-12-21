@@ -276,3 +276,20 @@ def test_a_ladder_series_carries_the_sites_up_the_floors_by_the_pilots_rule(tmp_
     assert "one per floor, in the order open, island" in (tmp_path / "SITES.md").read_text("utf-8")
     with pytest.raises(ValueError, match="include fresh"):
         S.plan(1, 2, arms=["sites"])
+
+
+def test_the_cli_walks_a_ladder_with_the_arms_and_rule_given(tmp_path):
+    pytest.importorskip("torch")
+    from click.testing import CliRunner
+
+    from grl_snam.cli import main
+
+    r = CliRunner().invoke(main, [
+        "coph", "spill-sites", "--out", str(tmp_path), "--series", "1", "--steps", "20",
+        "--scenes", "recurring", "--arms", "fresh,sites", "--floors", "open,island",
+        "--workers", "2",
+    ])  # fmt: skip
+    assert r.exit_code == 0, r.output
+    result = json.loads((tmp_path / "sites.json").read_text("utf-8"))
+    assert result["floors"] == ["open", "island"] and set(result["arms"]) == {"fresh", "sites"}
+    assert result["watch"] == "pull" and result["avoider_early"] is False

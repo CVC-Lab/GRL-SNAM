@@ -434,7 +434,7 @@ def test_the_avoider_gives_way_off_the_cleaners_line():
 
 def test_robots_jittering_face_to_face_are_held_up():
     # Floor ladder, spill sites series 6, seed 84604 on the rooms floor: the cleaner's 9 steps from
-    # 149.04 s, face to face with the avoider in a doorway. It moved 1.5 cm net, but every few
+    # 149.04 s, face to face with the avoider beside a doorway. It moved 1.5 cm net, but every few
     # steps it was faster than 0.05 m/s, so HELD's test of each step's speed never counted 8 slow
     # steps in a row: neither gave way until 270 s, and the episode ran out with 92 % covered.
     # Held up by its net movement for STANDOFF in a row, one of the two gives way.
