@@ -167,6 +167,26 @@ def test_the_watch_mode_is_carried_in_with_the_sites():
         C.carry_in(dict(carry, watch="sometimes"), spec, [None, None], planners)
 
 
+def test_on_a_floor_ladder_the_sites_are_on_every_floor_and_carry_between_them():
+    from grl_snam.coph import spill_sites as S
+    from grl_snam.coph.floor import LADDER, layout
+
+    p = S.plan(2, 99, floors=LADDER)[1]
+    assert len(p["seeds"]) == len(LADDER) and [S.floor_of(p, k) for k in range(5)] == list(LADDER)
+    sites = S.sites_of(p)
+    for f in LADDER:
+        have = {tuple(n) for n in layout(f)["nodes"]}
+        assert all(tuple(s) in have for s in sites), f
+    state = S.oracle_state(p, sites, 0)  # remembered on the open floor
+    spec = C.specification(p["seeds"][3], 30, LADDER[3], sites)  # taken into rooms
+    planners = [C.Planner(spec, a, "layer") for a in (0, 1)]
+    out = C.carry_in(dict(kinds=["sites"], state=state), spec, [None, None], planners)
+    assert out["applied"] == ["sites"] and out["sites_from"] == LADDER[0]
+    nodes = [tuple(n) for n in np.asarray(spec["network_nodes"], float)]
+    assert sorted(tuple(nodes[n]) for n in planners[0].sites) == sorted(map(tuple, sites))
+    assert S.plan(1, 3)[0]["floors"] == ["open"] * 3  # one floor: every episode on it
+
+
 # ── episodes ───────────────────────────────────────────────────────────────────────────────────
 
 

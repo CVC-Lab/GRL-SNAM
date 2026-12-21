@@ -41,6 +41,12 @@ drawn anywhere each episode, run with ``fresh`` and ``sites`` only, which measur
 costs when there is nothing to remember. Both scenes use the same seeds, so their spills come at
 the same times.
 
+**Across floors** (``--floors``): episode k of a series runs on the k-th floor given, so
+``--floors open island islands rooms aisles`` walks the topology ladder, one episode a floor. The
+leak sites are then drawn from the nodes every one of those floors has, so the spills come at the
+same places on each, and the sites a robot remembers carry from floor to floor: they are places
+on the lattice that all the floors share (:func:`~coverage_demo.carry_in`).
+
 ``python -m grl_snam.coph.spill_sites --out runs/sites`` runs both scenes on the open floor. A run
 that stops part way resumes. It writes ``out/sites.json``, ``out/SITES.md`` and learning curves
 (``out/curves/<scene>_<measure>.svg``).
@@ -111,23 +117,36 @@ SHOWN = (
 COLOURS = dict(fresh="#6b665e", sites="#c23b22", frozen="#2e8b57", oracle="#2a7fbf")
 
 
-def plan(series, episodes, first_seed=FIRST_SEED, floor=FLOOR):
-    """Each series' sites seed and its episodes' seeds."""
+def plan(series, episodes, first_seed=FIRST_SEED, floor=FLOOR, floors=None):
+    """Each series' sites seed, its episodes' seeds and each episode's floor: ``floor`` for all,
+    or ``floors`` one after another, one episode each (``episodes`` is then their number)."""
+    floors = [floor] * episodes if not floors else list(floors)
     return [
         dict(
             site_seed=first_seed + 100 * s,
-            seeds=[first_seed + 100 * s + 1 + k for k in range(episodes)],
-            floor=floor,
+            seeds=[first_seed + 100 * s + 1 + k for k in range(len(floors))],
+            floor=floors[0],
+            floors=floors,
         )
         for s in range(series)
     ]
 
 
+def floor_of(p, k):
+    """The floor episode ``k`` (from 0) of series ``p`` runs on."""
+    return p.get("floors", [p["floor"]] * (k + 1))[k]
+
+
 def sites_of(p):
-    """Series ``p``'s leak sites on its floor."""
+    """Series ``p``'s leak sites: drawn from the nodes all its floors have."""
     from .floor import layout
 
-    return C.draw_sites(p["site_seed"], layout(p["floor"])["nodes"])
+    floors = list(dict.fromkeys(p.get("floors") or [p["floor"]]))
+    shared = [tuple(n) for n in layout(floors[0])["nodes"]]
+    for f in floors[1:]:
+        have = {tuple(n) for n in layout(f)["nodes"]}
+        shared = [n for n in shared if n in have]
+    return C.draw_sites(p["site_seed"], shared)
 
 
 def shared_first(arm):
@@ -143,12 +162,12 @@ def episode_path(out, scene, s, arm, k, seed):
     return Path(out) / scene / f"s{s:02d}" / arm / f"{k + 1:02d}_{seed}.json.gz"
 
 
-def oracle_state(p, sites):
-    """What ``oracle`` starts every episode from, for both robots: the true sites, that three
+def oracle_state(p, sites, k=0):
+    """What ``oracle`` starts episode ``k`` from, for both robots: the true sites, that three
     spills come, and that they come by the end of the spill window (60 s)."""
     window = float(C.SPILL_WINDOW[1])
     robot = dict(sites=[[x, y, 1.0, window] for x, y in sites], expected=C.SPILL_COUNT)
-    return dict(floor=p["floor"], robots=[robot, dict(robot)])
+    return dict(floor=floor_of(p, k), robots=[robot, dict(robot)])
 
 
 def _job(job):
@@ -164,16 +183,17 @@ def _job(job):
     episode_arm, source = ARMS[arm]
     sites = sites_of(p)
     seed = p["seeds"][k]
-    spec = C.specification(seed, steps, p["floor"], sites if scene == "recurring" else None)
+    spec = C.specification(seed, steps, floor_of(p, k), sites if scene == "recurring" else None)
     state, kinds = None, []
     if source == "truth":
-        state, kinds = oracle_state(p, sites), ["sites"]
+        state, kinds = oracle_state(p, sites, k), ["sites"]
     elif source == "remembered" and previous is not None:
         state = json.loads(CS._side(Path(previous), "carry").read_text(encoding="utf-8"))
         kinds = ["sites"]
     record = C.execute(spec, episode_arm, C.communication(), carry=dict(kinds=kinds, state=state))
     shown = "fresh" if k == 0 and shared_first(arm) else arm
-    record["series"] = dict(scene=scene, series=s, arm=shown, episode=k + 1, sites=sites)
+    record["series"] = dict(scene=scene, series=s, arm=shown, episode=k + 1, sites=sites,
+                            floor=floor_of(p, k))  # fmt: skip
     path = episode_path(out, scene, s, arm, k, seed)
     path.parent.mkdir(parents=True, exist_ok=True)
     for target, write in (
@@ -300,6 +320,7 @@ def summarize(out, plans, scenes):
     n = max(len(p["seeds"]) for p in plans)
     result = dict(
         floor=plans[0]["floor"],
+        floors=[floor_of(plans[0], k) for k in range(n)],
         series=len(plans),
         episodes=n,
         arms={a: dict(episode_arm=ARMS[a][0], sites=ARMS[a][1]) for a in ARMS},
@@ -390,7 +411,13 @@ def report(result):
     lines = [
         "# Demo 2c with spills that recur",
         "",
-        f"{result['series']} series of {n} episodes on the {result['floor']} floor. Each "
+        f"{result['series']} series of {n} episodes "
+        + (
+            f"on the {result['floor']} floor"
+            if len(set(result.get("floors") or [result["floor"]])) == 1
+            else "one per floor, in the order " + ", ".join(result["floors"])
+        )
+        + ". Each "
         "episode is demo 2c (the coverage layer, coverage messages, CoPH learning on unless "
         "frozen). `recurring`: each series has 4 leak sites and each episode's 3 spills come at 3 "
         "of them. `fresh`: demo 2c's own spills, anywhere. Means ± 95 % t intervals over series.",
@@ -455,6 +482,13 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--floor", default=FLOOR, choices=list(FLOORS))
+    ap.add_argument(
+        "--floors",
+        nargs="+",
+        choices=list(FLOORS),
+        help="one episode per floor, in this order (the topology ladder: open island islands "
+        "rooms aisles); --episodes is then their number",
+    )
     ap.add_argument("--scenes", nargs="+", default=list(SCENES), choices=list(SCENES))
     ap.add_argument("--episodes", type=int, default=EPISODES)
     ap.add_argument("--series", type=int, default=SERIES)
@@ -468,7 +502,7 @@ def main(argv=None):
     )
     ap.add_argument("--report-only", action="store_true")
     args = ap.parse_args(argv)
-    plans = plan(args.series, args.episodes, args.first_seed, args.floor)
+    plans = plan(args.series, args.episodes, args.first_seed, args.floor, args.floors)
     if not args.report_only:
         run(args.out, plans, args.scenes, args.steps, args.workers, args.pause_while)
     return summarize(args.out, plans, args.scenes)

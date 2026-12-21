@@ -1383,7 +1383,8 @@ def carry_in(carry, spec, agents, planners):
     """Start this episode from an earlier one's :func:`carry_out`, only the kinds in
     ``carry["kinds"]``; what was carried (JSON). The route field is a map of one floor, so it is
     carried only onto that floor; the division of labour is by lattice position, so it carries to
-    any floor on the lattice, less the blocks that floor does not have."""
+    any floor on the lattice, less the blocks that floor does not have. Spill sites are places on
+    the lattice too, so they carry to any floor (each to its nearest node there)."""
     from .model import tensor
 
     kinds = tuple(carry.get("kinds", ()))
@@ -1420,22 +1421,21 @@ def carry_in(carry, spec, agents, planners):
             p.set_prior(state["shares"][i], state["shares"][1 - i])
         out["applied"].append("prior")
         out["shares"] = [len(p.prior_own) for p in planners]
-    if "sites" in kinds:
+    if "sites" in kinds:  # places on the lattice: each maps to its nearest node on any floor
+        watch = carry.get("watch", "after")
+        if watch not in WATCH_MODES:
+            raise ValueError(f"no watch mode {watch!r}: {', '.join(WATCH_MODES)}")
+        for p, r in zip(planners, state["robots"]):
+            p.set_sites(r.get("sites", []), r.get("expected"))
+            p.watch = watch
+            p.avoider_early = bool(carry.get("avoider_early", True))
+        out["applied"].append("sites")
+        out["watch"] = watch
+        out["avoider_early"] = bool(carry.get("avoider_early", True))
+        out["sites"] = [len(p.sites) for p in planners]
+        out["expected"] = [p.expected for p in planners]
         if state["floor"] != spec.get("floor", "open"):
-            out["sites_dropped"] = "another floor"
-        else:
-            watch = carry.get("watch", "after")
-            if watch not in WATCH_MODES:
-                raise ValueError(f"no watch mode {watch!r}: {', '.join(WATCH_MODES)}")
-            for p, r in zip(planners, state["robots"]):
-                p.set_sites(r.get("sites", []), r.get("expected"))
-                p.watch = watch
-                p.avoider_early = bool(carry.get("avoider_early", True))
-            out["applied"].append("sites")
-            out["watch"] = watch
-            out["avoider_early"] = bool(carry.get("avoider_early", True))
-            out["sites"] = [len(p.sites) for p in planners]
-            out["expected"] = [p.expected for p in planners]
+            out["sites_from"] = state["floor"]
     return out
 
 
