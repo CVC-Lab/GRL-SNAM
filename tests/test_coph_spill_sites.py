@@ -237,8 +237,11 @@ def test_a_series_runs_resumes_and_reports(tmp_path):
     assert set(result["scenes"]["recurring"]["paired"]) == {"sites", "frozen", "oracle"}
     assert set(result["scenes"]["fresh"]["paired"]) == {"sites"}
     assert result["scenes"]["recurring"]["curves"]["fresh"]["done"][0]["n"] == 1
+    # 20 steps: every episode runs out of time, so every pair is left out of task time, and said.
+    assert result["scenes"]["recurring"]["left_out"] == {"sites": 1, "frozen": 1, "oracle": 1}
     text = (tmp_path / "SITES.md").read_text(encoding="utf-8")
     assert "| oracle - fresh |" in text and "## fresh spills" in text
+    assert "are left out: sites 1, frozen 1, oracle 1." in text
     assert (tmp_path / "curves" / "recurring_task_time.svg").read_text().startswith("<svg")
     for m in tmp_path.rglob("*.metrics.json"):
         for kind in (".json.gz", ".carry.json"):

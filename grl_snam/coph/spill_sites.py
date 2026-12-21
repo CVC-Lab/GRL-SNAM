@@ -361,7 +361,7 @@ def summarize(out, plans, scenes):
     )
     for scene in scenes:
         rows = _load(out, plans, scene)
-        r = dict(curves={}, paired={}, pooled={}, outcomes={}, sites_in={})
+        r = dict(curves={}, paired={}, pooled={}, left_out={}, outcomes={}, sites_in={})
         for arm, col in rows.items():
             r["curves"][arm] = {
                 key: [
@@ -397,6 +397,15 @@ def summarize(out, plans, scenes):
                 ]
                 for key in MEASURES
             }
+            # A pair with an episode that ran out of time has no task time: count them.
+            r["left_out"][arm] = sum(
+                1
+                for s in range(len(plans))
+                for k in range(1, n)
+                if not math.isfinite(
+                    _value("task_time", col[s][k]) - _value("task_time", rows["fresh"][s][k])
+                )
+            )
             # Pooled over a series' episodes 2 on: one mean difference per series.
             r["pooled"][arm] = {
                 key: C.stats(
@@ -495,7 +504,12 @@ def report(result):
                 + " | ".join(_f(pooled[key], digits, pct) for key, _, digits, pct in SHOWN)
                 + " |"
             )
+        pairs = (n - 1) * result["series"]
+        left = ", ".join(f"{arm} {k}" for arm, k in r.get("left_out", {}).items())
         lines += [
+            "",
+            f"Task time counts finished episodes only. Of the {pairs} pairs, those with a timeout "
+            f"on either side are left out: {left}.",
             "",
             "### Outcomes and sites carried in",
             "",
