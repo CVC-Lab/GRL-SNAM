@@ -15,13 +15,20 @@ in with (``remember_sites``), and how many spills it found (``expected``).
 **What it does with them** (the coverage layer, ``Planner.set_sites``). Until it has found as many
 spills as last time:
 
-- the cleaner, once it has no floor of its own left to cover, looks at a remembered site rather
-  than patrol: one it has not seen dry for :data:`~coverage_demo.WATCH` (20 s), or, past the
-  latest time it first saw a remembered site wet (by when spills came, as far as it knows), one
-  it has not seen dry since then. Looks taken while it still had floor to cover cost the team
-  more coverage time than they saved;
-- the avoider, until that time, starts its coverage runs at remembered sites it has not covered,
-  so their blocks are done before a spill comes.
+- the cleaner, while it still has floor of its own to cover, starts each coverage run toward the
+  remembered site most overdue a look (watch mode ``pull``, :data:`WATCH`): it covers floor near
+  the sites while spills come instead of driving out to look. A site is due a look when the
+  cleaner has not seen it dry for :data:`~coverage_demo.WATCH` (20 s) or, past the latest time it
+  first saw a remembered site wet (by when spills came, as far as it knows), not since then;
+- once its floor is covered, it looks at a due site rather than patrol. Looks taken while it still
+  had floor to cover, by driving out to a site, cost the team more coverage time than they saved;
+- the avoider covers as it would (:data:`AVOIDER_EARLY` False). Starting its runs at remembered
+  sites, so their blocks are done before a spill comes, cost coverage time for no measured gain.
+
+The first full run (2026-12-19) used the older rule, ``after``: no pull, and the avoider's early
+runs on. With the true sites (the ``oracle`` arm, 8 series) it made the task 10.7 ± 13.1 s faster
+than ``fresh``, and the rule above 13.2 ± 8.7 s (pilot, 2026-12-21). ``--watch after
+--avoider-early`` runs the older rule.
 
 CoPH's own router and controller are unchanged, and its learned field is not carried: each episode
 starts it fresh. What carries is the coverage layer's memory, read off what CoPH's field learned.
@@ -76,6 +83,10 @@ ARMS = {
 SCENE_ARMS = {"recurring": tuple(ARMS), "fresh": ("fresh", "sites")}
 SERIES = 8
 EPISODES = 5
+#: The rule the arms that carry sites follow (``coverage_demo.carry_in``): the cleaner's watch mode
+#: (``coverage_demo.WATCH_MODES``) and whether the avoider starts its runs at remembered sites.
+WATCH = "pull"
+AVOIDER_EARLY = False
 #: Series s draws its sites from seed FIRST_SEED + 100 s, and its episode k (from 0) its spills
 #: from FIRST_SEED + 100 s + 1 + k: none of demo 2c's or step 2's seeds.
 FIRST_SEED = 84000
@@ -117,19 +128,36 @@ SHOWN = (
 COLOURS = dict(fresh="#6b665e", sites="#c23b22", frozen="#2e8b57", oracle="#2a7fbf")
 
 
-def plan(series, episodes, first_seed=FIRST_SEED, floor=FLOOR, floors=None):
+def plan(series, episodes, first_seed=FIRST_SEED, floor=FLOOR, floors=None, arms=None,
+         watch=WATCH, avoider_early=AVOIDER_EARLY):  # fmt: skip
     """Each series' sites seed, its episodes' seeds and each episode's floor: ``floor`` for all,
-    or ``floors`` one after another, one episode each (``episodes`` is then their number)."""
+    or ``floors`` one after another, one episode each (``episodes`` is then their number); the
+    arms it runs (``fresh`` among them: the others are measured against it) and the rule the arms
+    that carry sites follow."""
     floors = [floor] * episodes if not floors else list(floors)
+    arms = list(arms or ARMS)
+    if "fresh" not in arms or set(arms) - set(ARMS):
+        raise ValueError(f"arms must be among {', '.join(ARMS)} and include fresh: {arms}")
+    if watch not in C.WATCH_MODES:
+        raise ValueError(f"no watch mode {watch!r}: {', '.join(C.WATCH_MODES)}")
     return [
         dict(
             site_seed=first_seed + 100 * s,
             seeds=[first_seed + 100 * s + 1 + k for k in range(len(floors))],
             floor=floors[0],
             floors=floors,
+            arms=arms,
+            watch=watch,
+            avoider_early=bool(avoider_early),
         )
         for s in range(series)
     ]
+
+
+def scene_arms(plans, scene):
+    """The arms ``scene`` runs, of those the plans run."""
+    arms = plans[0].get("arms", list(ARMS))
+    return tuple(a for a in SCENE_ARMS[scene] if a in arms)
 
 
 def floor_of(p, k):
@@ -190,7 +218,9 @@ def _job(job):
     elif source == "remembered" and previous is not None:
         state = json.loads(CS._side(Path(previous), "carry").read_text(encoding="utf-8"))
         kinds = ["sites"]
-    record = C.execute(spec, episode_arm, C.communication(), carry=dict(kinds=kinds, state=state))
+    rule = dict(watch=p.get("watch", "after"), avoider_early=p.get("avoider_early", True))
+    carry = dict(kinds=kinds, state=state, **rule)
+    record = C.execute(spec, episode_arm, C.communication(), carry=carry)
     shown = "fresh" if k == 0 and shared_first(arm) else arm
     record["series"] = dict(scene=scene, series=s, arm=shown, episode=k + 1, sites=sites,
                             floor=floor_of(p, k))  # fmt: skip
@@ -226,7 +256,7 @@ def _summary(record):
 def _keys(plans, scenes):
     for scene in scenes:
         for s, p in enumerate(plans):
-            for arm in SCENE_ARMS[scene]:
+            for arm in scene_arms(plans, scene):
                 for k in range(len(p["seeds"])):
                     if k == 0 and shared_first(arm):
                         continue
@@ -294,7 +324,7 @@ def run(out, plans, scenes, steps, workers, pause=None):
 def _load(out, plans, scene):
     """``rows[arm][s][k]``: each episode's metrics (None where it has not run)."""
     rows = {}
-    for arm in SCENE_ARMS[scene]:
+    for arm in scene_arms(plans, scene):
         rows[arm] = []
         for s, p in enumerate(plans):
             row = []
@@ -323,7 +353,9 @@ def summarize(out, plans, scenes):
         floors=[floor_of(plans[0], k) for k in range(n)],
         series=len(plans),
         episodes=n,
-        arms={a: dict(episode_arm=ARMS[a][0], sites=ARMS[a][1]) for a in ARMS},
+        arms={a: dict(episode_arm=ARMS[a][0], sites=ARMS[a][1]) for a in plans[0]["arms"]},
+        watch=plans[0]["watch"],
+        avoider_early=plans[0]["avoider_early"],
         seeds=[dict(sites=p["site_seed"], episodes=p["seeds"]) for p in plans],
         scenes={},
     )
@@ -387,7 +419,7 @@ def summarize(out, plans, scenes):
     for scene in result["scenes"]:
         view = dict(
             episodes=n,
-            floors=[result["floor"]] * n,
+            floors=result["floors"],
             curves=result["scenes"][scene]["curves"],
         )
         for key, label, _, pct in SHOWN:
@@ -421,6 +453,10 @@ def report(result):
         "episode is demo 2c (the coverage layer, coverage messages, CoPH learning on unless "
         "frozen). `recurring`: each series has 4 leak sites and each episode's 3 spills come at 3 "
         "of them. `fresh`: demo 2c's own spills, anywhere. Means ± 95 % t intervals over series.",
+        "",
+        f"The arms that carry sites follow the rule `{result.get('watch', 'after')}`, with the "
+        f"avoider's early runs at sites {'on' if result.get('avoider_early', True) else 'off'} "
+        "(spill_sites' docstring).",
         "",
         "| arm | episode arm | sites |",
         "|---|---|---|",
@@ -490,6 +526,12 @@ def main(argv=None):
         "rooms aisles); --episodes is then their number",
     )
     ap.add_argument("--scenes", nargs="+", default=list(SCENES), choices=list(SCENES))
+    ap.add_argument("--arms", nargs="+", default=list(ARMS), choices=list(ARMS),
+                    help="the arms to run (fresh among them)")  # fmt: skip
+    ap.add_argument("--watch", default=WATCH, choices=list(C.WATCH_MODES),
+                    help="the cleaner's watch mode for the arms that carry sites")  # fmt: skip
+    ap.add_argument("--avoider-early", action="store_true",
+                    help="the avoider starts its runs at remembered sites (the older rule)")  # fmt: skip
     ap.add_argument("--episodes", type=int, default=EPISODES)
     ap.add_argument("--series", type=int, default=SERIES)
     ap.add_argument("--first-seed", type=int, default=FIRST_SEED)
@@ -502,7 +544,8 @@ def main(argv=None):
     )
     ap.add_argument("--report-only", action="store_true")
     args = ap.parse_args(argv)
-    plans = plan(args.series, args.episodes, args.first_seed, args.floor, args.floors)
+    plans = plan(args.series, args.episodes, args.first_seed, args.floor, args.floors, args.arms,
+                 args.watch, args.avoider_early)  # fmt: skip
     if not args.report_only:
         run(args.out, plans, args.scenes, args.steps, args.workers, args.pause_while)
     return summarize(args.out, plans, args.scenes)

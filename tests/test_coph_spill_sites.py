@@ -248,3 +248,28 @@ def test_a_series_runs_resumes_and_reports(tmp_path):
     stamp = first.stat().st_mtime_ns
     S.main(argv)  # resumed: nothing left to run
     assert first.stat().st_mtime_ns == stamp
+
+
+def test_a_ladder_series_carries_the_sites_up_the_floors_by_the_pilots_rule(tmp_path):
+    pytest.importorskip("torch")
+    from grl_snam.coph import spill_sites as S
+
+    argv = [
+        "--out", str(tmp_path), "--series", "1", "--floors", "open", "island", "--steps", "20",
+        "--workers", "3", "--scenes", "recurring", "--arms", "fresh", "sites", "oracle",
+    ]  # fmt: skip
+    result = S.main(argv)
+    p = S.plan(1, 0, floors=["open", "island"], arms=["fresh", "sites", "oracle"])[0]
+    root = tmp_path / "recurring" / "s00"
+    assert not (root / "frozen").exists()
+    sites = json.loads((root / "sites" / f"02_{p['seeds'][1]}.metrics.json").read_text("utf-8"))
+    assert sites["series"]["floor"] == "island" and sites["carried"]["applied"] == ["sites"]
+    assert sites["carried"]["sites_from"] == "open"
+    assert sites["carried"]["watch"] == "pull" and sites["carried"]["avoider_early"] is False
+    oracle = json.loads((root / "oracle" / f"02_{p['seeds'][1]}.metrics.json").read_text("utf-8"))
+    assert oracle["carried"]["sites"] == [4, 4] and "sites_from" not in oracle["carried"]
+    assert result["floors"] == ["open", "island"] and result["watch"] == "pull"
+    assert set(result["scenes"]["recurring"]["paired"]) == {"sites", "oracle"}
+    assert "one per floor, in the order open, island" in (tmp_path / "SITES.md").read_text("utf-8")
+    with pytest.raises(ValueError, match="include fresh"):
+        S.plan(1, 2, arms=["sites"])
