@@ -169,6 +169,13 @@ SITE_COUNT = 4
 WATCH = 20.0
 #: A spill whose field peak is within this of a remembered site is that site again (m).
 SITE_MERGE = 1.0
+#: How the cleaner uses remembered sites while it still has floor of its own to cover
+#: (:attr:`Planner.watch`): ``"after"``, not at all (it looks at them once its floor is covered);
+#: ``"pull"``, each new coverage run starts toward the site most overdue a look (:meth:`Planner.
+#: pull_site`), at the start node's route cost plus :data:`SITE_PULL` times its distance to the
+#: site, so it covers floor near the sites while spills come instead of driving out to look.
+WATCH_MODES = ("after", "pull")
+SITE_PULL = 1.0
 SPILL_PRIORITY = 3.0  # vtask: a known spill's route cost counts a third of a block's
 TTL = 300.0  # the hazard demo's packet lifetime (s)
 ROBOT_RADIUS = 0.30  # a robot's drawn radius (m; ariadne's coph.ROBOT)
@@ -535,6 +542,10 @@ class Planner:
         self.spills_by = -math.inf
         self.found = []  # where it first found each spill this episode (SPILL_APART apart)
         self.checks = 0  # the site looks it set out on
+        #: How the cleaner uses the sites while it has floor to cover (:data:`WATCH_MODES`), and
+        #: whether the avoider starts its runs at them before spills come.
+        self.watch, self.avoider_early = "after", True
+        self.pulls = 0  # the coverage runs it started toward a site
 
     def set_sites(self, sites, expected=None):
         """Carry spill sites into this episode (``spill_sites``' ``sites`` kind): ``sites``,
@@ -575,6 +586,17 @@ class Planner:
             if t >= self.spills_by or t - max(seen, 0.0) >= WATCH:
                 out.append(n)
         return out
+
+    def pull_site(self, t, dist):
+        """The remembered site a new coverage run of the cleaner's starts toward
+        (:attr:`watch` ``"pull"``): of the sites due a look (:meth:`due`) it can reach, the one
+        it has not seen dry for longest; None while none is due."""
+        if self.watch != "pull":
+            return None
+        due = [n for n in self.due(t) if np.isfinite(dist[n])]
+        if not due:
+            return None
+        return min(due, key=lambda n: (max(self.cleaned.get(n, -math.inf), 0.0), dist[n], n))
 
     def _looked(self):
         """A site look is done once the robot has seen its node dry since it set out, or wet."""
@@ -1126,9 +1148,16 @@ class Planner:
             return
         # the avoider covers remembered spill sites first, before their spills come
         early = set()
-        if not self.cleaner and self.watching(t) and t < self.spills_by:
+        if not self.cleaner and self.avoider_early and self.watching(t) and t < self.spills_by:
             early = set(self.sites)
-        start = min(np.flatnonzero(ok), key=lambda n: (n not in early, dist[n], n))
+        pull = self.pull_site(t, dist) if self.cleaner else None
+        if pull is None:
+            start = min(np.flatnonzero(ok), key=lambda n: (n not in early, dist[n], n))
+        else:
+            # the cleaner covers toward the site most overdue a look, rather than drive out to it
+            toward = np.linalg.norm(self.nodes - self.nodes[pull], axis=1)
+            start = min(np.flatnonzero(ok), key=lambda n: (dist[n] + SITE_PULL * toward[n], n))
+            self.pulls += 1
         runs = []
         for axis in (0, 1):  # along x (the longer lanes) first, so ties go to x
             line = [int(start)]
@@ -1395,9 +1424,16 @@ def carry_in(carry, spec, agents, planners):
         if state["floor"] != spec.get("floor", "open"):
             out["sites_dropped"] = "another floor"
         else:
+            watch = carry.get("watch", "after")
+            if watch not in WATCH_MODES:
+                raise ValueError(f"no watch mode {watch!r}: {', '.join(WATCH_MODES)}")
             for p, r in zip(planners, state["robots"]):
                 p.set_sites(r.get("sites", []), r.get("expected"))
+                p.watch = watch
+                p.avoider_early = bool(carry.get("avoider_early", True))
             out["applied"].append("sites")
+            out["watch"] = watch
+            out["avoider_early"] = bool(carry.get("avoider_early", True))
             out["sites"] = [len(p.sites) for p in planners]
             out["expected"] = [p.expected for p in planners]
     return out
@@ -1810,6 +1846,7 @@ def execute(
         coverage_events=coverage_events,
         planner_events=[p.events for p in planners],
         checks=[p.checks for p in planners],
+        pulls=[p.pulls for p in planners],
         first_cover=[[None if math.isinf(v) else v for v in f] for f in first],
         cleaned={str(k): list(v) for k, v in spills.cleaned.items()},
         geometry_events=[getattr(a, "geometry_events", []) for a in agents],
@@ -2056,6 +2093,7 @@ def _metrics(record):
         response_mean=float(np.nanmean(response)) if np.isfinite(response).any() else math.nan,
         detection=detect,
         checks=list(record.get("checks") or [0, 0]),
+        pulls=list(record.get("pulls") or [0, 0]),
         avoider_wet_seconds=record["agents"][1 - spec["cleaner"]]["wet_seconds"],
         avoider_risk_cost=record["agents"][1 - spec["cleaner"]]["components"]["risk"],
         bytes=[dict(a["bytes"]) for a in record["agents"]],

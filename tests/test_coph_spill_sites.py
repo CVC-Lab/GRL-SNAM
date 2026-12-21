@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import math
 
+import numpy as np
 import pytest
 
 from grl_snam.coph import coverage_demo as C
@@ -122,6 +123,48 @@ def test_only_the_cleaner_looks():
     spec, p = _planner(1 - C.CLEANER)
     p.set_sites([[*s, 1.0, 60.0] for s in spec["sites"]], expected=3)
     assert p.watching(30.0) and p.due(30.0) == []
+
+
+def test_with_pull_the_cleaner_starts_runs_toward_the_site_longest_unseen():
+    """``watch="pull"``: a new coverage run starts toward the site due a look that the cleaner
+    has not seen dry for longest. ``"after"`` (spill_sites' first rule) never pulls, nor does the
+    avoider, and a site it cannot reach is not pulled toward."""
+    spec, p = _planner(C.CLEANER)
+    p.set_sites([[*s, 1.0, 60.0] for s in spec["sites"]], expected=3)
+    nodes = list(p.sites)
+    dist = np.zeros(len(p.nodes))
+    assert p.watch == "after" and p.pull_site(30.0, dist) is None
+    p.watch = "pull"
+    assert p.pull_site(C.WATCH - 1, dist) is None  # none due yet
+    p.cleaned[nodes[0]], p.cleaned[nodes[1]], p.cleaned[nodes[3]] = 5.0, 2.0, 9.0
+    assert p.pull_site(30.0, dist) == nodes[2]  # never seen dry
+    p.cleaned[nodes[2]] = 12.0
+    assert p.pull_site(30.0, dist) == nodes[1]  # seen dry at 2 s, the longest ago
+    dist[nodes[1]] = np.inf
+    assert p.pull_site(30.0, dist) == nodes[0]
+    _, a = _planner(1 - C.CLEANER)
+    a.set_sites([[*s, 1.0, 60.0] for s in spec["sites"]], expected=3)
+    a.watch = "pull"
+    assert a.pull_site(30.0, np.zeros(len(a.nodes))) is None
+
+
+def test_the_watch_mode_is_carried_in_with_the_sites():
+    from grl_snam.coph import spill_sites as S
+
+    p = S.plan(1, 1)[0]
+    sites = S.sites_of(p)
+    spec = C.specification(p["seeds"][0], 30, "open", sites)
+    planners = [C.Planner(spec, a, "layer") for a in (0, 1)]
+    state = S.oracle_state(p, sites)
+    out = C.carry_in(dict(kinds=["sites"], state=state), spec, [None, None], planners)
+    assert out["watch"] == "after" and out["avoider_early"] is True
+    assert [q.watch for q in planners] == ["after", "after"]
+    carry = dict(kinds=["sites"], state=state, watch="pull", avoider_early=False)
+    out = C.carry_in(carry, spec, [None, None], planners)
+    assert out["watch"] == "pull" and [q.watch for q in planners] == ["pull", "pull"]
+    assert [q.avoider_early for q in planners] == [False, False]
+    with pytest.raises(ValueError, match="no watch mode"):
+        C.carry_in(dict(carry, watch="sometimes"), spec, [None, None], planners)
 
 
 # ── episodes ───────────────────────────────────────────────────────────────────────────────────
