@@ -41,12 +41,18 @@
   <div class="live">
     <p><b>In your browser:</b>
       <a class="btn" href="live/?demo=crossing">Crossing, live</a>
-      <a class="btn" href="live/?demo=hazard">Hazard, live</a></p>
+      <a class="btn" href="live/?demo=hazard">Hazard, live</a>
+      <a class="btn" href="live/?demo=episodes">Hazard across episodes, live</a></p>
     <p class="note">The same viewer and walkthrough, running in the page: Python, numpy and
     libcvc's Ariadne compiled to WebAssembly. Pause it, drag the time, switch the heat map to an
     agent's own field, or fly the camera. It plays back the episodes computed with torch when the
     site was built, since torch does not run in a browser. The first visit downloads about
     35&nbsp;MB; later visits come from the browser's cache.</p>
+    <p class="note"><b>Hazard across episodes</b> sets the carrier's first episode beside its
+    second, with nothing shared between the robots in either. In the second it starts from the
+    route field its own learner fitted in the first, goes round the hazard from the start, and its
+    cost falls from 151.9 to 82.8. The heat map's "Agent 1's carried field" shows what it
+    carried in.</p>
   </div>
   <!-- /coph-live -->
   <!-- coph-native: assemble.py --coph-native puts pages/coph_native_link.html here, the link to native/ -->

@@ -109,6 +109,13 @@ windows:
         bind: view.heat
         options: [True risk field, Agent 0's own r, Agent 1's own r]
         values: [truth, agent0, agent1]
+        visible_when: (not (= (state-get "coph.demo") "episodes"))
+      # the hazard demo across episodes (coph.py's EPISODES) can also show what agent 1 carried in
+      - combo: Heat map
+        bind: view.heat
+        options: [True risk field, Agent 0's own r, Agent 1's own r, Agent 1's carried field]
+        values: [truth, agent0, agent1, carried1]
+        visible_when: (= (state-get "coph.demo") "episodes")
       - combo: Camera
         bind: view.camera
         options: [Overview, Follow agent 0 (right)]

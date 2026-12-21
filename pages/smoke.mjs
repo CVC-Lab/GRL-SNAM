@@ -501,7 +501,7 @@ try {
   // per demo the page has (data/<demo>.coph.npz). Its stderr names the demo and where its run
   // comes from ("coph: hazard, none beside field, seed 79000 (run file)") and the size it draws
   // at ("coph: the view is 1280x860 pixels").
-  const demos = COPH ? ['crossing', 'hazard', 'coverage'].filter(
+  const demos = COPH ? ['crossing', 'hazard', 'coverage', 'episodes'].filter(
       d => fs.existsSync(path.join(SITE, COPH, 'data', `${d}.coph.npz`))) : [];
   if (COPH) record('the CoPH page has run files', demos.length > 0, path.join(SITE, COPH, 'data'));
   for (const demo of demos) await tryPage(`coph ${demo}`, async () => {
@@ -517,7 +517,7 @@ try {
            running && tb < 0,
            running && tb < 0 ? '' : `state ${v.state}: ${v.status || ''}\n      ` +
              v.log.slice(tb >= 0 ? tb : -25).join('\n      '));
-    const which = v.log.find(l => /^coph: (crossing|hazard|coverage), /.test(l)) || '';
+    const which = v.log.find(l => /^coph: (crossing|hazard|coverage|episodes), /.test(l)) || '';
     const size = v.log.find(l => /^coph: the view is \d+x\d+ pixels/.test(l)) || '';
     record(`${name} plays back its run file`,
            which.startsWith(`coph: ${demo}, `) && which.endsWith('(run file)') && size !== '',

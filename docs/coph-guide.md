@@ -11,6 +11,9 @@ browser, with nothing to install:
   - crossing: <https://transfix.github.io/grl-snam-demos/coph/live/?demo=crossing>
   - hazard: <https://transfix.github.io/grl-snam-demos/coph/live/?demo=hazard>
   - coverage (demo 2c, three arms): <https://transfix.github.io/grl-snam-demos/coph/live/?demo=coverage>
+  - hazard across episodes (the carrier's episode 1 beside its episode 2,
+    [its section](#the-hazard-demo-across-episodes)):
+    <https://transfix.github.io/grl-snam-demos/coph/live/?demo=episodes>
 - **The computing page**: libcvc's C++ port of the learner and fleet computes the crossing as you
   watch, and you can switch the packets off and on:
   <https://transfix.github.io/grl-snam-demos/coph/native/>
@@ -731,6 +734,17 @@ deterministic, so each number is one episode. The carrier's cost (time + 4 × 6 
   81.9, 108.3, and severe stays at 151.9.
 - The cost falls in one episode and then stays. That is the route field remembering where the
   hazard is, not a skill improving with practice.
+
+**Watch it** in the playback page:
+<https://transfix.github.io/grl-snam-demos/coph/live/?demo=episodes>, or
+`python -m grl_snam.ariadne coph episodes --from DIR` on a series' `--out` directory (it computes
+the severe chain's first two episodes there when they are missing). The left floor is episode 1 of
+the `severe` chain, with every cell carried and the learners on; the right floor is episode 2. The
+walkthrough starts on the heat map "Agent 1's carried field", the cells the carrier carried into
+each episode: none on the left, and on the right the hazard where it met it. In episode 2 the
+carrier takes the north corridor from the start (82.8). In episode 1 it drives into the hazard,
+turns back at 43.5 s and goes round (151.9). The robots share nothing in either. The site bakes
+the page's run file (`--bake`) on every build, computing the two episodes when its cache has none.
 
 ### Demo 2c with spills that recur
 

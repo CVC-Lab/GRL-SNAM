@@ -143,7 +143,7 @@ SCRUB_AUSTIN_TITLE = "GRL-SNAM: watch it learn in Austin"
 #: ?demo=; where it goes, inside the CoPH poster's directory (a site that serves coph/ as it is
 #: keeps the two together); its title; the variable its ?demo= sets (grl_snam.ariadne.coph's
 #: PAGE_DEMO); and the poster's links to it, between these marks, dropped without the page.
-COPH_DEMOS = ("crossing", "hazard", "coverage")
+COPH_DEMOS = ("crossing", "hazard", "coverage", "episodes")
 COPH_PAGE = "coph/live"
 COPH_TITLE = "GRL-SNAM: CoPH-Stagewise in 3-D"
 COPH_ENV = "GRL_SNAM_COPH_DEMO"
@@ -299,8 +299,9 @@ def deploy_coph(python: str, cache: Path) -> list[Path]:
     """Each CoPH demo's run file (grl_snam.coph.runfile), baked natively: ``grl-snam ariadne
     coph DEMO --from cache/DEMO --bake cache/DEMO.coph.npz``, which computes the demo's default
     episodes there first when they are missing (side by side; a crossing arm takes about 20
-    minutes, a hazard arm about 6, each of coverage's three about 15) and reads them back on later
-    builds."""
+    minutes, a hazard arm about 6, each of coverage's three about 15; ``episodes``, the hazard
+    demo's episodes 1 and 2 from grl_snam.coph.hazard_series, one after the other) and reads them
+    back on later builds."""
     runs = []
     for demo in COPH_DEMOS:
         out = cache / f"{demo}.coph.npz"
@@ -318,7 +319,8 @@ def deploy_coph(python: str, cache: Path) -> list[Path]:
 def coph_page(host: Path, page: Path, runs) -> dict:
     """The CoPH page at ``page`` (made here): ``grl-snam ariadne coph`` playing back a run file
     per demo (data/<demo>.coph.npz, from :func:`deploy_coph`), opening on its walkthrough. The
-    page's ``?demo=crossing``, ``?demo=hazard`` or ``?demo=coverage`` picks the demo (the config's
+    page's ``?demo=crossing``, ``?demo=hazard``, ``?demo=coverage`` or ``?demo=episodes`` (the
+    hazard demo's episode 1 beside its episode 2) picks the demo (the config's
     url_env sets COPH_ENV, which coph reads in a page); without it, the first of
     :data:`COPH_DEMOS` it has. Its agents are round robots drawn from a mesh of its own, so it
     ships no vehicle model."""

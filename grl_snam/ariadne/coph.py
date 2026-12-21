@@ -64,6 +64,13 @@ its ``?demo=crossing`` or ``?demo=hazard`` picks the demo (:data:`PAGE_DEMO`; ``
 ``--from`` is its name), the tour runs on the page's own frames, and the camera follows the
 canvas's size.
 
+``episodes`` (:data:`EPISODES`) plays the hazard demo across episodes
+(:mod:`grl_snam.coph.hazard_series`): episode 1 of its 'severe' chain beside episode 2, in which
+the carrier starts from the route field its own learner fitted in episode 1. Nothing passes
+between the robots in either. Its episodes come from a hazard series' ``--out`` directory
+(computed there first when missing); its run file also carries what each robot carried in, which
+the heat map's "Agent 1's carried field" draws.
+
 Headless (``--headless``), the run goes to its end with nothing drawn; ``--log run.npz`` writes the
 cars template's log shape (``pycvc_gl.cars.CarsLog``) plus the ledger columns
 (:func:`grl_snam.coph.timeline.log_arrays`). The exit code is 0, 1 when a run failed, and 3 when
@@ -100,6 +107,8 @@ TITLES = {
     "hazard": "Hazard: a shared graded field, priced by each agent's own risk weight",
     "coverage": "Coverage with spills: two robots clean a floor; the cleaner mops spills, the "
     "avoider keeps off wet floor",
+    "episodes": "Hazard across episodes: the carrier, alone, starts episode 2 from the route field "
+    "its own CoPH learner fitted in episode 1",
 }
 #: What the reference establishes (roadmap §1 and §8), with its own seed counts: CoPH-Sense's
 #: CROSSING_DEMO.md and HAZARD_DEMO.md, reproduced here on 2026-11-09 to 0.1.
@@ -112,6 +121,7 @@ REFERENCE = {
     "8 arms, 64/64 goals): with the scout's field shared, the carrier's worst-case excess cost is "
     "4.6, against 68.1 with no communication ('severe': 0.0 against 68.1).",
     "coverage": "",  # the reference has no coverage demo: MEASURED says what is measured here
+    "episodes": "",  # the reference starts every episode fresh: MEASURED says what is measured
 }
 #: Demo 2c is GRL-SNAM's own: what its paired seeds measured (coverage_demo, `grl-snam coph
 #: coverage`), in place of a reference result.
@@ -122,6 +132,14 @@ MEASURED = {
     "no contact): above CoPH the task took 150 s with communication off, 114 s with shared "
     "coverage (covered 60 s sooner) and 118 s with CoPH's spill field too (spills found 12 s "
     "sooner, the task no sooner); with coverage in V_task, 152, 117 and 107 s.",
+    # grl_snam.coph.hazard_series' full run, 2026-12-19 (docs/coph-hazard-series/)
+    "episodes": "Measured here (GRL-SNAM's hazard_series, 2026-12-19; the reference starts every "
+    "episode fresh, and the demo is deterministic): the robots share nothing, and on 'severe' "
+    "the carrier's cost falls from 151.9 in episode 1 to 82.8 in episodes 2 and 3, "
+    "the level the scout's shared field gives it within one episode (83.8); on 'moderate', 108.3 "
+    "to 82.0. With no hazard it keeps the direct route (54.0). What is carried is every cell "
+    "its learner fitted: CoPH's own 256-cell memory forgets the hazard on the detour, and "
+    "carried as it is leaves the carrier at 151.9.",
 }
 #: Demo 2c's gate, over its 60 episodes: it rejects some updates, unlike demo 2a's.
 COVERAGE_GATE = "its 60 measured episodes rejected 1-4 % of updates an arm, demo 2a's none"
@@ -142,13 +160,28 @@ UNESTABLISHED = {
     "vendored ones. As in demo 2a, no gain from replay, from the receiver's field fitting or from "
     "adaptive-rate sharing (the arms send every 0.96 s) is established here either.",
 }
+UNESTABLISHED["episodes"] = UNESTABLISHED["hazard"]  # the same reference claims, unestablished
 #: The validation gate over the reference's own 40 episodes (CoPH-Sense's results/*_reproduction,
 #: 2 crossing seeds x 4 arms and 4 hazard scenes x 8 arms, counted 2026-11-23): every update was
 #: kept, 3,112 of the 5,212 with a worse held-out field loss (by at most 0.0022), and the median
 #: held-out field loss was 2.8e-5, about a hundredth of the slack.
 GATE_REFERENCE = "the reference's 40 episodes kept all 5,212 updates"
 ROLES = {"crossing": ("0 west", "1 east"), "hazard": ("scout .25", "carrier 6"),
-         "coverage": ("cleaner .25", "avoider 6")}  # fmt: skip
+         "coverage": ("cleaner .25", "avoider 6"),
+         "episodes": ("scout .25", "carrier 6")}  # fmt: skip
+#: The hazard demo across episodes (:mod:`grl_snam.coph.hazard_series`), a demo of the viewer's
+#: own: episode 1 of one chain beside episode 2, learners on, every fitted cell carried.
+EPISODES = "episodes"
+EPISODE_ARMS = ("episode_1", "episode_2")
+EPISODE_CHAIN = ("severe", "full", "episode")  # the chain, the learner, the memory
+DEMO_NAMES = (*feed.DEMOS, EPISODES)
+
+
+def base(demo):
+    """The demo whose episodes ``demo`` plays: :data:`EPISODES` plays the hazard demo's."""
+    return "hazard" if demo == EPISODES else demo
+
+
 ARM_LABELS = {
     "disabled": "comms off",
     "none": "comms off",
@@ -165,6 +198,8 @@ ARM_LABELS = {
     "vtask_off": "V_task, comms off",
     "vtask_coverage": "V_task, shared coverage",
     "vtask_coverage_field": "V_task, coverage + field",
+    "episode_1": "episode 1",
+    "episode_2": "episode 2",
 }
 #: The arms' names in the Learning charts' legends and markers, and in the Agents table.
 ARM_SHORT = {"disabled": "off", "none": "off", "reciprocal_fixed": "CoPH",
@@ -172,7 +207,8 @@ ARM_SHORT = {"disabled": "off", "none": "off", "reciprocal_fixed": "CoPH",
              "raw": "raw", "no_learning": "no rx fit", "decision": "decision",
              "off": "off", "coverage": "cov", "coverage_field": "cov+field",
              "vtask_off": "Vt off", "vtask_coverage": "Vt cov",
-             "vtask_coverage_field": "Vt cov+field"}  # fmt: skip
+             "vtask_coverage_field": "Vt cov+field", "episode_1": "ep 1",
+             "episode_2": "ep 2"}  # fmt: skip
 #: Each floor's nameplate.
 PLATES = {"disabled": "Communication off", "none": "Communication off",
           "reciprocal_fixed": "CoPH: each agent shares what it senses",
@@ -187,7 +223,9 @@ PLATES = {"disabled": "Communication off", "none": "Communication off",
           "coverage_field": "Shared coverage and CoPH's spill field",
           "vtask_off": "Coverage in V_task: communication off",
           "vtask_coverage": "Coverage in V_task: shared coverage",
-          "vtask_coverage_field": "Coverage in V_task: coverage and field"}  # fmt: skip
+          "vtask_coverage_field": "Coverage in V_task: coverage and field",
+          "episode_1": "Episode 1: the carrier starts from nothing",
+          "episode_2": "Episode 2: it starts from episode 1's field"}  # fmt: skip
 COLORS = ((0.93, 0.45, 0.13), (0.16, 0.47, 0.85))  # agent 0, agent 1
 ACCEPT, REJECT = (0.15, 0.75, 0.25), (0.86, 0.16, 0.16)
 GAP = 3.0  # metres between the two arms' floors
@@ -219,9 +257,10 @@ CATCHUP = 0.25
 
 
 def _args(p):
-    p.add_argument("demo", choices=("crossing", "hazard", "coverage", "walkthrough"),
+    p.add_argument("demo", choices=(*DEMO_NAMES, "walkthrough"),
                    help="which demo (crossing and hazard are the reference's, coverage is demo "
-                   "2c), or the walkthrough of crossing and hazard")  # fmt: skip
+                   "2c, episodes the hazard demo's episode 1 beside its episode 2), or the "
+                   "walkthrough of crossing and hazard")  # fmt: skip
     p.add_argument("--scene", default="severe", choices=feed.HAZARD_SCENES, help="hazard's scene")
     p.add_argument(
         "--arms",
@@ -257,8 +296,9 @@ def _args(p):
     p.add_argument(
         "--heat",
         default="truth",
-        choices=("truth", "agent0", "agent1"),
-        help="the floor's heat map to start with: the true risk field or an agent's own r",
+        choices=("truth", "agent0", "agent1", "carried1"),
+        help="the floor's heat map to start with: the true risk field, an agent's own r, or "
+        "(episodes) the route field agent 1 carried in",
     )
     p.add_argument("--min-goals", type=int, default=0, help="exit 3 below this many arrivals")
     p.add_argument("--tour", action="store_true", help="play the scripted walkthrough")
@@ -287,6 +327,7 @@ class Source:
         self.done = {tl.arm for tl in timelines} if queue is None else set()
         self.error = None
         self.floors = self.plates = self.learning = None
+        self.carried = None  # per arm and agent, the route-field cells it started with
 
     @classmethod
     def from_runfile(cls, path, demo, arms=None, seed=None, scene=None):
@@ -294,19 +335,41 @@ class Source:
         file's) must be the file's; ``ValueError`` if not, or if it is another demo's."""
         run = runfile.read(path)
         theirs = tuple(a.arm for a in run.arms)
-        if run.demo != demo:
-            raise ValueError(f"{path} is a {run.demo} run, not {demo}")
+        if run.demo != base(demo):
+            raise ValueError(f"{path} is a {run.demo} run, not {base(demo)}")
+        if demo == EPISODES and theirs != EPISODE_ARMS:
+            raise ValueError(f"{path} is not a run of the hazard demo's episodes 1 and 2")
         if arms is not None and tuple(arms) != theirs:
             raise ValueError(f"{path} holds the arms {', '.join(theirs)}, not {', '.join(arms)}")
         if seed is not None and seed != run.seed:
             raise ValueError(f"{path} is seed {run.seed}, not {seed}")
-        if demo == "hazard" and scene is not None and scene != run.scene:
+        if base(demo) == "hazard" and scene is not None and scene != run.scene:
             raise ValueError(f"{path} is scene {run.scene!r}, not {scene!r}")
         use_config(run.config)
         src = cls(demo, run.timelines(), origin="run file", where=str(path))
         src.floors, src.plates = run.floors(), [a.plate for a in run.arms]
         src.learning = [a.learning for a in run.arms]
+        src.carried = [a.carried for a in run.arms]
         src.run = run
+        return src
+
+    @classmethod
+    def series(cls, root):
+        """Episodes 1 and 2 of the hazard series' chain (:data:`EPISODE_CHAIN`) under ``root``, a
+        ``grl_snam.coph.hazard_series`` ``--out`` directory."""
+        from grl_snam.coph.evaluation import load
+
+        timelines = []
+        for k, arm in enumerate(EPISODE_ARMS):
+            path = series_path(root, k)
+            if not path.exists():
+                raise FileNotFoundError(f"{path} is missing: run `python -m grl_snam.coph."
+                                        f"hazard_series --out {root}` first")  # fmt: skip
+            record = load(path)  # its arm is the demo's (disabled): name it by its episode
+            timelines.append(Timeline("hazard", record["spec"], arm, label=label(arm))
+                             .ingest(feed.messages(record)))  # fmt: skip
+        src = cls(EPISODES, timelines, origin="replay", where=str(Path(root)))
+        src.carried = [series_carried(root, k) for k in range(len(EPISODE_ARMS))]
         return src
 
     @staticmethod
@@ -419,32 +482,97 @@ def ensure_episodes(demo, arms, seed, steps, scene, root):
             print(f"grl_snam coph: {demo} {arm} done", flush=True)
 
 
+def series_path(root, k):
+    """Episode ``k`` (from 0) of the hazard series' chain :data:`EPISODE_CHAIN` under ``root``."""
+    from grl_snam.coph import hazard_series as HS
+
+    chain, learner, memory = EPISODE_CHAIN
+    return HS.episode_path(root, chain, learner, memory, k, chain)
+
+
+def series_carried(root, k):
+    """Per agent, the route-field cells episode ``k`` (from 0) of the chain started with, as
+    (n, 3) x, y and value: the episode before's carry. Episode 1 starts with none."""
+    import json
+
+    import numpy as np
+
+    from grl_snam.coph import hazard_series as HS
+
+    if k == 0:
+        return [np.zeros((0, 3)), np.zeros((0, 3))]
+    cells = json.loads(HS._side(series_path(root, k - 1), "carry").read_text(encoding="utf-8"))
+    # a carried cell is [kx, ky, age, x, y, value, gx, gy] (RouteMemory.carry_out)
+    return [np.asarray([c[3:6] for c in robot], float).reshape(-1, 3) for robot in cells]
+
+
+def ensure_series(root, steps):
+    """Compute, headless, the first two episodes of the hazard series' chain
+    :data:`EPISODE_CHAIN` under ``root`` when they are missing (one after another, the second
+    from the first's carry; about as long as two hazard arms)."""
+    from grl_snam.coph import hazard_series as HS
+
+    if HS._side(series_path(root, 1), "metrics").exists():
+        return
+    chain, learner, memory = EPISODE_CHAIN
+    print(f"grl_snam coph: computing the hazard series' {chain} chain ({learner} learners, "
+          f"{memory} memory) into {root} first ...", flush=True)  # fmt: skip
+    HS.chain(root, chain, learner, memory, steps, episodes=len(EPISODE_ARMS))
+
+
+def _baked_arm(demo, arm, record, px, carried=()):
+    """One arm of a run file from its episode's ``record`` (:func:`bake`)."""
+    messages = feed.messages(record)
+    spec = record["spec"]
+    tl = Timeline(demo, spec, arm, label=label(arm)).ingest(messages)
+    world = feed.world(demo, spec)
+    floor, coarse = Floor(spec, world, px_per_m=px), Floor(spec, world, px_per_m=4)
+    plate = plate_image(PLATES.get(arm, label(arm)), floor.x1 - floor.x0, PLATE)
+    if plate is None:
+        print(f"grl_snam coph: no Pillow, so {arm}'s nameplate is left out", file=sys.stderr)
+    return runfile.Arm(arm=arm, label=tl.label, spec=spec, messages=messages, truth=floor.truth,
+                       corridor=floor.corridor, plate=plate,
+                       learning=[learning(tl, i, coarse) for i in range(2)],
+                       carried=list(carried))  # fmt: skip
+
+
 def bake(path, demo, arms, seed, steps, scene, root):
     """Write the run file ``path`` (:mod:`grl_snam.coph.runfile`) of ``arms`` from the episodes
     under ``root`` (computed there first when missing, as a tour does): what a page without torch
-    plays back. This needs torch (each arm's world) and, for the nameplates, Pillow."""
+    plays back. This needs torch (each arm's world) and, for the nameplates, Pillow.
+    :data:`EPISODES` bakes the hazard series' episodes 1 and 2 (:func:`bake_episodes`)."""
     from grl_snam import __version__
     from grl_snam.coph import UPSTREAM
     from grl_snam.coph.evaluation import load
 
+    if demo == EPISODES:
+        return bake_episodes(path, steps, root)
     ensure_episodes(demo, arms, seed, steps, scene, root)
-    out, px = [], 32
-    for arm in arms:
-        record = load(Source.episode(demo, arm, seed, scene, root))
-        messages = feed.messages(record)
-        spec = record["spec"]
-        tl = Timeline(demo, spec, arm, label=label(arm)).ingest(messages)
-        world = feed.world(demo, spec)
-        floor, coarse = Floor(spec, world, px_per_m=px), Floor(spec, world, px_per_m=4)
-        plate = plate_image(PLATES.get(arm, label(arm)), floor.x1 - floor.x0, PLATE)
-        if plate is None:
-            print(f"grl_snam coph: no Pillow, so {arm}'s nameplate is left out", file=sys.stderr)
-        out.append(runfile.Arm(arm=arm, label=tl.label, spec=spec, messages=messages,
-                               truth=floor.truth, corridor=floor.corridor, plate=plate,
-                               learning=[learning(tl, i, coarse) for i in range(2)]))  # fmt: skip
+    px = 32
+    out = [_baked_arm(demo, arm, load(Source.episode(demo, arm, seed, scene, root)), px)
+           for arm in arms]  # fmt: skip
     run = runfile.Run(demo=demo, seed=seed, scene=scene if demo == "hazard" else None,
                       steps=steps, px_per_m=px, config=config_values(), arms=out,
                       meta=dict(grl_snam=__version__, upstream=UPSTREAM["commit"]))  # fmt: skip
+    return runfile.write(path, run)
+
+
+def bake_episodes(path, steps, root):
+    """Write the run file ``path`` of the hazard series' episodes 1 and 2 under ``root``
+    (computed there first when missing), each with the route-field cells its robots started
+    with: a hazard run whose arms are :data:`EPISODE_ARMS`."""
+    from grl_snam import __version__
+    from grl_snam.coph import UPSTREAM
+    from grl_snam.coph.evaluation import load
+
+    ensure_series(root, steps)
+    px = 32
+    out = [_baked_arm("hazard", arm, load(series_path(root, k)), px, series_carried(root, k))
+           for k, arm in enumerate(EPISODE_ARMS)]  # fmt: skip
+    run = runfile.Run(demo="hazard", seed=int(out[0].spec.get("seed", feed.DEFAULT_SEEDS["hazard"])),
+                      scene=EPISODE_CHAIN[0], steps=steps, px_per_m=px, config=config_values(),
+                      arms=out, meta=dict(grl_snam=__version__, upstream=UPSTREAM["commit"],
+                                          series=list(EPISODE_CHAIN)))  # fmt: skip
     return runfile.write(path, run)
 
 
@@ -593,7 +721,7 @@ _result_cache: dict = {}
 def _result_line(demo, timelines, seed, scene):
     if demo == "coverage":
         return coverage_result(timelines, seed)
-    c = comparison(demo, *timelines)
+    c = comparison(base(demo), *timelines)
     if c is None:
         return "This run: its own number appears once both arms finish."
     left, right = (tl.label for tl in timelines)
@@ -604,6 +732,11 @@ def _result_line(demo, timelines, seed, scene):
             f"{s[1]:.1f} m against {left} (team {s[0] + s[1]:.1f} m)."
         )
     a, b = c["carrier_cost"]
+    if demo == EPISODES:
+        return (
+            f"This run ('{scene}', seed {seed}): the carrier's cost (time + risk) is {a:.1f} in "
+            f"episode 1 and {b:.1f} in episode 2."
+        )
     return (
         f"This run ('{scene}', seed {seed}): the carrier's cost (time + risk) is {a:.1f} with "
         f"{left} and {b:.1f} with {right}."
@@ -1150,14 +1283,18 @@ class View:
     """Both arms' scenes: floors, nameplates, doors, robots, goals, tracks and packet arcs, and
     the camera's poses (:meth:`pose_for`)."""
 
-    def __init__(self, host, demo, timelines, size=DEFAULT_SIZE, floors=None, plates=None):
+    def __init__(self, host, demo, timelines, size=DEFAULT_SIZE, floors=None, plates=None,
+                 carried=None):  # fmt: skip
         """``floors`` and ``plates`` (per arm, a run file's) stand in for the floors built from
-        each arm's world and the nameplates drawn with Pillow."""
+        each arm's world and the nameplates drawn with Pillow. ``carried``: per arm and agent, the
+        route-field cells it started with (:data:`EPISODES`), which the heat map can show."""
         from grl_snam.fog_scene import _style
 
         self.host, self.demo, self.timelines, self._style = host, demo, timelines, _style
         self.size = (max(int(size[0]), 64), max(int(size[1]), 64))
-        self.floors = floors or [Floor(tl.spec, feed.world(demo, tl.spec)) for tl in timelines]
+        self.floors = floors or [Floor(tl.spec, feed.world(base(demo), tl.spec))
+                                 for tl in timelines]  # fmt: skip
+        self.carried = carried
         f0 = self.floors[0]
         self.offsets = [k * (f0.x1 - f0.x0 + GAP) for k in range(len(timelines))]
         self.frame, self.risk_cache = 0, {}
@@ -1288,6 +1425,14 @@ class View:
         """Arm ``k``'s heat map now: ``(key, field)``, the key naming what the field is."""
         source = self.host.get("view.heat", "truth")
         floor = self.floors[k]
+        if source.startswith("carried"):
+            # what the agent carried in from an earlier episode; nothing when it carried none
+            i = int(source[-1])
+            key = ("carried", k, i)
+            if key not in self.risk_cache:
+                cells = self.carried[k] if self.carried else ()
+                self.risk_cache[key] = floor.cells_field(cells[i] if i < len(cells) else ())
+            return key, self.risk_cache[key]
         if source not in ("agent0", "agent1"):
             return ("truth",), floor.truth
         s = states[int(source[-1])]
@@ -1800,7 +1945,76 @@ def _coverage_tour(timelines, seed):
     return steps
 
 
+def _episodes_tour(timelines, seed, scene):
+    """The walkthrough of :data:`EPISODES`: episode 1 on the left, episode 2 on the right."""
+    first, second = timelines
+    c = comparison("hazard", first, second)
+    start = second.start(1)
+    t_back = _turn_back(first.agents[1], first.start(1)) or 43.0
+    done = [_finish(tl.agents[1]) or tl.duration for tl in timelines]
+    scout = _finish(first.agents[0]) or 36.0
+    cost = c["carrier_cost"] if c else (math.nan, math.nan)
+    return [
+        Step(
+            f"Hazard ('{scene}') across episodes: the same crossing twice, and nothing passes "
+            "between the robots in either. Left: episode 1, the carrier (blue, risk weight 6) "
+            "starts from nothing. Right: episode 2, it starts from the route field its own CoPH "
+            "learner fitted in episode 1. The floors show that carried field: none on the left; "
+            "on the right, the hazard where the carrier met it (red).",
+            heat="carried1",
+            hold=7.0,
+            idle=0.25,
+        ),
+        Step(
+            f"The scout (orange, risk weight 0.25) drives straight through the hazard in both "
+            f"episodes and arrives at {scout:.1f} s. It shares nothing with the carrier.",
+            heat="truth",
+            until=start - 2.0,
+            hold=2.5,
+        ),
+        Step(
+            f"{start:.0f} s: the carrier leaves. Right, in episode 2, its router prices the "
+            "hazard it carried in at its own risk weight, 6, and it takes the north corridor "
+            "from the start.",
+            view=("arm", 1),
+            heat="carried1",
+            until=start + 10.0,
+            hold=3.0,
+        ),
+        Step(
+            "Left, in episode 1, the carrier knows nothing of the hazard. Its own field r (now "
+            f"on the floors) picks the hazard up only once it drives in, and it turns back at "
+            f"{t_back:.1f} s. That is the field episode 2 starts from.",
+            view=("arm", 0),
+            heat="agent1",
+            until=t_back + 3.0,
+            hold=3.0,
+        ),
+        Step(
+            f"Right: in episode 2 the carrier arrives at {done[1]:.1f} s.",
+            until=done[1] + 0.5,
+            hold=2.0,
+        ),
+        Step(
+            f"Left: in episode 1 it arrives at {done[0]:.1f} s, after the way back.",
+            until=done[0],
+            hold=2.0,
+        ),
+        Step(
+            f"The carrier's cost (time + risk) is {cost[0]:.1f} in episode 1 and {cost[1]:.1f} "
+            "in episode 2, and episode 3 repeats episode 2. Within one episode, the scout's "
+            "shared field gives the carrier 83.8 (the hazard demo); here it gets there from "
+            "its own memory, with nothing shared. Learning, right: the carrier's held-out field "
+            "loss at each update.",
+            learn=(1, "field"),
+            hold=10.0,
+        ),
+    ]
+
+
 def _tour_steps(demo, timelines, seed, scene):
+    if demo == EPISODES:
+        return _episodes_tour(timelines, seed, scene)
     if demo == "coverage":
         return _coverage_tour(timelines, seed)
     off, on = timelines
@@ -2335,20 +2549,23 @@ def main(argv=None) -> int:
     if args.mode != "window" and not any(a.split("=")[0] == "--frames" for a in argv):
         args.frames = 0  # headless and offscreen run to the end, not the host's default 30
     demo = args.demo
-    if _host.BROWSER and os.environ.get(PAGE_DEMO) in feed.DEMOS:
+    if _host.BROWSER and os.environ.get(PAGE_DEMO) in DEMO_NAMES:
         demo = os.environ[PAGE_DEMO]  # the page's ?demo= (its config's url_env)
     if args.source:
         args.source = args.source.replace("{demo}", demo)
     played = bool(args.source) and args.source.endswith(runfile.SUFFIX)
     picked = tuple(a.strip() for a in args.arms.split(",")) if args.arms else None
-    arms = picked or feed.DEFAULT_ARMS[demo]
+    defaults = EPISODE_ARMS if demo == EPISODES else feed.DEFAULT_ARMS[demo]
+    arms = picked or defaults
+    if demo == EPISODES:
+        args.scene = EPISODE_CHAIN[0]
     counts = (2, COVERAGE_ARMS) if demo == "coverage" else (2,)
     if len(arms) not in counts or len(set(arms)) != len(arms):
         words = " or ".join({2: "two", 3: "three"}[n] for n in counts)
         print(f"grl_snam coph: --arms takes {words} different arms", file=sys.stderr)
         return 2
-    seed = args.seed if args.seed is not None else feed.DEFAULT_SEEDS[demo]
-    steps = args.steps or feed.DEFAULT_STEPS[demo]
+    seed = args.seed if args.seed is not None else feed.DEFAULT_SEEDS[base(demo)]
+    steps = args.steps or feed.DEFAULT_STEPS[base(demo)]
     if args.bake and played:
         print("grl_snam coph: --bake writes a run file from a run's episodes: --from a "
               "directory, not a run file", file=sys.stderr)  # fmt: skip
@@ -2361,6 +2578,10 @@ def main(argv=None) -> int:
             arms = tuple(tl.arm for tl in source.timelines)
             seed, steps = source.run.seed, source.run.steps
             args.scene = source.run.scene or args.scene
+        elif demo == EPISODES:
+            if arms != EPISODE_ARMS or seed != feed.DEFAULT_SEEDS["hazard"]:
+                raise ValueError(f"episodes plays the hazard series' {', '.join(EPISODE_ARMS)} "
+                                 f"on seed {feed.DEFAULT_SEEDS['hazard']}")  # fmt: skip
         else:
             for arm in arms:
                 feed.job(demo, arm, seed, steps, args.scene)
@@ -2372,14 +2593,18 @@ def main(argv=None) -> int:
         path = bake(args.bake, demo, arms, seed, steps, args.scene, root)
         print(f"grl_snam coph: wrote {path} ({path.stat().st_size / 1e6:.1f} MB)", flush=True)
         return 0
-    if args.tour and (arms != feed.DEFAULT_ARMS[demo] or seed != feed.DEFAULT_SEEDS[demo]):
+    if args.tour and (arms != defaults or seed != feed.DEFAULT_SEEDS[base(demo)]):
         print("grl_snam coph: --tour follows the default arms and seed", file=sys.stderr)
         return 2
     if args.tour and args.mode == "headless":
         print("grl_snam coph: --tour draws: drop --headless", file=sys.stderr)
         return 2
     try:
-        if not played:  # a run file's Source is read above
+        if not played and demo == EPISODES:  # the hazard series' episodes: never live
+            root = args.source or args.out or str(Path("runs/coph") / demo)
+            ensure_series(root, steps)
+            source = Source.series(root)
+        elif not played:  # a run file's Source is read above
             if args.tour:
                 root = args.source or args.out or str(Path("runs/coph") / demo)
                 ensure_episodes(demo, arms, seed, steps, args.scene, root)
@@ -2395,7 +2620,7 @@ def main(argv=None) -> int:
     except (ValueError, FileNotFoundError) as e:
         print(f"grl_snam coph: {e}", file=sys.stderr)
         return 2
-    title = TITLES[demo] + (f" ('{args.scene}')" if demo == "hazard" else "")
+    title = TITLES[demo] + (f" ('{args.scene}')" if base(demo) == "hazard" else "")
     print(f"coph: {demo}, {' beside '.join(arms)}, seed {seed} ({source.origin})",
           file=sys.stderr, flush=True)  # fmt: skip
     try:
@@ -2403,7 +2628,7 @@ def main(argv=None) -> int:
         drawn = host.mode != "headless"
         view = (
             View(host, demo, source.timelines, (args.width, args.height), source.floors,
-                 source.plates)  # fmt: skip
+                 source.plates, source.carried)  # fmt: skip
             if drawn
             else None
         )
@@ -2474,7 +2699,8 @@ def main(argv=None) -> int:
     if args.log:
         meta = dict(demo=demo, arms=list(arms), seed=seed, steps=steps, origin=source.origin,
                     episodes=source.where,
-                    scene=args.scene if demo == "hazard" else None, reference=REFERENCE[demo],
+                    scene=args.scene if base(demo) == "hazard" else None,
+                    reference=REFERENCE[demo],
                     result=result_line(demo, source.timelines, seed, args.scene))  # fmt: skip
         _save(args.log, log_arrays(source.timelines, meta))
     arrived = goals(source.timelines)

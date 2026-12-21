@@ -178,7 +178,7 @@ jobs:
           python3 pages/assemble.py --host ariglx-web/share/ariglx-web --coph-only \
             --out _other_site/demos/coph/live \
             --coph-runs coph-runs/crossing.coph.npz coph-runs/hazard.coph.npz \
-              coph-runs/coverage.coph.npz \
+              coph-runs/coverage.coph.npz coph-runs/episodes.coph.npz \
             --vehicle-model "$PREFIX/share/cvc-scenes/shared/Humvee.glb"
           python3 pages/assemble.py --host ariglx-web/share/ariglx-web --coph-native-only \
             --coph-native libcvc --out _other_site/demos/coph/native

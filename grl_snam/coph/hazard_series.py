@@ -220,9 +220,9 @@ def _wait(pause):
 def _chain(job):
     """One chain under one (learner, memory), episode after episode; episodes already written are
     kept and the next starts from the last one's carry."""
-    out, chain, learner, memory, steps, stagger, pause = job
+    out, chain, learner, memory, steps, stagger, pause, *upto = job
     carried, done = None, []
-    for k, scene in enumerate(CHAINS[chain]):
+    for k, scene in enumerate(CHAINS[chain][: upto[0] if upto else None]):
         path = episode_path(out, chain, learner, memory, k, scene)
         if _side(path, "metrics").exists():
             done.append(json.loads(_side(path, "metrics").read_text(encoding="utf-8")))
@@ -245,6 +245,12 @@ def _chain(job):
         _write(path, record, carried, metrics)
         done.append(metrics)
     return done
+
+
+def chain(out, name, learner, memory, steps=STEPS, stagger=None, pause=None, episodes=None):
+    """Run chain ``name`` under one (``learner``, ``memory``) into ``out``, keeping the episodes
+    already there, up to ``episodes`` of them (None: all); their metrics."""
+    return _chain((str(out), name, learner, memory, steps, stagger, pause, episodes))
 
 
 def _shared(job):
