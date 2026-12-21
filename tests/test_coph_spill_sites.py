@@ -1,0 +1,187 @@
+"""Demo 2c with spills that recur (grl_snam.coph.spill_sites): the leak sites and the spills drawn
+at them, what a robot's route field remembers of them, the coverage layer's use of what it carries
+(the cleaner's looks, the avoider's early runs), and the series' own run, resume and report.
+
+The drawing, memory and planner tests need numpy only; the episodes need torch, not pycvc_gl.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+
+import pytest
+
+from grl_snam.coph import coverage_demo as C
+from grl_snam.coph import floor as F
+
+SEED = 84000
+
+
+def test_sites_are_drawn_apart_and_spills_recur_at_them():
+    nodes = F.layout("open")["nodes"]
+    sites = C.draw_sites(SEED, nodes)
+    assert sites == C.draw_sites(SEED, nodes) and sites != C.draw_sites(SEED + 100, nodes)
+    assert len(sites) == C.SITE_COUNT
+    for i, a in enumerate(sites):
+        assert min(math.dist(a, s) for s in C.STARTS) >= C.SPILL_CLEARANCE[0]
+        assert all(math.dist(a, b) >= C.SPILL_CLEARANCE[1] for b in sites[i + 1 :])
+    for seed in range(SEED + 1, SEED + 6):
+        spills = C.draw_recurring(seed, sites)
+        # the same times as demo 2c's own spills for the seed; places at three of the sites
+        assert [s["time"] for s in spills] == [s["time"] for s in C.draw_spills(seed, nodes)]
+        assert len({s["site"] for s in spills}) == C.SPILL_COUNT
+        for s in spills:
+            x, y = sites[s["site"]]
+            assert abs(s["x"] - x) <= C.SPILL_JITTER and abs(s["y"] - y) <= C.SPILL_JITTER
+
+
+def test_a_spec_with_sites_differs_only_in_its_spills():
+    plain = C.specification(SEED + 1, 30)
+    sites = C.draw_sites(SEED)
+    recurring = C.specification(SEED + 1, 30, sites=sites)
+    assert "sites" not in plain and recurring["sites"] == sites
+    assert recurring["spills"] == C.draw_recurring(SEED + 1, sites)
+    for key in ("sites", "spills"):
+        recurring.pop(key), plain.pop(key, None)
+    assert recurring == plain
+
+
+def test_the_field_remembers_one_place_per_spill():
+    cells = {}
+    # two spills' wet cells, the first's spread 1.1 m (a cleaned spill's field reads it so)
+    for k, (x, y, v) in enumerate(
+        [(5.0, 1.0, 1.2), (5.6, 0.8, 0.5), (4.5, 1.0, 0.6), (2.0, 4.0, 0.9), (2.2, 4.1, 0.4)]
+    ):
+        cells[(k, 0)] = [x, y, v, 10.0 + k]
+    peaks = C.field_sites(cells)
+    assert [p[:3] for p in peaks] == [[5.0, 1.0, 1.2], [2.0, 4.0, 0.9]]
+    assert [p[3] for p in peaks] == [10.0, 13.0]  # each group's first wet time
+    memory = C.remember_sites([[5.1, 0.9, 2.0, 30.0], [0.0, 5.0, 1.0, 40.0]], peaks)
+    assert memory == [[5.0, 1.0, 3.0, 10.0], [0.0, 5.0, 1.0, 40.0], [2.0, 4.0, 1.0, 13.0]]
+
+
+class _Agent:
+    def __init__(self, cells):
+        self.local_cells = cells
+
+
+def test_wet_cells_keeps_what_the_field_once_held_wet():
+    seen = {}
+    C.wet_cells(
+        _Agent({(1, 1): (5.0, (1.0, 1.0, 0.8, 0, 0)), (2, 2): (5.0, (2.0, 2.0, 0.1, 0, 0))}),
+        seen,
+        5.0,
+    )
+    assert seen == {(1, 1): [1.0, 1.0, 0.8, 5.0]}
+    C.wet_cells(_Agent({(1, 1): (9.0, (1.0, 1.0, 0.02, 0, 0))}), seen, 9.0)  # cleaned: still kept
+    C.wet_cells(_Agent({(1, 1): (12.0, (1.05, 1.0, 1.1, 0, 0))}), seen, 12.0)
+    assert seen == {(1, 1): [1.05, 1.0, 1.1, 5.0]}
+
+
+def _planner(agent):
+    spec = C.specification(SEED + 1, 30, sites=C.draw_sites(SEED))
+    return spec, C.Planner(spec, agent, "layer")
+
+
+def test_the_cleaner_looks_at_remembered_sites_until_it_has_found_as_many_spills():
+    spec, p = _planner(C.CLEANER)
+    assert p.due(30.0) == [] and not p.watching(30.0)  # nothing carried: as before
+    p.set_sites([[*s, 1.0, 60.0] for s in spec["sites"]], expected=2)
+    nodes = list(p.sites)
+    assert len(nodes) == C.SITE_COUNT and p.watching(30.0) and p.spills_by == 60.0
+    assert p.due(C.WATCH - 1) == [] and p.due(C.WATCH) == nodes
+    p.cleaned[nodes[0]] = 25.0  # seen dry at 25 s: due again at 45 s
+    assert nodes[0] not in p.due(44.0) and nodes[0] in p.due(45.0)
+    p._wet(nodes[1], 30.0, 1.0, "sensed")  # wet: a spill to clean, not a look
+    assert nodes[1] not in p.due(60.0)
+    near = p.neighbours[nodes[1]][0]  # a node beside it, read wet half a metre off: the same spill
+    p._wet(near, 30.5, 1.0, "sensed", at=p.nodes[nodes[1]] + [0.5, 0.0])
+    assert len(p.found) == 1 and p.watching(31.0)
+    p._wet(nodes[2], 31.0, 1.0, "sensed")
+    assert len(p.found) == 2 and not p.watching(31.0) and p.due(50.0) == []
+
+
+def test_once_spills_came_by_each_site_takes_one_more_look():
+    """Spills came by the latest time a remembered site was first seen wet. Past it, a site last
+    seen dry before then is due at once, and one seen dry since is never due again, even with
+    spills it expected still unfound."""
+    spec, p = _planner(C.CLEANER)
+    p.set_sites([[*s, 1.0, t] for s, t in zip(spec["sites"], (12.0, 30.0, 25.0, 18.0))], 3)
+    nodes = list(p.sites)
+    assert p.spills_by == 30.0 and p.due(29.0) == nodes  # 29 s since the start: WATCH passed
+    p.cleaned[nodes[0]], p.cleaned[nodes[1]] = 29.0, 30.0
+    assert p.due(29.5) == nodes[2:]  # nodes[0] seen dry 0.5 s ago
+    assert p.due(30.0) == [nodes[0], *nodes[2:]]  # past 30 s: nodes[0] may have had one since
+    for n in nodes:
+        p.cleaned[n] = 31.0
+    assert p.watching(500.0) and p.due(500.0) == []
+
+
+def test_only_the_cleaner_looks():
+    spec, p = _planner(1 - C.CLEANER)
+    p.set_sites([[*s, 1.0, 60.0] for s in spec["sites"]], expected=3)
+    assert p.watching(30.0) and p.due(30.0) == []
+
+
+# ── episodes ───────────────────────────────────────────────────────────────────────────────────
+
+
+def test_an_episode_carries_the_sites_its_field_held_wet():
+    pytest.importorskip("torch")
+    from grl_snam.coph import spill_sites as S
+
+    p = S.plan(1, 1)[0]
+    sites = S.sites_of(p)
+    spec = C.specification(p["seeds"][0], 40, "open", sites)
+    told = C.execute(spec, "coverage", carry=dict(kinds=["sites"], state=S.oracle_state(p, sites)))
+    assert told["carried"]["applied"] == ["sites"] and told["carried"]["sites"] == [4, 4]
+    for r in told["carry"]["robots"]:
+        # nothing wet yet (the first spill comes at 8 s): the told sites carry on as they were
+        assert r["sites"] == [[x, y, 1.0, 60.0] for x, y in sites] and r["expected"] == 3
+        assert r["sites_found"] == []
+    fresh = C.execute(spec, "coverage", carry=dict(kinds=[], state=None))
+    assert fresh["carried"]["applied"] == [] and fresh["checks"] == [0, 0]
+    assert all(r["sites"] == [] and r["expected"] is None for r in fresh["carry"]["robots"])
+    assert fresh["metrics"]["checks"] == [0, 0]
+
+
+def test_a_series_runs_resumes_and_reports(tmp_path):
+    pytest.importorskip("torch")
+    from grl_snam.coph import spill_sites as S
+
+    argv = [
+        "--out", str(tmp_path), "--series", "1", "--episodes", "2", "--steps", "20",
+        "--workers", "3",
+    ]  # fmt: skip
+    result = S.main(argv)
+    p = S.plan(1, 2)[0]
+    seeds = p["seeds"]
+    root = tmp_path / "recurring" / "s00"
+    assert (root / "fresh" / f"01_{seeds[0]}.json.gz").exists()
+    assert not (root / "sites" / f"01_{seeds[0]}.json.gz").exists()  # fresh's first episode
+    for arm in ("fresh", "sites", "frozen", "oracle"):
+        assert (root / arm / f"02_{seeds[1]}.json.gz").exists()
+    for arm in ("frozen", "oracle"):
+        assert (root / arm / f"01_{seeds[0]}.json.gz").exists()
+    assert not (tmp_path / "fresh" / "s00" / "oracle").exists()
+    metrics = json.loads((root / "sites" / f"02_{seeds[1]}.metrics.json").read_text("utf-8"))
+    assert metrics["carried"]["applied"] == ["sites"]
+    assert metrics["series"]["sites"] == S.sites_of(p)
+    oracle = json.loads((root / "oracle" / f"01_{seeds[0]}.metrics.json").read_text("utf-8"))
+    assert oracle["carried"]["sites"] == [4, 4]
+    assert set(result["scenes"]) == {"recurring", "fresh"}
+    assert set(result["scenes"]["recurring"]["paired"]) == {"sites", "frozen", "oracle"}
+    assert set(result["scenes"]["fresh"]["paired"]) == {"sites"}
+    assert result["scenes"]["recurring"]["curves"]["fresh"]["done"][0]["n"] == 1
+    text = (tmp_path / "SITES.md").read_text(encoding="utf-8")
+    assert "| oracle - fresh |" in text and "## fresh spills" in text
+    assert (tmp_path / "curves" / "recurring_task_time.svg").read_text().startswith("<svg")
+    for m in tmp_path.rglob("*.metrics.json"):
+        for kind in (".json.gz", ".carry.json"):
+            assert m.with_name(m.name.replace(".metrics.json", kind)).exists()
+    assert not list(tmp_path.rglob("*.part"))
+    first = root / "fresh" / f"01_{seeds[0]}.json.gz"
+    stamp = first.stat().st_mtime_ns
+    S.main(argv)  # resumed: nothing left to run
+    assert first.stat().st_mtime_ns == stamp

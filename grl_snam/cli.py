@@ -19,6 +19,7 @@ One entry point for every workflow, from the world model to a running demo:
   grl-snam coph crossing|hazard --out DIR   CoPH-Stagewise cooperative demos -> results.json
   grl-snam coph coverage --out DIR       demo 2c: two robots cover a floor while spills appear
   grl-snam coph hazard-series --out DIR  the hazard demo across episodes: what a robot keeps
+  grl-snam coph spill-sites --out DIR    demo 2c with spills that recur: learning where they come
   grl-snam finale     BUNDLE            8 vehicles on real city geometry, in 3-D
   grl-snam demo        NAME              run a demo live (standalone window; --volrover3 to embed)
   grl-snam lab-demo    [PNG]             standalone lab visualization
@@ -1188,6 +1189,53 @@ def coph_hazard_series(out, chains, steps, workers, pause, summary_only) -> None
         argv += ["--summary-only"]
     hazard_series.main(argv)
     click.echo(f"report={Path(out) / 'REPORT.md'}")
+
+
+@coph.command("spill-sites")
+@click.option("--out", required=True, type=click.Path(file_okay=False))
+@click.option("--floor", default="open", show_default=True)
+@click.option(
+    "--scenes",
+    default="recurring,fresh",
+    show_default=True,
+    help="comma-separated: recurring (spills at leak sites), fresh (demo 2c's own spills)",
+)
+@click.option("--series", default=8, show_default=True, type=click.IntRange(min=1))
+@click.option("--episodes", default=5, show_default=True, type=click.IntRange(min=1))
+@click.option(
+    "--steps",
+    default=2500,
+    show_default=True,
+    type=click.IntRange(min=1),
+    help="horizon in 0.12 s control steps",
+)
+@click.option("--workers", default=8, show_default=True)
+@click.option("--pause", default=None, help="wait before each episode while this file exists")
+@click.option(
+    "--summary-only",
+    is_flag=True,
+    help="only rewrite sites.json, SITES.md and the curves from an existing --out",
+)
+def coph_spill_sites(out, floor, scenes, series, episodes, steps, workers, pause, summary_only):
+    """Demo 2c with spills that recur at leak sites: what the team learns about where they come.
+
+    Each robot carries the places its CoPH route field read wet into its next episode, and the
+    coverage layer acts on them: the cleaner looks at them, the avoider covers them first. Arms
+    fresh, sites, frozen (CoPH's learners off) and oracle (told the true sites). An existing --out
+    is resumed. Writes SITES.md, sites.json and curves/.
+    """
+    _coph_threads()
+    from .coph import spill_sites
+
+    argv = ["--out", out, "--floor", floor, "--series", str(series), "--episodes", str(episodes)]
+    argv += ["--scenes", *(c.strip() for c in scenes.split(","))]
+    argv += ["--steps", str(steps), "--workers", str(workers)]
+    if pause:
+        argv += ["--pause-while", pause]
+    if summary_only:
+        argv += ["--report-only"]
+    spill_sites.main(argv)
+    click.echo(f"report={Path(out) / 'SITES.md'}")
 
 
 # ── the finale ───────────────────────────────────────────────────────────────

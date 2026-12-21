@@ -457,8 +457,9 @@ def report(result):
 COLOURS = dict(fresh="#6b665e", controller="#2a7fbf", field="#c23b22", prior="#2e8b57")
 
 
-def draw_curve(result, key, label, pct, path):
-    """An SVG of measure ``key``'s mean (with its 95 % interval) per episode, one line per arm."""
+def draw_curve(result, key, label, pct, path, colours=None):
+    """An SVG of measure ``key``'s mean (with its 95 % interval) per episode, one line per arm
+    (coloured by ``colours``, arm: colour; :data:`COLOURS` by default)."""
     n = result["episodes"]
     k = 100.0 if pct else 1.0
     series = {}
@@ -516,7 +517,7 @@ def draw_curve(result, key, label, pct, path):
         f'<text x="{left + pw / 2:.1f}" y="{h - 4}" text-anchor="middle" fill="#6b665e">episode</text>'
     )
     for j, (arm, pts) in enumerate(series.items()):
-        colour = COLOURS.get(arm, "#888")
+        colour = (colours or COLOURS).get(arm, "#888")
         shift = (j - (len(series) - 1) / 2) * 4
         line = [(x(i) + shift, y(p[0])) for i, p in enumerate(pts) if p]
         if len(line) > 1:
