@@ -71,16 +71,16 @@ anyway (centres under :data:`CONTACT`) end the episode as a failure.
 
 Avoidance alone can stall: two robots whose routes each run through the other's node hold each other
 off for good. So the cleaner has right of way. When either robot has been held up by the other
-(:data:`HELD`), the two, within sensor range, tell each other their goals (a few bytes each, counted
-as ``bytes_give_way`` in every arm, ``off`` included), and the avoider gives way
-(:meth:`Planner.give_way`): it drives along the lanes, never past the cleaner, to the nearest node
-clear of the cleaner's route to its goal, and waits there until the cleaner is out of sensor range
-or :data:`GIVE_WAY_HOLD` has passed, then takes up its own goal again. An avoider with no such node
-(deeper in an aisle than the cleaner's goal, say) stays put if it is already clear, and otherwise
-the cleaner gives way the same way, clear of the avoider's route, and keeps on to its node when it
-loses sight of the avoider. A robot that has not reached its node by :data:`GIVE_WAY_REACH` gives up
-and takes up its own goal again, and when an avoider has given up, the next time the two are held up
-the cleaner is asked first (:func:`give_way_turn`).
+(:data:`HELD`, or :data:`STANDOFF`), the two, within sensor range, tell each other their goals (a
+few bytes each, counted as ``bytes_give_way`` in every arm, ``off`` included), and the avoider gives
+way (:meth:`Planner.give_way`): it drives along the lanes, never past the cleaner, to the nearest
+node clear of the cleaner's route to its goal, and waits there until the cleaner is out of sensor
+range or :data:`GIVE_WAY_HOLD` has passed, then takes up its own goal again. An avoider with no such
+node (deeper in an aisle than the cleaner's goal, say) stays put if it is already clear, and
+otherwise the cleaner gives way the same way, clear of the avoider's route, and keeps on to its node
+when it loses sight of the avoider. A robot that has not reached its node by :data:`GIVE_WAY_REACH`
+gives up and takes up its own goal again, and when an avoider has given up, the next time the two
+are held up the cleaner is asked first (:func:`give_way_turn`).
 
 **Floors** (``--floor``, :data:`grl_snam.coph.floor.FLOORS`). The open floor is the demo's own.
 The others are the topology ladder (Yi Wang, 2026-12-09: "obstacles with different topology"): one
@@ -111,6 +111,7 @@ import heapq
 import json
 import math
 import time
+from collections import deque
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -184,6 +185,7 @@ SEPARATION = 0.9  # the safety projection keeps a robot this far from the other'
 KEEP_RIGHT = 0.15  # that centre is shifted this far to the robot's left: both pass on the right
 PASS = 0.5  # a robot with the other ahead moves its controller's target this far to its right (m)
 HELD = (8, 0.05)  # held up: this many steps in a row slower than this (m/s), the other shaping it
+STANDOFF = 10.0  # or held up by its net movement (held_up) this long, no one giving way (s)
 GIVE_WAY_HOLD = 4.0  # a robot waits this long at the node it gave way to, at most (s)
 GIVE_WAY_REACH = 20.0  # a robot that has not reached the node it gave way to by then gives up (s)
 CLAIM_LAPSE = 3.0  # the layer drops the other's claim after this long with no coverage message (s)
@@ -1195,6 +1197,28 @@ def polyline_distance(p, points):
     return float(np.min(np.linalg.norm(a + k[:, None] * d - p, axis=1)))
 
 
+def held_up(steps, track, dt):
+    """Whether a robot is held up by the other going by its net movement: in sight of it and
+    shaped by it for the last ``HELD[0]`` steps (``steps`` in a row), and it moved less than
+    ``HELD[0] * dt * HELD[1]`` net over them (``track``: its positions, oldest first, the latest
+    this step's). :data:`STANDOFF` of this in a row is a stand-off, and one of the two gives way.
+
+    :data:`HELD`'s test is each step's speed, and two robots face to face in a doorway can jitter
+    past it: on the floor ladder (spill sites series 6, seed 84604 on the rooms floor,
+    2026-12-21) the cleaner, bound for a spill, and the avoider, bound for its next run, each
+    moved at most 1.7 cm in any 8 steps from 90 s on, but one step in a few was faster than
+    0.05 m/s, so neither count reached 8 until 270 s. The avoider gave way then, and the episode
+    ran out at 300 s with 92 % of the floor covered. Net movement alone would have changed 208 of
+    that day's 672 episodes, most by a step or two; :data:`STANDOFF` leaves the speed test as it
+    was and changes only stand-offs it misses for 10 s: in those 672 episodes, only that one
+    (176 s); the next longest was 7.7 s."""
+    n = HELD[0]
+    if steps < n or len(track) <= n:
+        return False
+    moved = float(np.linalg.norm(np.subtract(track[-1], track[-1 - n])[:2]))
+    return moved < n * dt * HELD[1]
+
+
 def give_way_turn(planners, agents, x, t, yielder, done, goals):
     """The two are held up and have told each other their ``goals``: one gives way. The avoider
     (``yielder``) is asked first and the cleaner if it has no way out, except after the avoider
@@ -1495,6 +1519,9 @@ def execute(
     pending, done, hits = [None, None], [False, False], [False, False]
     contact = None  # (time, centres' distance) when the robots touched
     held = [0, 0]  # steps in a row each robot was held up by the other
+    near = [0, 0]  # steps in a row each robot had the other in sight and shaping it
+    stand = [0, 0]  # steps in a row each robot was held up by its net movement (held_up)
+    track = [deque(maxlen=HELD[0] + 1) for _ in range(2)]  # each robot's last positions
     yielder = 1 - spec["cleaner"]
     records, samples, updates, observations = [[], []], [[], []], [[], []], [[], []]
     sent = [dict(payload=0, status=0, ack=0, coverage=0) for _ in range(2)]
@@ -1694,7 +1721,11 @@ def execute(
         sensed = [other_robot(x[i], x[1 - i], cfg.sensor_radius, cfg, walls) for i in range(2)]
         for i in range(2):
             planners[i].see(x[1 - i] if sensed[i] is not None else None)
-        if max(held) >= HELD[0] and not done[yielder] and not any(p.giving_way for p in planners):
+        if (
+            (max(held) >= HELD[0] or max(stand) * cfg.dt >= STANDOFF - 1e-9)
+            and not done[yielder]
+            and not any(p.giving_way for p in planners)
+        ):
             # the two tell each other their goals; the avoider gives way, clear of the cleaner's
             # route, and with no way out (deeper in an aisle than the cleaner's goal) the cleaner
             # does, clear of the avoider's
@@ -1702,7 +1733,7 @@ def execute(
             for i in range(2):
                 told[i] += len(json.dumps(dict(goal=goals[i], time=now)).encode())
             give_way_turn(planners, agents, x, now, yielder, done, goals)
-            held = [0, 0]
+            held, near, stand = [0, 0], [0, 0], [0, 0]
         for i in range(2):
             a = agents[i]
             if done[i]:
@@ -1780,6 +1811,10 @@ def execute(
             slow = float(np.hypot(x[i][2], x[i][3])) < HELD[1]
             shaped = a.last_control.get("reason", "nominal") != "nominal"
             held[i] = held[i] + 1 if sensed[i] is not None and slow and shaped else 0
+            near[i] = near[i] + 1 if sensed[i] is not None and shaped else 0
+            track[i].append(np.array(x[i][:2], float))
+            yielding = any(p.giving_way for p in planners)
+            stand[i] = stand[i] + 1 if held_up(near[i], track[i], cfg.dt) and not yielding else 0
             pending[i] = dict(
                 time=now,
                 tick=tick,
