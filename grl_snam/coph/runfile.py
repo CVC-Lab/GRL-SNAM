@@ -13,6 +13,8 @@ torch is:
   nameplate's pixels (the viewer draws those with Pillow);
 - per arm and agent, :func:`~grl_snam.coph.timeline.learning`'s series (the Learning window's
   charts), which a page would otherwise spend seconds on at start;
+- per arm and agent, the route-field cells it started the episode with, when it carried any from
+  an earlier one (:mod:`grl_snam.coph.hazard_series`): x, y and value, which the viewer draws;
 - ``records.Config()``'s values, for :data:`~grl_snam.coph.timeline.CFG`.
 
 It is one ``.npz`` (``np.savez_compressed``): numbers as arrays, the rest as UTF-8 JSON in uint8
@@ -55,6 +57,8 @@ class Arm:
     corridor: np.ndarray  # (h, w) bool
     plate: np.ndarray | None = None  # uint8 RGB, row 0 its north edge, or None
     learning: list = field(default_factory=list)  # per agent: {name: array} (timeline.LEARNING)
+    #: per agent: the route-field cells it started with, (n, 3) x, y, value; empty when none
+    carried: list = field(default_factory=list)
 
     def timeline(self, demo) -> Timeline:
         return Timeline(demo, self.spec, self.arm, label=self.label).ingest(self.messages)
@@ -109,6 +113,8 @@ def write(path, run: Run) -> Path:
         for i, series in enumerate(a.learning):
             arrays[f"learning{k}_{i}"] = np.stack([np.asarray(series[n], float) for n in LEARNING],
                                                   axis=1).reshape(-1, len(LEARNING))  # fmt: skip
+        for i, cells in enumerate(a.carried):
+            arrays[f"carried{k}_{i}"] = np.asarray(cells, np.float32).reshape(-1, 3)
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "wb") as f:
         np.savez_compressed(f, **arrays)
@@ -131,6 +137,10 @@ def read(path) -> Run:
                 rows = z[f"learning{k}_{i}"]
                 learning.append({n: rows[:, j].astype(float) for j, n in enumerate(names)})
                 i += 1
+            carried, i = [], 0
+            while f"carried{k}_{i}" in z.files:
+                carried.append(z[f"carried{k}_{i}"].astype(float).reshape(-1, 3))
+                i += 1
             arms.append(
                 Arm(
                     arm=info["arm"],
@@ -141,6 +151,7 @@ def read(path) -> Run:
                     corridor=z[f"corridor{k}"].astype(bool),
                     plate=z[f"plate{k}"] if info.get("plate") else None,
                     learning=learning,
+                    carried=carried,
                 )
             )
     return Run(

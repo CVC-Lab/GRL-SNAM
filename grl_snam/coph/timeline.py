@@ -602,6 +602,20 @@ class Floor:
             )  # fmt: skip
         return r
 
+    def cells_field(self, cells, half=0.11):
+        """A field of route-field cells, (n, 3) x, y and value each (a robot's carried route
+        memory, :mod:`grl_snam.coph.hazard_series`): each cell's value over the square ``half``
+        either side of it (CoPH's cells are about 0.2 m apart), NaN where there is none."""
+        r = np.full((self.h, self.w), np.nan)
+        for x, y, v in np.asarray(cells, float).reshape(-1, 3):
+            c0 = max(int(np.floor((x - half - self.x0) * self.px)), 0)
+            c1 = min(int(np.ceil((x + half - self.x0) * self.px)), self.w)
+            r0 = max(int(np.floor((y - half - self.y0) * self.px)), 0)
+            r1 = min(int(np.ceil((y + half - self.y0) * self.px)), self.h)
+            if c0 < c1 and r0 < r1:
+                r[r0:r1, c0:c1] = v
+        return r
+
     def base(self, field=None):
         """The floor without overlays, as uint8 RGB (h, w, 3): ``field`` (h, w) as a heat map on
         the corridors (where it is not NaN), the corridors' floor colour elsewhere on them."""

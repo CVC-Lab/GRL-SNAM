@@ -309,12 +309,31 @@ def test_the_coph_page_carries_demo_2c(tmp_path, site):
                                       "data/coverage.coph.npz"]  # fmt: skip
 
 
+def test_the_coph_page_carries_the_hazard_demo_across_episodes(tmp_path, site):
+    """episodes.coph.npz is a demo of the page's own, last; ?demo=episodes picks it, and the
+    viewer reads the page's choice as a demo it plays."""
+    assemble = _pages_module("assemble")
+    names = ("episodes", "coverage", "hazard", "crossing")
+    runs = [_coph_run(tmp_path / "r" / f"{d}.coph.npz") for d in names]
+    out = tmp_path / "four"
+    assert assemble.main(["--host", str(site / "learn"), "--out", str(out), "--coph-only",
+                          "--coph-runs", *map(str, runs)]) == 0  # fmt: skip
+    config = json.loads((out / "ariadne.config.json").read_text())
+    assert config["args"][1] == "crossing"
+    assert config["url_env"]["demo"]["match"] == "^(crossing|hazard|coverage|episodes)$"
+    assert config["preload"][-1] == "data/episodes.coph.npz"
+    from grl_snam.ariadne import coph
+
+    assert set(assemble.COPH_DEMOS) == set(coph.DEMO_NAMES)
+
+
 def test_the_site_with_the_coph_page_and_without(tmp_path, site):
     """--coph puts the page inside the poster (coph/live/), which links to it; without the page
     the poster's links to it are gone."""
     assemble = _pages_module("assemble")
     assert 'href="live/?demo=crossing"' not in (site / "coph" / "index.html").read_text()
     assert 'href="live/?demo=coverage"' not in (site / "coph" / "index.html").read_text()
+    assert 'href="live/?demo=episodes"' not in (site / "coph" / "index.html").read_text()
     assert "coph-live" not in (site / "coph" / "index.html").read_text()  # both blocks go
     runs = [_coph_run(tmp_path / "r" / f"{d}.coph.npz") for d in ("crossing", "hazard")]
     out = tmp_path / "_site"
@@ -324,6 +343,7 @@ def test_the_site_with_the_coph_page_and_without(tmp_path, site):
     poster = (out / "coph" / "index.html").read_text()
     assert 'href="live/?demo=crossing"' in poster and 'href="live/?demo=hazard"' in poster
     assert 'href="live/?demo=coverage"' in poster and 'src="coverage.mp4"' in poster
+    assert 'href="live/?demo=episodes"' in poster
     assert (out / "coph" / "live" / "data" / "hazard.coph.npz").is_file()
     assert (out / "coph" / "walkthrough.mp4").is_file()  # the poster as it is, beside the page
 
