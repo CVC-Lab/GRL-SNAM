@@ -11,11 +11,12 @@ spills come, and does knowing make the team faster, on the same floor and on flo
   team told the true sites. That is demo 2c's first learning curve.
 - **Across floors, the sites carry and still help, unevenly.** On a floor ladder (one episode on
   each of open, island, islands, rooms and aisles), the sites learned on one floor carry to the
-  next, and the team finishes **7.6 ± 5.9 s sooner** than `fresh` on floors 2–5. That is about two
-  thirds of what the true sites give (11.6 ± 5.9 s), and 16 of the 24 series are faster.
-- **Two failure modes.** On the ladder, a stand-off by a doorway ran one episode out of time; it is
-  fixed (a give-way backstop), and that episode re-run. A give-way loop in an aisle times out 2 of
-  24 aisles episodes in every arm, `fresh` included; it is not fixed.
+  next, and the team finishes **7.5 ± 5.9 s sooner** than `fresh` on floors 2–5. That is about two
+  thirds of what the true sites give (11.4 ± 5.9 s), and 16 of the 24 series are faster.
+- **Failure modes.** On the ladder, a stand-off by a doorway and a give-way loop in an aisle ran
+  episodes out of time; both are fixed in demo 2c's give-way, and those episodes re-run. One aisles
+  episode in 24 still times out in every arm, `fresh` included: the cleaner checks nodes it read
+  wet across an aisle wall before it goes round to the spill. That is not fixed.
 
 [`open/SITES.md`](open/SITES.md) and [`ladder/SITES.md`](ladder/SITES.md) have every table, with 95
 % intervals; `sites.json` beside each has every number. [`first/`](first/SITES.md) is the first run
@@ -68,8 +69,9 @@ They ran on Windows from a snapshot of this branch's commit 873f60c, with cvcpkg
 numpy 2.4.6 and torch 2.8.0 (CPU), 14 workers at below-normal priority: about 5 hours for the open
 floor and 10 for the ladder. The open floor's `fresh` episodes of series 0–7 are the first run's,
 which `fresh` reproduces exactly on this code. On the ladder, series 6's `sites` and `oracle`
-episode 4 were re-run on the stand-off backstop (below); the backstop changes no other episode of
-either run.
+episode 4 were re-run on the stand-off backstop, and series 9's and 11's episode 5 (every arm) and
+series 17's `fresh` episode 4 on the firm give-way (both below); neither fix changes any other
+episode of either run.
 
 ## On one floor: a learning curve
 
@@ -106,7 +108,7 @@ Task time by episode (means over the series):
 
 ## Across floors: the sites carry
 
-The ladder's floors get harder: `fresh` takes 106 s on the open floor and 188 s on the aisles.
+The ladder's floors get harder: `fresh` takes 106 s on the open floor and 190 s on the aisles.
 
 **The sites carry.** The cleaner carried 2.9 sites onto the island, 3.8 onto the islands, 4.0 onto
 the rooms and 4.1 onto the aisles. The extra 0.1 is a one-off place now and then, as on the first
@@ -116,27 +118,27 @@ run's control scene.
 
 | arm | task time (s) | spill wait (s) | spill found after (s) | time to cover (s) | distance (m) |
 |---|---|---|---|---|---|
-| `sites` | **−7.6 ± 5.9** | **−4.0 ± 2.7** | **−3.6 ± 2.5** | 0.4 ± 3.9 | **−4.1 ± 3.2** |
-| `oracle` | **−11.6 ± 5.9** | **−5.5 ± 2.6** | **−5.0 ± 2.4** | 0.0 ± 3.9 | **−6.3 ± 3.2** |
+| `sites` | **−7.5 ± 5.9** | **−4.0 ± 2.7** | **−3.6 ± 2.5** | 0.3 ± 3.9 | **−4.1 ± 3.2** |
+| `oracle` | **−11.4 ± 5.9** | **−5.5 ± 2.6** | **−5.0 ± 2.4** | 0.0 ± 3.8 | **−6.3 ± 3.2** |
 
 Task time by floor:
 
 | arm | open | island | islands | rooms | aisles |
 |---|---|---|---|---|---|
-| `fresh` | 106.3 | 108.4 | 115.0 | 140.5 | 188.4 |
-| `sites` | 106.3 | 103.5 | 108.6 | 132.5 | 176.6 |
-| `oracle` | 98.6 | 98.3 | 102.3 | 132.3 | 172.2 |
+| `fresh` | 106.3 | 108.4 | 115.0 | 140.5 | 189.6 |
+| `sites` | 106.3 | 103.5 | 108.6 | 132.5 | 178.3 |
+| `oracle` | 98.6 | 98.3 | 102.3 | 132.3 | 174.2 |
 
-- `sites` is faster than `fresh` on each floor (5.0, 6.4, 8.0 and 10.8 s, the aisles counting its
-  timeouts at 300 s), but no single floor's difference is outside its own interval: the 24 series
-  resolve the floors together, not apart.
+- `sites` is faster than `fresh` on each floor (5.0, 6.4, 8.0 and 10.8 s, the aisles counting
+  series 11's timeout at 300 s), but no single floor's difference is outside its own interval: the
+  24 series resolve the floors together, not apart.
 - `sites` is 3.9 ± 3.7 s behind `oracle`, more than on the open floor: on a new floor the remembered
   places are right, but the cleaner has fewer episodes to fill them in.
 - 16 of the 24 series are faster (median −4.4 s per series): the mean gain is clear, but it is not
   in every series.
-- Task time counts finished episodes. Two aisles episodes (series 9 and 11) timed out in all three
-  arms, so their pairs are left out. Counting them at 300 s gives the same: −7.5 ± 5.8 s for `sites`
-  and −11.4 ± 5.8 s for `oracle`.
+- Task time counts finished episodes. One aisles episode (series 11) timed out in all three arms,
+  so its pairs are left out. Counting it at 300 s gives the same: −7.5 ± 5.9 s for `sites` and
+  −11.4 ± 5.9 s for `oracle`.
 
 ## Failure modes
 
@@ -152,10 +154,31 @@ Task time by floor:
   s. In the 672 episodes of the two runs no other stand-off reached 10 s (the next longest was 7.7
   s), so no other episode changes; `fresh`'s episode 4 and `sites`' episode 5 of series 6, re-run,
   came out identical.
-- **A give-way loop in an aisle (open).** Series 9 and 11 time out on the aisles in all three arms,
-  `fresh` included: the cleaner, bound for a spill in an aisle, and the avoider take turns giving
-  way every 10–40 s for the rest of the episode, and neither gets past (57 % and 92 % covered). It
-  does not come from the sites.
+- **A give-way loop in an aisle (fixed).** Series 9 and 11 (seeds 84905 and 85105) timed out on the
+  aisles in all three arms, `fresh` included, with 57 % and 92 % of the floor covered. It does not
+  come from the sites. The cleaner, bound for a node it had read wet across the wall from a spill
+  in the next aisle, met the avoider in the 1 m aisle.
+  - The avoider gave way to the node past the cleaner's goal, but stopped 0.39 m short of it: a
+    robot standing still moves its controller's target to the right of the line to the other
+    robot, and here that was into the aisle's wall. The cleaner stopped 0.28 m short of its own
+    node, and neither moved until the avoider gave up, 20 s on.
+  - Asked first after that, the cleaner gave way toward the hall, but only until it lost sight of
+    the avoider following it out, 6 s on. It turned back, met the avoider still in the aisle, and
+    the avoider gave way deeper again: every 39 s to the horizon.
+  - The fix ([`coverage_demo.give_way_turn`](../../grl_snam/coph/coverage_demo.py)): a cleaner
+    giving way after the avoider gave up keeps on to its node, as it already did when the avoider
+    had no way out. A scan of every recorded demo 2c episode found 7 it reaches: these 6, and series
+    17's `fresh` episode 4 (rooms), which ends at the same 170.3 s with the cleaner driving 5 mm
+    further. No other run of demo 2c changes: not the page's seed 81000, the topology ladder or the
+    guide's runs.
+  - Re-run on it, series 9 finished at 216.8 s in all three arms.
+- **A spill read across an aisle wall (open).** Series 11 still times out on the aisles in all
+  three arms, now with 97 % of the floor covered and its last spill not cleaned. The loop breaks at
+  236 s, but the cleaner then checks, one by one, the nodes of aisle 4 it read wet across the
+  wall from a spill in aisle 5, before it goes round to the spill's own node, and the episode
+  runs out on the way there. It finishes (295.6 s) only if a give-way held up short of its node for
+  2 s also ends then, which changes 6 topology-ladder episodes and one of the guide's runs too, so
+  that is not in.
 - No touches and no wall hits in either run.
 
 ## The first run (2026-12-19)
@@ -185,6 +208,8 @@ learners frozen) and a control scene with spills anywhere.
   measured.
 - **More series on the ladder.** Each floor's difference is about 5–11 s against intervals of 9–16
   s. Telling the floors apart would take about three times the series.
-- **The aisle give-way loop.** Two aisles episodes in 24 time out in every arm.
+- **A spill read across an aisle wall.** One aisles episode in 24 (series 11) still times out in
+  every arm: the cleaner checks the nodes it read wet across the wall before it goes round to the
+  spill.
 - **Sites that move.** Here the leak sites stay put across floors. A ladder where some sites move
   would show whether the memory lets go of a place that stopped leaking.

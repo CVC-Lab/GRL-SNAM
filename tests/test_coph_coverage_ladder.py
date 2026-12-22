@@ -540,6 +540,42 @@ def test_after_the_avoider_gives_up_the_cleaner_gives_way_first():
     assert C.give_way_turn(planners, agents, x, t + 5.0, 1, done, goals) == 1  # then as before
 
 
+def test_after_the_avoider_gives_up_in_an_aisle_the_cleaner_backs_out_of_it():
+    """Spill sites series 9, episode 5 on the aisles (seed 84905, every arm), 2026-12-21: the
+    cleaner, bound for (5, 1), met the avoider in aisle 1. The avoider gave way to (6, 1), past
+    the cleaner's goal, but stopped 0.39 m short of it, and gave up. The cleaner, asked first,
+    gave way to the hall, lost sight of the avoider following it out, and turned back into the
+    aisle, where the avoider gave way deeper again: every 39 s to the horizon. It now keeps on to
+    its node, as for an avoider with no way out."""
+    C, spec, planners = _planners("aisles", 84905)
+    cleaner, avoider = planners
+    cfg = C.configuration(spec["steps"])
+    x = [np.array([5.06, 0.72, 0.0, 0.0]), np.array([5.73, 1.28, 0.0, 0.0])]
+    agents = [C.learner(spec, i, cfg, x[i], C.communication()) for i in range(2)]
+    cleaner._wet(cleaner.index[(5, 1)], 30.96, 0.316, "sensed")  # across the wall from the spill
+    cleaner._set(agents[0], cleaner.index[(5, 1)], "clean", "spill sensed", 30.96)
+    run = [avoider.index[(c, 2)] for c in (1, 2, 3)]
+    avoider._set(agents[1], run[0], "cover", "new run", 47.16, run)
+    for i in range(2):
+        planners[i].see(x[1 - i])
+    done = [False, False]
+    goals = [cleaner.goal, avoider.goal]
+    assert C.give_way_turn(planners, agents, x, 74.16, 1, done, goals) == 1  # the avoider first
+    assert tuple(avoider.nodes[avoider.goal]) == (6.0, 1.0)  # past the cleaner's goal
+    t = 74.16 + C.GIVE_WAY_REACH + 0.12
+    avoider.decide(agents[1], x[1], t, 0.12)  # pinned 0.39 m short of it: it gives up
+    assert avoider.gave_up and avoider.mode == "cover"
+    goals = [cleaner.goal, avoider.goal]
+    assert C.give_way_turn(planners, agents, x, t + 0.12, 1, done, goals) == 0  # now the cleaner
+    assert tuple(cleaner.nodes[cleaner.goal]) == (1.0, 0.0)  # in the hall, off the avoider's way
+    assert cleaner.giving_way["firm"]
+    cleaner.see(None)  # the avoider, following it out, out of sensor range
+    cleaner.decide(agents[0], np.array([3.79, 0.93, -0.3, 0.0]), 100.08, 0.12)
+    assert cleaner.mode == "give way"  # keeps on out of the aisle
+    cleaner.decide(agents[0], np.array([1.0, 0.1, 0.0, 0.0]), 108.0, 0.12)  # there, none in sight
+    assert cleaner.giving_way is None and cleaner.mode == "clean"  # back to its spill node
+
+
 def test_a_cleaner_cut_off_from_a_spill_by_a_wall_goes_round_to_it():
     """Seed 81006 (all three coverage arms) on the rooms floor: a spill at (3.89, 2.14), just
     south of the wall at y = 2.5, read wet at (4, 3) across it, a group of its own. The cleaner

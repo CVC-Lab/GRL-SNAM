@@ -287,9 +287,12 @@ through each other, and until this change they did, in 28 of the 60 episodes, wh
 - Avoidance alone can stall: two robots whose routes each run through the other's node hold each
   other off for good. So the cleaner has right of way. When either robot has been held up for 1 s
   (the other in range, the safety layer acting, slower than 0.05 m/s), or for 10 s by that average
-  over each 1 s (two robots jittering face to face), the avoider gives way. It
-  drives to the neighbouring node farthest from the cleaner's line of travel, and waits there until
-  the cleaner is out of range or 4 s have passed. That time counts as idle.
+  over each 1 s (two robots jittering face to face), the two tell each other their goals and the
+  avoider gives way. It drives along the lanes, never past the cleaner, to the nearest node clear
+  of the cleaner's route, and waits there until the cleaner is out of range or 4 s have passed.
+  With no such node (deeper in an aisle than the cleaner's goal), or once it has not reached its
+  node in 20 s, the cleaner gives way instead, clear of the avoider's route, and keeps on to its
+  node even when it loses sight of the avoider. That time counts as idle.
 - A contact (centres under 0.6 m) ends the episode as a failure, like a robot leaving the lanes.
 
 **Two approaches.** Aditya's answer 1 asked for both mapless navigation and navigation in a
@@ -776,13 +779,16 @@ resumes a run that stopped, and writes `DIR/SITES.md`, `DIR/sites.json` and `DIR
   drives 4.5 ± 2.9 m less; coverage takes as long. Its task time falls from 112.3 s in episode 1 to
   99.9 s in episode 5, level with `oracle` (9.9 ± 5.7 s faster than `fresh`) by episodes 4 and 5.
 - **Up the floor ladder, the sites carry and still help.** The sites learned on one floor carry to
-  the next, and `sites` finishes 7.6 ± 5.9 s sooner than `fresh` on floors 2–5, about two thirds of
-  `oracle`'s 11.6 ± 5.9 s. The gain is uneven: 16 of 24 series are faster, and no single floor's
+  the next, and `sites` finishes 7.5 ± 5.9 s sooner than `fresh` on floors 2–5, about two thirds of
+  `oracle`'s 11.4 ± 5.9 s. The gain is uneven: 16 of 24 series are faster, and no single floor's
   difference is resolved on its own.
 - **Failure modes.** A stand-off beside a doorway on the rooms floor ran one ladder episode out of
   time in `sites` and `oracle`; demo 2c's give-way now has a backstop for it (`STANDOFF`), and that
-  episode, re-run, finishes 20 s before `fresh`'s. A give-way loop in an aisle times out 2 of 24
-  aisles episodes in every arm, `fresh` included.
+  episode, re-run, finishes 20 s before `fresh`'s. A give-way loop in an aisle timed out 2 of 24
+  aisles episodes in every arm, `fresh` included; a cleaner giving way after the avoider gave up
+  now backs all the way out, and one of the two, re-run, finishes. The other still times out (97 %
+  covered): the cleaner checks nodes it read wet across the aisle's wall before it goes round to
+  the spill.
 - The first run (8 series, an older rule that looked at the sites only after the floor was covered)
   found the sites learned but no measurable gain; it is kept in `coph-spill-sites/first/`.
 
