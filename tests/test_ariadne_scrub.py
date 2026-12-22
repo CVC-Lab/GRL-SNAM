@@ -28,6 +28,8 @@ import pytest
 from grl_snam.ariadne import scrub
 from grl_snam.learning import load
 
+from ._host_state import keep_state_after_close
+
 REPO = Path(__file__).resolve().parent.parent
 FIXTURE = Path(__file__).parent / "fixtures" / "learning_history" / "coef_train_history.jsonl"
 #: Each checkpoint's policy: step 0 a seeded CoefMLP (the untrained net), then constants. The
@@ -395,7 +397,7 @@ def _run(args, actions=None):
     real = _host.open_host
 
     def open_host(*a, **kw):
-        host = real(*a, **kw)
+        host = keep_state_after_close(real(*a, **kw))
         hosts.append(host)
         frames = [0]
 

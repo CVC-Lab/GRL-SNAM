@@ -11,6 +11,8 @@ import pytest
 
 from grl_snam.ariadne import _host
 
+from ._host_state import keep_state_after_close
+
 pytestmark = pytest.mark.skipif(
     not _host.HAS_HOST, reason="needs pycvc_gl's Python host (pycvc_gl.ariadne)"
 )
@@ -146,7 +148,7 @@ def test_the_learning_charts(live, monkeypatch):
     real = _host.open_host
 
     def open_host(*args, **kwargs):
-        hosts.append(real(*args, **kwargs))
+        hosts.append(keep_state_after_close(real(*args, **kwargs)))
         return hosts[-1]
 
     monkeypatch.setattr(_host, "open_host", open_host)
