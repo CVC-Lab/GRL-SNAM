@@ -71,16 +71,16 @@ anyway (centres under :data:`CONTACT`) end the episode as a failure.
 
 Avoidance alone can stall: two robots whose routes each run through the other's node hold each other
 off for good. So the cleaner has right of way. When either robot has been held up by the other
-(:data:`HELD`), the two, within sensor range, tell each other their goals (a few bytes each, counted
-as ``bytes_give_way`` in every arm, ``off`` included), and the avoider gives way
-(:meth:`Planner.give_way`): it drives along the lanes, never past the cleaner, to the nearest node
-clear of the cleaner's route to its goal, and waits there until the cleaner is out of sensor range
-or :data:`GIVE_WAY_HOLD` has passed, then takes up its own goal again. An avoider with no such node
-(deeper in an aisle than the cleaner's goal, say) stays put if it is already clear, and otherwise
-the cleaner gives way the same way, clear of the avoider's route, and keeps on to its node when it
-loses sight of the avoider. A robot that has not reached its node by :data:`GIVE_WAY_REACH` gives up
-and takes up its own goal again, and when an avoider has given up, the next time the two are held up
-the cleaner is asked first (:func:`give_way_turn`).
+(:data:`HELD`, or :data:`STANDOFF`), the two, within sensor range, tell each other their goals (a
+few bytes each, counted as ``bytes_give_way`` in every arm, ``off`` included), and the avoider gives
+way (:meth:`Planner.give_way`): it drives along the lanes, never past the cleaner, to the nearest
+node clear of the cleaner's route to its goal, and waits there until the cleaner is out of sensor
+range or :data:`GIVE_WAY_HOLD` has passed, then takes up its own goal again. An avoider with no such
+node (deeper in an aisle than the cleaner's goal, say) stays put if it is already clear, and
+otherwise the cleaner gives way the same way, clear of the avoider's route, and keeps on to its node
+when it loses sight of the avoider. A robot that has not reached its node by :data:`GIVE_WAY_REACH`
+gives up and takes up its own goal again, and when an avoider has given up, the next time the two
+are held up the cleaner is asked first (:func:`give_way_turn`).
 
 **Floors** (``--floor``, :data:`grl_snam.coph.floor.FLOORS`). The open floor is the demo's own.
 The others are the topology ladder (Yi Wang, 2026-12-09: "obstacles with different topology"): one
@@ -111,6 +111,7 @@ import heapq
 import json
 import math
 import time
+from collections import deque
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -169,6 +170,13 @@ SITE_COUNT = 4
 WATCH = 20.0
 #: A spill whose field peak is within this of a remembered site is that site again (m).
 SITE_MERGE = 1.0
+#: How the cleaner uses remembered sites while it still has floor of its own to cover
+#: (:attr:`Planner.watch`): ``"after"``, not at all (it looks at them once its floor is covered);
+#: ``"pull"``, each new coverage run starts toward the site most overdue a look (:meth:`Planner.
+#: pull_site`), at the start node's route cost plus :data:`SITE_PULL` times its distance to the
+#: site, so it covers floor near the sites while spills come instead of driving out to look.
+WATCH_MODES = ("after", "pull")
+SITE_PULL = 1.0
 SPILL_PRIORITY = 3.0  # vtask: a known spill's route cost counts a third of a block's
 TTL = 300.0  # the hazard demo's packet lifetime (s)
 ROBOT_RADIUS = 0.30  # a robot's drawn radius (m; ariadne's coph.ROBOT)
@@ -177,6 +185,7 @@ SEPARATION = 0.9  # the safety projection keeps a robot this far from the other'
 KEEP_RIGHT = 0.15  # that centre is shifted this far to the robot's left: both pass on the right
 PASS = 0.5  # a robot with the other ahead moves its controller's target this far to its right (m)
 HELD = (8, 0.05)  # held up: this many steps in a row slower than this (m/s), the other shaping it
+STANDOFF = 10.0  # or held up by its net movement (held_up) this long, no one giving way (s)
 GIVE_WAY_HOLD = 4.0  # a robot waits this long at the node it gave way to, at most (s)
 GIVE_WAY_REACH = 20.0  # a robot that has not reached the node it gave way to by then gives up (s)
 CLAIM_LAPSE = 3.0  # the layer drops the other's claim after this long with no coverage message (s)
@@ -535,6 +544,10 @@ class Planner:
         self.spills_by = -math.inf
         self.found = []  # where it first found each spill this episode (SPILL_APART apart)
         self.checks = 0  # the site looks it set out on
+        #: How the cleaner uses the sites while it has floor to cover (:data:`WATCH_MODES`), and
+        #: whether the avoider starts its runs at them before spills come.
+        self.watch, self.avoider_early = "after", True
+        self.pulls = 0  # the coverage runs it started toward a site
 
     def set_sites(self, sites, expected=None):
         """Carry spill sites into this episode (``spill_sites``' ``sites`` kind): ``sites``,
@@ -575,6 +588,17 @@ class Planner:
             if t >= self.spills_by or t - max(seen, 0.0) >= WATCH:
                 out.append(n)
         return out
+
+    def pull_site(self, t, dist):
+        """The remembered site a new coverage run of the cleaner's starts toward
+        (:attr:`watch` ``"pull"``): of the sites due a look (:meth:`due`) it can reach, the one
+        it has not seen dry for longest; None while none is due."""
+        if self.watch != "pull":
+            return None
+        due = [n for n in self.due(t) if np.isfinite(dist[n])]
+        if not due:
+            return None
+        return min(due, key=lambda n: (max(self.cleaned.get(n, -math.inf), 0.0), dist[n], n))
 
     def _looked(self):
         """A site look is done once the robot has seen its node dry since it set out, or wet."""
@@ -1126,9 +1150,16 @@ class Planner:
             return
         # the avoider covers remembered spill sites first, before their spills come
         early = set()
-        if not self.cleaner and self.watching(t) and t < self.spills_by:
+        if not self.cleaner and self.avoider_early and self.watching(t) and t < self.spills_by:
             early = set(self.sites)
-        start = min(np.flatnonzero(ok), key=lambda n: (n not in early, dist[n], n))
+        pull = self.pull_site(t, dist) if self.cleaner else None
+        if pull is None:
+            start = min(np.flatnonzero(ok), key=lambda n: (n not in early, dist[n], n))
+        else:
+            # the cleaner covers toward the site most overdue a look, rather than drive out to it
+            toward = np.linalg.norm(self.nodes - self.nodes[pull], axis=1)
+            start = min(np.flatnonzero(ok), key=lambda n: (dist[n] + SITE_PULL * toward[n], n))
+            self.pulls += 1
         runs = []
         for axis in (0, 1):  # along x (the longer lanes) first, so ties go to x
             line = [int(start)]
@@ -1164,6 +1195,28 @@ def polyline_distance(p, points):
         np.einsum("ij,ij->i", p - a, d) / np.maximum(np.einsum("ij,ij->i", d, d), 1e-20), 0, 1
     )
     return float(np.min(np.linalg.norm(a + k[:, None] * d - p, axis=1)))
+
+
+def held_up(steps, track, dt):
+    """Whether a robot is held up by the other going by its net movement: in sight of it and
+    shaped by it for the last ``HELD[0]`` steps (``steps`` in a row), and it moved less than
+    ``HELD[0] * dt * HELD[1]`` net over them (``track``: its positions, oldest first, the latest
+    this step's). :data:`STANDOFF` of this in a row is a stand-off, and one of the two gives way.
+
+    :data:`HELD`'s test is each step's speed, and two robots face to face in a doorway can jitter
+    past it: on the floor ladder (spill sites series 6, seed 84604 on the rooms floor,
+    2026-12-21) the cleaner, bound for a spill, and the avoider, bound for its next run, each
+    moved at most 1.7 cm in any 8 steps from 90 s on, but one step in a few was faster than
+    0.05 m/s, so neither count reached 8 until 270 s. The avoider gave way then, and the episode
+    ran out at 300 s with 92 % of the floor covered. Net movement alone would have changed 208 of
+    that day's 672 episodes, most by a step or two; :data:`STANDOFF` leaves the speed test as it
+    was and changes only stand-offs it misses for 10 s: in those 672 episodes, only that one
+    (176 s); the next longest was 7.7 s."""
+    n = HELD[0]
+    if steps < n or len(track) <= n:
+        return False
+    moved = float(np.linalg.norm(np.subtract(track[-1], track[-1 - n])[:2]))
+    return moved < n * dt * HELD[1]
 
 
 def give_way_turn(planners, agents, x, t, yielder, done, goals):
@@ -1354,7 +1407,8 @@ def carry_in(carry, spec, agents, planners):
     """Start this episode from an earlier one's :func:`carry_out`, only the kinds in
     ``carry["kinds"]``; what was carried (JSON). The route field is a map of one floor, so it is
     carried only onto that floor; the division of labour is by lattice position, so it carries to
-    any floor on the lattice, less the blocks that floor does not have."""
+    any floor on the lattice, less the blocks that floor does not have. Spill sites are places on
+    the lattice too, so they carry to any floor (each to its nearest node there)."""
     from .model import tensor
 
     kinds = tuple(carry.get("kinds", ()))
@@ -1391,15 +1445,21 @@ def carry_in(carry, spec, agents, planners):
             p.set_prior(state["shares"][i], state["shares"][1 - i])
         out["applied"].append("prior")
         out["shares"] = [len(p.prior_own) for p in planners]
-    if "sites" in kinds:
+    if "sites" in kinds:  # places on the lattice: each maps to its nearest node on any floor
+        watch = carry.get("watch", "after")
+        if watch not in WATCH_MODES:
+            raise ValueError(f"no watch mode {watch!r}: {', '.join(WATCH_MODES)}")
+        for p, r in zip(planners, state["robots"]):
+            p.set_sites(r.get("sites", []), r.get("expected"))
+            p.watch = watch
+            p.avoider_early = bool(carry.get("avoider_early", True))
+        out["applied"].append("sites")
+        out["watch"] = watch
+        out["avoider_early"] = bool(carry.get("avoider_early", True))
+        out["sites"] = [len(p.sites) for p in planners]
+        out["expected"] = [p.expected for p in planners]
         if state["floor"] != spec.get("floor", "open"):
-            out["sites_dropped"] = "another floor"
-        else:
-            for p, r in zip(planners, state["robots"]):
-                p.set_sites(r.get("sites", []), r.get("expected"))
-            out["applied"].append("sites")
-            out["sites"] = [len(p.sites) for p in planners]
-            out["expected"] = [p.expected for p in planners]
+            out["sites_from"] = state["floor"]
     return out
 
 
@@ -1459,6 +1519,9 @@ def execute(
     pending, done, hits = [None, None], [False, False], [False, False]
     contact = None  # (time, centres' distance) when the robots touched
     held = [0, 0]  # steps in a row each robot was held up by the other
+    near = [0, 0]  # steps in a row each robot had the other in sight and shaping it
+    stand = [0, 0]  # steps in a row each robot was held up by its net movement (held_up)
+    track = [deque(maxlen=HELD[0] + 1) for _ in range(2)]  # each robot's last positions
     yielder = 1 - spec["cleaner"]
     records, samples, updates, observations = [[], []], [[], []], [[], []], [[], []]
     sent = [dict(payload=0, status=0, ack=0, coverage=0) for _ in range(2)]
@@ -1658,7 +1721,11 @@ def execute(
         sensed = [other_robot(x[i], x[1 - i], cfg.sensor_radius, cfg, walls) for i in range(2)]
         for i in range(2):
             planners[i].see(x[1 - i] if sensed[i] is not None else None)
-        if max(held) >= HELD[0] and not done[yielder] and not any(p.giving_way for p in planners):
+        if (
+            (max(held) >= HELD[0] or max(stand) * cfg.dt >= STANDOFF - 1e-9)
+            and not done[yielder]
+            and not any(p.giving_way for p in planners)
+        ):
             # the two tell each other their goals; the avoider gives way, clear of the cleaner's
             # route, and with no way out (deeper in an aisle than the cleaner's goal) the cleaner
             # does, clear of the avoider's
@@ -1666,7 +1733,7 @@ def execute(
             for i in range(2):
                 told[i] += len(json.dumps(dict(goal=goals[i], time=now)).encode())
             give_way_turn(planners, agents, x, now, yielder, done, goals)
-            held = [0, 0]
+            held, near, stand = [0, 0], [0, 0], [0, 0]
         for i in range(2):
             a = agents[i]
             if done[i]:
@@ -1744,6 +1811,10 @@ def execute(
             slow = float(np.hypot(x[i][2], x[i][3])) < HELD[1]
             shaped = a.last_control.get("reason", "nominal") != "nominal"
             held[i] = held[i] + 1 if sensed[i] is not None and slow and shaped else 0
+            near[i] = near[i] + 1 if sensed[i] is not None and shaped else 0
+            track[i].append(np.array(x[i][:2], float))
+            yielding = any(p.giving_way for p in planners)
+            stand[i] = stand[i] + 1 if held_up(near[i], track[i], cfg.dt) and not yielding else 0
             pending[i] = dict(
                 time=now,
                 tick=tick,
@@ -1810,6 +1881,7 @@ def execute(
         coverage_events=coverage_events,
         planner_events=[p.events for p in planners],
         checks=[p.checks for p in planners],
+        pulls=[p.pulls for p in planners],
         first_cover=[[None if math.isinf(v) else v for v in f] for f in first],
         cleaned={str(k): list(v) for k, v in spills.cleaned.items()},
         geometry_events=[getattr(a, "geometry_events", []) for a in agents],
@@ -2056,6 +2128,7 @@ def _metrics(record):
         response_mean=float(np.nanmean(response)) if np.isfinite(response).any() else math.nan,
         detection=detect,
         checks=list(record.get("checks") or [0, 0]),
+        pulls=list(record.get("pulls") or [0, 0]),
         avoider_wet_seconds=record["agents"][1 - spec["cleaner"]]["wet_seconds"],
         avoider_risk_cost=record["agents"][1 - spec["cleaner"]]["components"]["risk"],
         bytes=[dict(a["bytes"]) for a in record["agents"]],

@@ -432,6 +432,35 @@ def test_the_avoider_gives_way_off_the_cleaners_line():
     assert tuple(planner.nodes[planner.goal]) == (4.0, 1.0)
 
 
+def test_robots_jittering_face_to_face_are_held_up():
+    # Floor ladder, spill sites series 6, seed 84604 on the rooms floor: the cleaner's 9 steps from
+    # 149.04 s, face to face with the avoider beside a doorway. It moved 1.5 cm net, but every few
+    # steps it was faster than 0.05 m/s, so HELD's test of each step's speed never counted 8 slow
+    # steps in a row: neither gave way until 270 s, and the episode ran out with 92 % covered.
+    # Held up by its net movement for STANDOFF in a row, one of the two gives way.
+    track = np.array(
+        [
+            (5.696, 3.168, 0.021, 0.019),
+            (5.701, 3.173, 0.062, 0.055),
+            (5.704, 3.176, -0.009, -0.007),
+            (5.703, 3.174, -0.019, -0.017),
+            (5.700, 3.172, -0.027, -0.024),
+            (5.700, 3.172, 0.026, 0.022),
+            (5.705, 3.176, 0.065, 0.056),
+            (5.709, 3.179, -0.007, -0.006),
+            (5.707, 3.178, -0.018, -0.016),
+        ]
+    )
+    assert (np.hypot(track[:, 2], track[:, 3]) > C.HELD[1]).sum() == 2
+    assert C.held_up(C.HELD[0], list(track), 0.12)
+    assert not C.held_up(C.HELD[0] - 1, list(track), 0.12)  # not in sight and shaped for 8 steps
+    assert not C.held_up(C.HELD[0], list(track[1:]), 0.12)  # not 8 steps of track yet
+    # Moving on at 1.2 times the test's speed, it is not held up, however close the other.
+    moving = [(1.2 * C.HELD[1] * 0.12 * k, 0.0) for k in range(C.HELD[0] + 1)]
+    assert not C.held_up(C.HELD[0], moving, 0.12)
+    assert C.STANDOFF == 10.0  # in 672 episodes on 2026-12-21, only this stand-off reached it
+
+
 def test_encounters_counts_the_bodies_overlapping():
     def timeline(demo, path0, path1):
         spec = dict(initials=[[*path0[0], 0, 0], [*path1[0], 0, 0]], goals=[path0[-1], path1[-1]])

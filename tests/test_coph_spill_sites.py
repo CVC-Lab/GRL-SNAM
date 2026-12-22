@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import math
 
+import numpy as np
 import pytest
 
 from grl_snam.coph import coverage_demo as C
@@ -124,6 +125,68 @@ def test_only_the_cleaner_looks():
     assert p.watching(30.0) and p.due(30.0) == []
 
 
+def test_with_pull_the_cleaner_starts_runs_toward_the_site_longest_unseen():
+    """``watch="pull"``: a new coverage run starts toward the site due a look that the cleaner
+    has not seen dry for longest. ``"after"`` (spill_sites' first rule) never pulls, nor does the
+    avoider, and a site it cannot reach is not pulled toward."""
+    spec, p = _planner(C.CLEANER)
+    p.set_sites([[*s, 1.0, 60.0] for s in spec["sites"]], expected=3)
+    nodes = list(p.sites)
+    dist = np.zeros(len(p.nodes))
+    assert p.watch == "after" and p.pull_site(30.0, dist) is None
+    p.watch = "pull"
+    assert p.pull_site(C.WATCH - 1, dist) is None  # none due yet
+    p.cleaned[nodes[0]], p.cleaned[nodes[1]], p.cleaned[nodes[3]] = 5.0, 2.0, 9.0
+    assert p.pull_site(30.0, dist) == nodes[2]  # never seen dry
+    p.cleaned[nodes[2]] = 12.0
+    assert p.pull_site(30.0, dist) == nodes[1]  # seen dry at 2 s, the longest ago
+    dist[nodes[1]] = np.inf
+    assert p.pull_site(30.0, dist) == nodes[0]
+    _, a = _planner(1 - C.CLEANER)
+    a.set_sites([[*s, 1.0, 60.0] for s in spec["sites"]], expected=3)
+    a.watch = "pull"
+    assert a.pull_site(30.0, np.zeros(len(a.nodes))) is None
+
+
+def test_the_watch_mode_is_carried_in_with_the_sites():
+    from grl_snam.coph import spill_sites as S
+
+    p = S.plan(1, 1)[0]
+    sites = S.sites_of(p)
+    spec = C.specification(p["seeds"][0], 30, "open", sites)
+    planners = [C.Planner(spec, a, "layer") for a in (0, 1)]
+    state = S.oracle_state(p, sites)
+    out = C.carry_in(dict(kinds=["sites"], state=state), spec, [None, None], planners)
+    assert out["watch"] == "after" and out["avoider_early"] is True
+    assert [q.watch for q in planners] == ["after", "after"]
+    carry = dict(kinds=["sites"], state=state, watch="pull", avoider_early=False)
+    out = C.carry_in(carry, spec, [None, None], planners)
+    assert out["watch"] == "pull" and [q.watch for q in planners] == ["pull", "pull"]
+    assert [q.avoider_early for q in planners] == [False, False]
+    with pytest.raises(ValueError, match="no watch mode"):
+        C.carry_in(dict(carry, watch="sometimes"), spec, [None, None], planners)
+
+
+def test_on_a_floor_ladder_the_sites_are_on_every_floor_and_carry_between_them():
+    from grl_snam.coph import spill_sites as S
+    from grl_snam.coph.floor import LADDER, layout
+
+    p = S.plan(2, 99, floors=LADDER)[1]
+    assert len(p["seeds"]) == len(LADDER) and [S.floor_of(p, k) for k in range(5)] == list(LADDER)
+    sites = S.sites_of(p)
+    for f in LADDER:
+        have = {tuple(n) for n in layout(f)["nodes"]}
+        assert all(tuple(s) in have for s in sites), f
+    state = S.oracle_state(p, sites, 0)  # remembered on the open floor
+    spec = C.specification(p["seeds"][3], 30, LADDER[3], sites)  # taken into rooms
+    planners = [C.Planner(spec, a, "layer") for a in (0, 1)]
+    out = C.carry_in(dict(kinds=["sites"], state=state), spec, [None, None], planners)
+    assert out["applied"] == ["sites"] and out["sites_from"] == LADDER[0]
+    nodes = [tuple(n) for n in np.asarray(spec["network_nodes"], float)]
+    assert sorted(tuple(nodes[n]) for n in planners[0].sites) == sorted(map(tuple, sites))
+    assert S.plan(1, 3)[0]["floors"] == ["open"] * 3  # one floor: every episode on it
+
+
 # ── episodes ───────────────────────────────────────────────────────────────────────────────────
 
 
@@ -174,8 +237,11 @@ def test_a_series_runs_resumes_and_reports(tmp_path):
     assert set(result["scenes"]["recurring"]["paired"]) == {"sites", "frozen", "oracle"}
     assert set(result["scenes"]["fresh"]["paired"]) == {"sites"}
     assert result["scenes"]["recurring"]["curves"]["fresh"]["done"][0]["n"] == 1
+    # 20 steps: every episode runs out of time, so every pair is left out of task time, and said.
+    assert result["scenes"]["recurring"]["left_out"] == {"sites": 1, "frozen": 1, "oracle": 1}
     text = (tmp_path / "SITES.md").read_text(encoding="utf-8")
     assert "| oracle - fresh |" in text and "## fresh spills" in text
+    assert "are left out: sites 1, frozen 1, oracle 1." in text
     assert (tmp_path / "curves" / "recurring_task_time.svg").read_text().startswith("<svg")
     for m in tmp_path.rglob("*.metrics.json"):
         for kind in (".json.gz", ".carry.json"):
@@ -185,3 +251,45 @@ def test_a_series_runs_resumes_and_reports(tmp_path):
     stamp = first.stat().st_mtime_ns
     S.main(argv)  # resumed: nothing left to run
     assert first.stat().st_mtime_ns == stamp
+
+
+def test_a_ladder_series_carries_the_sites_up_the_floors_by_the_pilots_rule(tmp_path):
+    pytest.importorskip("torch")
+    from grl_snam.coph import spill_sites as S
+
+    argv = [
+        "--out", str(tmp_path), "--series", "1", "--floors", "open", "island", "--steps", "20",
+        "--workers", "3", "--scenes", "recurring", "--arms", "fresh", "sites", "oracle",
+    ]  # fmt: skip
+    result = S.main(argv)
+    p = S.plan(1, 0, floors=["open", "island"], arms=["fresh", "sites", "oracle"])[0]
+    root = tmp_path / "recurring" / "s00"
+    assert not (root / "frozen").exists()
+    sites = json.loads((root / "sites" / f"02_{p['seeds'][1]}.metrics.json").read_text("utf-8"))
+    assert sites["series"]["floor"] == "island" and sites["carried"]["applied"] == ["sites"]
+    assert sites["carried"]["sites_from"] == "open"
+    assert sites["carried"]["watch"] == "pull" and sites["carried"]["avoider_early"] is False
+    oracle = json.loads((root / "oracle" / f"02_{p['seeds'][1]}.metrics.json").read_text("utf-8"))
+    assert oracle["carried"]["sites"] == [4, 4] and "sites_from" not in oracle["carried"]
+    assert result["floors"] == ["open", "island"] and result["watch"] == "pull"
+    assert set(result["scenes"]["recurring"]["paired"]) == {"sites", "oracle"}
+    assert "one per floor, in the order open, island" in (tmp_path / "SITES.md").read_text("utf-8")
+    with pytest.raises(ValueError, match="include fresh"):
+        S.plan(1, 2, arms=["sites"])
+
+
+def test_the_cli_walks_a_ladder_with_the_arms_and_rule_given(tmp_path):
+    pytest.importorskip("torch")
+    from click.testing import CliRunner
+
+    from grl_snam.cli import main
+
+    r = CliRunner().invoke(main, [
+        "coph", "spill-sites", "--out", str(tmp_path), "--series", "1", "--steps", "20",
+        "--scenes", "recurring", "--arms", "fresh,sites", "--floors", "open,island",
+        "--workers", "2",
+    ])  # fmt: skip
+    assert r.exit_code == 0, r.output
+    result = json.loads((tmp_path / "sites.json").read_text("utf-8"))
+    assert result["floors"] == ["open", "island"] and set(result["arms"]) == {"fresh", "sites"}
+    assert result["watch"] == "pull" and result["avoider_early"] is False

@@ -286,7 +286,8 @@ through each other, and until this change they did, in 28 of the 60 episodes, wh
     robots meeting in a lane both move over to their right and pass.
 - Avoidance alone can stall: two robots whose routes each run through the other's node hold each
   other off for good. So the cleaner has right of way. When either robot has been held up for 1 s
-  (the other in range, the safety layer acting, slower than 0.05 m/s), the avoider gives way. It
+  (the other in range, the safety layer acting, slower than 0.05 m/s), or for 10 s by that average
+  over each 1 s (two robots jittering face to face), the avoider gives way. It
   drives to the neighbouring node farthest from the cleaner's line of travel, and waits there until
   the cleaner is out of range or 4 s have passed. That time counts as idle.
 - A contact (centres under 0.6 m) ends the episode as a failure, like a robot leaving the lanes.
@@ -750,36 +751,40 @@ the page's run file (`--bake`) on every build, computing the two episodes when i
 
 The hazard demo's hazard stays put but nothing in it needs covering. Here demo 2c's spills come back:
 each series has 4 leak sites, and each episode's 3 spills come at 3 of them, at new times.
-[`spill_sites.py`](../grl_snam/coph/spill_sites.py) runs 5-episode series on the open floor.
+[`spill_sites.py`](../grl_snam/coph/spill_sites.py) runs 5-episode series, on one floor or up a
+floor ladder (one episode on each of open, island, islands, rooms and aisles; the leak sites are at
+places every floor has).
 - **What a robot remembers.** After each learner update, the cells of its CoPH route field that
   read wet, one place per spill, with how many spills it found and when. CoPH itself starts fresh
   each episode.
-- **What it does with them** (the coverage layer, `Planner.set_sites`). Until it has found as many
-  spills as last time: the cleaner, once it has no floor of its own left, looks at a remembered
-  site instead of patrolling; the avoider starts its runs at remembered sites. Looks taken earlier,
-  while the cleaner still had floor to cover, cost the team more coverage time than they saved.
+- **What it does with them** (the coverage layer, `Planner.set_sites`, rule `pull`). Until it has
+  found as many spills as last time, the cleaner starts each coverage run toward the remembered
+  site most overdue a look, so it covers floor near the sites while spills come, and once its own
+  floor is covered it looks at due sites instead of patrolling. The avoider covers as it would.
+  Driving out to look while there was still floor to cover cost more coverage time than it saved.
 - **The arms.** `fresh` (nothing remembered), `sites`, `frozen` (CoPH's learners frozen, so its
   field never reads wet) and `oracle` (told the true sites). A control scene with demo 2c's own
   spills, anywhere, runs `fresh` and `sites`.
 
-`grl-snam coph spill-sites --out DIR` runs it all (8 series × 5 episodes, 224 episodes, about 5
-hours on 10 workers), resumes a run that stopped, and writes `DIR/SITES.md`, `DIR/sites.json` and
-`DIR/curves/*.svg`.
+`grl-snam coph spill-sites --out DIR` runs it (`--series`, `--arms`, `--floors` for the ladder),
+resumes a run that stopped, and writes `DIR/SITES.md`, `DIR/sites.json` and `DIR/curves/*.svg`.
 
-**The results** are in [`coph-spill-sites/`](coph-spill-sites/README.md). Every robot finished its
-work in all 224 episodes.
-- The robots learn where the spills come: each cleaner remembered all 4 sites after two episodes,
-  in all 8 series, each within 0.9 m of the true site, from its own field alone.
-- Knowing them does not make the team measurably faster. Over episodes 2–5 against `fresh`,
-  `sites` cut the task time by 9.7 ± 11.4 s and the spill wait by 3.4 ± 5.3 s; told the true
-  sites, `oracle` by 12.0 ± 17.0 s and 4.8 ± 6.4 s. Every interval includes zero.
-- So the limit is how the planner uses the sites. A spill is found 20–37 s after it appears, as
-  the cleaner's coverage reaches it, and the cleaner looks at sites only after its floor is
-  covered.
-- With spills anywhere, remembering costs nothing, but the memory keeps one-off places (8.4 by
-  episode 5).
-- Frozen learners leave the avoider on wet floor 1.6 ± 0.9 s longer an episode, the one difference
-  outside the noise.
+**The results** are in [`coph-spill-sites/`](coph-spill-sites/README.md): two runs of 24 series,
+`fresh`, `sites` and `oracle`, 336 episodes each.
+- **On the open floor, what the cleaner learned makes the team faster.** From episode 2 on, `sites`
+  finishes 7.7 ± 5.3 s sooner than `fresh`, finds and cleans each spill 3.7 ± 1.9 s sooner and
+  drives 4.5 ± 2.9 m less; coverage takes as long. Its task time falls from 112.3 s in episode 1 to
+  99.9 s in episode 5, level with `oracle` (9.9 ± 5.7 s faster than `fresh`) by episodes 4 and 5.
+- **Up the floor ladder, the sites carry and still help.** The sites learned on one floor carry to
+  the next, and `sites` finishes 7.6 ± 5.9 s sooner than `fresh` on floors 2–5, about two thirds of
+  `oracle`'s 11.6 ± 5.9 s. The gain is uneven: 16 of 24 series are faster, and no single floor's
+  difference is resolved on its own.
+- **Failure modes.** A stand-off beside a doorway on the rooms floor ran one ladder episode out of
+  time in `sites` and `oracle`; demo 2c's give-way now has a backstop for it (`STANDOFF`), and that
+  episode, re-run, finishes 20 s before `fresh`'s. A give-way loop in an aisle times out 2 of 24
+  aisles episodes in every arm, `fresh` included.
+- The first run (8 series, an older rule that looked at the sites only after the floor was covered)
+  found the sites learned but no measurable gain; it is kept in `coph-spill-sites/first/`.
 
 ### On the screen
 

@@ -1200,6 +1200,30 @@ def coph_hazard_series(out, chains, steps, workers, pause, summary_only) -> None
     show_default=True,
     help="comma-separated: recurring (spills at leak sites), fresh (demo 2c's own spills)",
 )
+@click.option(
+    "--floors",
+    default=None,
+    help="comma-separated, one episode per floor in this order (the topology ladder: "
+    "open,island,islands,rooms,aisles); --episodes is then their number",
+)
+@click.option(
+    "--arms",
+    default="fresh,sites,frozen,oracle",
+    show_default=True,
+    help="comma-separated arms to run, fresh among them",
+)
+@click.option(
+    "--watch",
+    default="pull",
+    show_default=True,
+    type=click.Choice(["after", "pull"]),
+    help="how the cleaner uses the sites while it still has floor to cover",
+)
+@click.option(
+    "--avoider-early",
+    is_flag=True,
+    help="the avoider starts its runs at remembered sites (the older rule)",
+)
 @click.option("--series", default=8, show_default=True, type=click.IntRange(min=1))
 @click.option("--episodes", default=5, show_default=True, type=click.IntRange(min=1))
 @click.option(
@@ -1216,19 +1240,27 @@ def coph_hazard_series(out, chains, steps, workers, pause, summary_only) -> None
     is_flag=True,
     help="only rewrite sites.json, SITES.md and the curves from an existing --out",
 )
-def coph_spill_sites(out, floor, scenes, series, episodes, steps, workers, pause, summary_only):
+def coph_spill_sites(
+    out, floor, scenes, floors, arms, watch, avoider_early, series, episodes, steps, workers,
+    pause, summary_only,
+):  # fmt: skip
     """Demo 2c with spills that recur at leak sites: what the team learns about where they come.
 
     Each robot carries the places its CoPH route field read wet into its next episode, and the
-    coverage layer acts on them: the cleaner looks at them, the avoider covers them first. Arms
-    fresh, sites, frozen (CoPH's learners off) and oracle (told the true sites). An existing --out
-    is resumed. Writes SITES.md, sites.json and curves/.
+    coverage layer acts on them: the cleaner starts its coverage runs toward the site most overdue
+    a look, and looks at due sites once its floor is covered. Arms fresh, sites, frozen (CoPH's
+    learners off) and oracle (told the true sites). An existing --out is resumed. Writes SITES.md,
+    sites.json and curves/.
     """
     _coph_threads()
     from .coph import spill_sites
 
     argv = ["--out", out, "--floor", floor, "--series", str(series), "--episodes", str(episodes)]
     argv += ["--scenes", *(c.strip() for c in scenes.split(","))]
+    argv += ["--arms", *(a.strip() for a in arms.split(","))]
+    if floors:
+        argv += ["--floors", *(f.strip() for f in floors.split(","))]
+    argv += ["--watch", watch] + (["--avoider-early"] if avoider_early else [])
     argv += ["--steps", str(steps), "--workers", str(workers)]
     if pause:
         argv += ["--pause-while", pause]
