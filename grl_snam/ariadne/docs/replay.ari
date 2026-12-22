@@ -228,8 +228,8 @@ tests:
     (sleep 0.1)
     (assert (= (state-get "sim.paused") "1"))
 
-  # what the Simulation window's controls and the Camera combo write
   the_transport_controls: |
+    ; what the Simulation window's controls and the Camera combo write
     (state-set "sim.speed" "2.5")
     (state-set "play.loop" "1")
     (state-set "view.camera" "orbit")

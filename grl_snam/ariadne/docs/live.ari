@@ -300,8 +300,8 @@ tests:
     (state-set "hud.hud" "0")
     (sleep 0.1)
 
-  # live.py --arms: arms.on, arms.live and the arm list, then a row per arm
   the_arms_windows_open_with_arms_on: |
+    ; live.py --arms: arms.on, arms.live and the arm list, then a row per arm
     (state-set "arms.names" "trained\nuntrained")
     (state-set "view.arm" "trained")
     (state-set "arms.stats.0.arm" "trained")

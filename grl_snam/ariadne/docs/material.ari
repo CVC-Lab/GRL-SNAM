@@ -132,8 +132,8 @@ tests:
       (for w (list "scenario" "swarm")
         (assert (= (state-get (str-concat "tree." w ".open")) "1") (str-concat w " is open"))))
 
-  # as the port writes them: host.set_table(story, rows) with what, off and on
   the_tables_of_off_and_on: |
+    ; as the port writes them: host.set_table(story, rows) with what, off and on
     (defun put (story i what off on)
       (state-set (str-concat story "." (str i) ".what") what)
       (state-set (str-concat story "." (str i) ".off") off)
@@ -167,8 +167,8 @@ tests:
       (set tries (+ tries 1)))
     (assert (= (stub-count "run-swarm") 1) "the swarm's Run again ran the swarm")
 
-  # a story that raises (no torch, a run stopped): the spinner stops and the window says why
   a_failed_run_again_says_why: |
+    ; a story that raises (no torch, a run stopped): the spinner stops and the window says why
     (stub-raise "run-swarm" "no torch here")
     (press "Run again" 1)
     (set tries 0)
@@ -187,8 +187,8 @@ tests:
       (set tries (+ tries 1)))
     (assert (= (state-get "swarm_status") "done") "a run after a failure comes back")
 
-  # the port's own startup runs: material.py writes "failed: <how>" when one did not finish
   the_ports_first_runs_failing: |
+    ; the port's own startup runs: material.py writes "failed: <how>" when one did not finish
     (state-set "scenario_status" "running")
     (sleep 0.1)
     (state-set "scenario_status" "failed: stopped: action_max_time")

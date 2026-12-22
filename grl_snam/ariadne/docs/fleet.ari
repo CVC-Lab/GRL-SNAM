@@ -260,8 +260,8 @@ tests:
     (state-set "agents" "0")
     (sleep 0.05)
 
-  # what the sliders, the Camera combo and the Paused checkbox write when moved
   the_controls_write_their_keys: |
+    ; what the sliders, the Camera combo and the Paused checkbox write when moved
     (state-set "nav_plant.vehicle" "humvee")
     (state-set "fleet.agents" "16")
     (state-set "fleet.ticks" "8")

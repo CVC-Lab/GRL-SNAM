@@ -208,11 +208,9 @@ def run_test(doc, name, program, requires, buttons, *, mode, component_paths, ti
             return "warning: " + "; ".join(new)
         return ""
     finally:
+        # close() writes the document's coverage shard (CVC_ARI_COVERAGE) before it returns
+        # (pycvc 4.0.22, transfix/libcvc#1955).
         host.close()
-        # The document's coverage shard (CVC_ARI_COVERAGE) is written when the host's app goes,
-        # and the functions registered on the host (these closures, pycvc's wrappers) can keep
-        # the host, and so the app, alive after close(): let the app go now.
-        vars(host).clear()
 
 
 def run_document(doc, *, mode="headless", component_paths=(), timeout=TIMEOUT, only=None,

@@ -487,8 +487,8 @@ tests:
     (state-set "scrub.world_note" "--no-world: the windows are all there is")
     (sleep 0.1)
 
-  # a data set may be unnamed (""): the Set combo's first choice is empty
   several_sets_plants_and_runs_show_their_combos: |
+    ; a data set may be unnamed (""): the Set combo's first choice is empty
     (state-set "scrub.set_labels" "\nheld-out")
     (state-set "scrub.set_count" "2")
     (state-set "scrub.set_choice" "held-out")

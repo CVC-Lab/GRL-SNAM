@@ -20,7 +20,7 @@
 #
 # live and fleet import cars_panels.ari from pycvc_gl's directory (the port's component path,
 # grl_snam/ariadne/_cars.py); COMPONENTS names it otherwise. With CVC_ARI_COVERAGE set, every host
-# writes the documents' coverage shards there (libcvc 4.0.19 and later). Exits non-zero when a
+# writes the documents' coverage shards there (libcvc 4.0.22 and later). Exits non-zero when a
 # document's tests fail.
 set -uo pipefail
 
