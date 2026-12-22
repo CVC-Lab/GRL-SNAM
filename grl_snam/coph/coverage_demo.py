@@ -80,7 +80,7 @@ node (deeper in an aisle than the cleaner's goal, say) stays put if it is alread
 otherwise the cleaner gives way the same way, clear of the avoider's route, and keeps on to its node
 when it loses sight of the avoider. A robot that has not reached its node by :data:`GIVE_WAY_REACH`
 gives up and takes up its own goal again, and when an avoider has given up, the next time the two
-are held up the cleaner is asked first (:func:`give_way_turn`).
+are held up the cleaner is asked first (:func:`give_way_turn`), and it too keeps on to its node.
 
 **Floors** (``--floor``, :data:`grl_snam.coph.floor.FLOORS`). The open floor is the demo's own.
 The others are the topology ladder (Yi Wang, 2026-12-09: "obstacles with different topology"): one
@@ -1223,18 +1223,32 @@ def give_way_turn(planners, agents, x, t, yielder, done, goals):
     """The two are held up and have told each other their ``goals``: one gives way. The avoider
     (``yielder``) is asked first and the cleaner if it has no way out, except after the avoider
     has given up on its last give-way: then the cleaner is asked first, that once. Returns the
-    robot that gave way, or None.
+    robot that gave way, or None. Either way, a cleaner giving way does so ``firm``
+    (:meth:`Planner.give_way`): the avoider could not get out of its way, so it needs the lane
+    clear, not just the cleaner out of sight.
 
     Seed 81003 (off) on the islands, 2026-12-18: both robots made for the node east of the second
     island. The avoider, pressed into the island's corner 0.77 m from the cleaner, gave way to a
     node it could reach only past the cleaner, gave up after :data:`GIVE_WAY_REACH`, and was asked
-    again: every 20 s from 121 s to the horizon, the cleaner held all the while."""
+    again: every 20 s from 121 s to the horizon, the cleaner held all the while.
+
+    Spill sites series 9 and 11, episode 5 on the aisles (seeds 84905 and 85105, every arm),
+    2026-12-21: the cleaner, bound for node (5, 1) (in series 11, (5, 4)), which it had read wet
+    across the wall from a spill in the next aisle, met the avoider in the aisle. The avoider gave
+    way to the node past the cleaner's goal but stopped 0.39 m short of it, pinned to the aisle's
+    wall 0.87 m from the cleaner, which stopped 0.28 m short of its own node: neither moved until
+    the avoider gave up, 20 s on. The cleaner, asked first, gave way toward the hall, but not
+    firm: it lost sight of the avoider following it out 6 s on, turned back into the aisle, met
+    the avoider still in it, and the avoider gave way deeper again: every 39 s to the horizon
+    (57 % and 92 % of the floor covered)."""
     first = yielder
     if planners[yielder].gave_up and not done[1 - yielder]:
         first = 1 - yielder
         planners[yielder].gave_up = False
     second = 1 - first
-    if planners[first].give_way(agents[first], x[first], t, other_goal=goals[second]):
+    if planners[first].give_way(
+        agents[first], x[first], t, other_goal=goals[second], firm=first != yielder
+    ):
         return first
     if not done[second] and planners[second].give_way(
         agents[second], x[second], t, other_goal=goals[first], firm=True
