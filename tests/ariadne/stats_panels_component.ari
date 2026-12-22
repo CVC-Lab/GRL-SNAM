@@ -135,8 +135,8 @@ tests:
     (state-set "ledger.plant" "0")
     (sleep 0.1)
 
-  # host.set_plot's tree: a list's node holds its length
   the_charts_draw_series_and_markers: |
+    ; host.set_plot's tree: a list's node holds its length
     (defun series (key i label y)
       (state-set (str-concat key ".s." (str i) ".label") label)
       (state-set (str-concat key ".s." (str i) ".x") "0,1,2,3")
@@ -155,8 +155,8 @@ tests:
     (assert (= (state-get "ledger.book") "residual"))
     (state-set "ledger.book" "dU")
 
-  # live.py without --arms: arms.on stays 0, and neither window shows
   hidden_when_arms_off: |
+    ; live.py without --arms: arms.on stays 0, and neither window shows
     (state-set "arms.on" "0")
     (sleep 0.1)
     (state-set "arms.on" "1")

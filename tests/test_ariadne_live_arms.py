@@ -22,6 +22,8 @@ import pytest
 
 from grl_snam.ariadne import _arms
 
+from ._host_state import keep_state_after_close
+
 # ── no host ────────────────────────────────────────────────────────────────────────────────────
 
 
@@ -277,7 +279,7 @@ def _run(args, actions=None):
     real = _host.open_host
 
     def open_host(*a, **kw):
-        host = real(*a, **kw)
+        host = keep_state_after_close(real(*a, **kw))
         hosts.append(host)
         frames = [0]
 

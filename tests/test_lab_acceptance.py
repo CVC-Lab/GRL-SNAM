@@ -23,6 +23,8 @@ import pytest
 
 from grl_snam.ariadne import _trace, live
 
+from ._host_state import keep_state_after_close
+
 #: bold's goal pull is next to nothing (beta 0.01): on the square it drives its own way, while the
 #: others drive alike at the plant's acceleration limit (tests/test_ariadne_live_arms.py).
 ARMS = "untrained,constant,bold=const:1,0.01,0.01"
@@ -67,7 +69,7 @@ def _run(args, actions=None):
     real = _host.open_host
 
     def open_host(*a, **kw):
-        host = real(*a, **kw)
+        host = keep_state_after_close(real(*a, **kw))
         hosts.append(host)
         frames = [0]
 

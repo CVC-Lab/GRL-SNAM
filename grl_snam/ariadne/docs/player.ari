@@ -149,9 +149,9 @@ tests:
     (for w (list "player" "caption" "agents")
       (assert (= (state-get (str-concat "tree." w ".open")) "1") (str-concat w " is open")))
 
-  # As the port writes them: host.set_table("agents", rows) (a count, then each row's
-  # columns) and the first agent's HUD as a list (a count, then each line).
   agent_rows_and_hud_lines: |
+    ; As the port writes them: host.set_table("agents", rows) (a count, then each row's
+    ; columns) and the first agent's HUD as a list (a count, then each line).
     (defun put-agent (i key speed goal mode)
       (set p (str-concat "agents." (str i) "."))
       (state-set (str-concat p "key") key)
@@ -173,9 +173,9 @@ tests:
     (assert (= (state-get "agents.0.mode") "drive"))
     (state-set "agents" "0")
 
-  # _player.py writes the play head, the time and the caption every frame, and reads the
-  # transport back; the slider and the checkboxes bind the same keys.
   the_port_moves_the_play_head: |
+    ; _player.py writes the play head, the time and the caption every frame, and reads the
+    ; transport back; the slider and the checkboxes bind the same keys.
     (state-set "play.title" "ghost: one vehicle, a hidden blocker")
     (state-set "play.time" "12.3 s / 40.0 s")
     (state-set "play.caption" "the blocker comes into view")
