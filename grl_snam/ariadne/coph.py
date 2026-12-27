@@ -71,6 +71,12 @@ between the robots in either. Its episodes come from a hazard series' ``--out`` 
 (computed there first when missing); its run file also carries what each robot carried in, which
 the heat map's "Agent 1's carried field" draws.
 
+``sites`` (:data:`SITES`) plays demo 2c with spills that recur (:mod:`grl_snam.coph.spill_sites`):
+one series' episode 5 twice, on the same spills. On the left the team remembers nothing; on the
+right the cleaner starts from the leak sites its own CoPH route field read wet in episodes 1-4,
+which the floor rings. Its episodes come from a spill-sites ``--out`` directory, computed there
+when missing from the sites the published run carried into that episode (:data:`SITES_CARRY`).
+
 Headless (``--headless``), the run goes to its end with nothing drawn; ``--log run.npz`` writes the
 cars template's log shape (``pycvc_gl.cars.CarsLog``) plus the ledger columns
 (:func:`grl_snam.coph.timeline.log_arrays`). The exit code is 0, 1 when a run failed, and 3 when
@@ -109,6 +115,8 @@ TITLES = {
     "avoider keeps off wet floor",
     "episodes": "Hazard across episodes: the carrier, alone, starts episode 2 from the route field "
     "its own CoPH learner fitted in episode 1",
+    "sites": "Spills that recur: episode 5 of a series, with and without the leak sites the "
+    "cleaner learned in episodes 1-4",
 }
 #: What the reference establishes (roadmap §1 and §8), with its own seed counts: CoPH-Sense's
 #: CROSSING_DEMO.md and HAZARD_DEMO.md, reproduced here on 2026-11-09 to 0.1.
@@ -122,6 +130,7 @@ REFERENCE = {
     "4.6, against 68.1 with no communication ('severe': 0.0 against 68.1).",
     "coverage": "",  # the reference has no coverage demo: MEASURED says what is measured here
     "episodes": "",  # the reference starts every episode fresh: MEASURED says what is measured
+    "sites": "",  # nor has it a coverage demo: MEASURED says what is measured here
 }
 #: Demo 2c is GRL-SNAM's own: what its paired seeds measured (coverage_demo, `grl-snam coph
 #: coverage`), in place of a reference result.
@@ -140,6 +149,13 @@ MEASURED = {
     "to 82.0. With no hazard it keeps the direct route (54.0). What is carried is every cell "
     "its learner fitted: CoPH's own 256-cell memory forgets the hazard on the detour, and "
     "carried as it is leaves the carrier at 151.9.",
+    # grl_snam.coph.spill_sites' open-floor run, 2026-12-21 (docs/coph-spill-sites/open/)
+    "sites": "Measured here (GRL-SNAM's spill_sites, 24 series of 5 episodes on the open floor, "
+    "2026-12-21; the reference starts every episode fresh): from episode 2 on, a team whose "
+    "cleaner starts from the sites it learned finishes 7.7 ± 5.3 s sooner than one that remembers "
+    "nothing, and by episode 4 as fast as one told the true sites. In episode 5 alone it was "
+    "sooner in 12 series, within 0.5 s in 9 and slower in 3 (by 9-58 s). This series, 23, is one "
+    "of the clearest: 46.1 s sooner, the second most of the 24.",
 }
 #: Demo 2c's gate, over its 60 episodes: it rejects some updates, unlike demo 2a's.
 COVERAGE_GATE = "its 60 measured episodes rejected 1-4 % of updates an arm, demo 2a's none"
@@ -161,6 +177,11 @@ UNESTABLISHED = {
     "adaptive-rate sharing (the arms send every 0.96 s) is established here either.",
 }
 UNESTABLISHED["episodes"] = UNESTABLISHED["hazard"]  # the same reference claims, unestablished
+UNESTABLISHED["sites"] = (
+    UNESTABLISHED["coverage"] + " The sites are read off each robot's CoPH route field, but "
+    "remembering them and acting on them is GRL-SNAM's coverage layer: CoPH itself starts every "
+    "episode fresh."
+)
 #: The validation gate over the reference's own 40 episodes (CoPH-Sense's results/*_reproduction,
 #: 2 crossing seeds x 4 arms and 4 hazard scenes x 8 arms, counted 2026-11-23): every update was
 #: kept, 3,112 of the 5,212 with a worse held-out field loss (by at most 0.0022), and the median
@@ -168,18 +189,53 @@ UNESTABLISHED["episodes"] = UNESTABLISHED["hazard"]  # the same reference claims
 GATE_REFERENCE = "the reference's 40 episodes kept all 5,212 updates"
 ROLES = {"crossing": ("0 west", "1 east"), "hazard": ("scout .25", "carrier 6"),
          "coverage": ("cleaner .25", "avoider 6"),
-         "episodes": ("scout .25", "carrier 6")}  # fmt: skip
+         "episodes": ("scout .25", "carrier 6"),
+         "sites": ("cleaner .25", "avoider 6")}  # fmt: skip
 #: The hazard demo across episodes (:mod:`grl_snam.coph.hazard_series`), a demo of the viewer's
 #: own: episode 1 of one chain beside episode 2, learners on, every fitted cell carried.
 EPISODES = "episodes"
 EPISODE_ARMS = ("episode_1", "episode_2")
 EPISODE_CHAIN = ("severe", "full", "episode")  # the chain, the learner, the memory
-DEMO_NAMES = (*feed.DEMOS, EPISODES)
+#: Demo 2c with spills that recur (:mod:`grl_snam.coph.spill_sites`), a demo of the viewer's own:
+#: one series' episode of the published open-floor run (docs/coph-spill-sites/open, 2026-12-21)
+#: twice, on the same spills: remembering nothing, and from the sites learned in the ones before.
+SITES = "sites"
+SITES_ARMS = ("sites_fresh", "sites_remembered")
+SITES_SERIES, SITES_EPISODE = 23, 5
+SITES_SEED = 84000 + 100 * SITES_SERIES + SITES_EPISODE  # spill_sites.plan's seed for it
+#: What the published run's ``sites`` arm carried into that episode (its episode 4's carry, as
+#: much as the sites kind reads): per robot, its sites as [x, y, spills seen there, when last
+#: seen (s)] and how many spills it expects. The cleaner's four are each within 0.7 m of one of
+#: the series' four leak sites, (5, 1), (2, 1), (1, 4) and (4, 4).
+SITES_CARRY = {
+    "floor": "open",
+    "robots": [
+        {"sites": [[5.240169520872881, 1.3899477700674507, 3.0, 69.12],
+                   [1.0417625813034008, 4.004711492689534, 4.0, 48.0],
+                   [3.732861160961021, 3.879999686517658, 2.0, 38.4],
+                   [2.24877436769615, 1.6249064617848314, 2.0, 37.44]],
+         "expected": 3},
+        {"sites": [[0.8776040178795023, 3.7124659772921262, 3.0, 24.0],
+                   [4.924719148755982, 0.7606597902227721, 1.0, 55.68],
+                   [4.119891414298755, 3.253040775896278, 1.0, 61.44],
+                   [1.7149859834946288, 1.0699923937444844, 1.0, 38.4],
+                   [5.112473462604027, 1.763837911258721, 1.0, 58.56],
+                   [0.11798524901124317, 6.011810545917756, 1.0, 26.88]],
+         "expected": 3},
+    ],
+}  # fmt: skip
+DEMO_NAMES = (*feed.DEMOS, EPISODES, SITES)
 
 
 def base(demo):
-    """The demo whose episodes ``demo`` plays: :data:`EPISODES` plays the hazard demo's."""
-    return "hazard" if demo == EPISODES else demo
+    """The demo whose episodes ``demo`` plays: :data:`EPISODES` plays the hazard demo's,
+    :data:`SITES` demo 2c's."""
+    return {EPISODES: "hazard", SITES: "coverage"}.get(demo, demo)
+
+
+def default_seed(demo):
+    """The seed ``demo`` plays unless told another."""
+    return SITES_SEED if demo == SITES else feed.DEFAULT_SEEDS[base(demo)]
 
 
 ARM_LABELS = {
@@ -200,6 +256,8 @@ ARM_LABELS = {
     "vtask_coverage_field": "V_task, coverage + field",
     "episode_1": "episode 1",
     "episode_2": "episode 2",
+    "sites_fresh": "remembering nothing",
+    "sites_remembered": "remembering the sites",
 }
 #: The arms' names in the Learning charts' legends and markers, and in the Agents table.
 ARM_SHORT = {"disabled": "off", "none": "off", "reciprocal_fixed": "CoPH",
@@ -208,7 +266,8 @@ ARM_SHORT = {"disabled": "off", "none": "off", "reciprocal_fixed": "CoPH",
              "off": "off", "coverage": "cov", "coverage_field": "cov+field",
              "vtask_off": "Vt off", "vtask_coverage": "Vt cov",
              "vtask_coverage_field": "Vt cov+field", "episode_1": "ep 1",
-             "episode_2": "ep 2"}  # fmt: skip
+             "episode_2": "ep 2", "sites_fresh": "fresh",
+             "sites_remembered": "sites"}  # fmt: skip
 #: Each floor's nameplate.
 PLATES = {"disabled": "Communication off", "none": "Communication off",
           "reciprocal_fixed": "CoPH: each agent shares what it senses",
@@ -225,7 +284,9 @@ PLATES = {"disabled": "Communication off", "none": "Communication off",
           "vtask_coverage": "Coverage in V_task: shared coverage",
           "vtask_coverage_field": "Coverage in V_task: coverage and field",
           "episode_1": "Episode 1: the carrier starts from nothing",
-          "episode_2": "Episode 2: it starts from episode 1's field"}  # fmt: skip
+          "episode_2": "Episode 2: it starts from episode 1's field",
+          "sites_fresh": "Episode 5, remembering nothing",
+          "sites_remembered": "Episode 5, from the sites the cleaner learned"}  # fmt: skip
 COLORS = ((0.93, 0.45, 0.13), (0.16, 0.47, 0.85))  # agent 0, agent 1
 ACCEPT, REJECT = (0.15, 0.75, 0.25), (0.86, 0.16, 0.16)
 GAP = 3.0  # metres between the two arms' floors
@@ -240,6 +301,7 @@ COVERAGE_ARC = (0.20, 0.82, 0.92)  # demo 2c: a coverage message's arc
 ROBOT = (0.30, 0.14)  # every demo's agent: a round omnidirectional robot's radius, height (m)
 RING = (0.09, 0.015)  # an agent's sensor ring, a mesh of its own: its width, its height (m)
 SPILL_RING, CLEANED_RING = (0.10, 0.55, 0.95), (0.20, 0.78, 0.30)  # demo 2c: out, cleaned
+SITE_RING, SITE_RADIUS = (0.85, 0.15, 0.65), 0.35  # SITES: a site the cleaner remembered (m)
 COVERAGE_ARMS = 3  # demo 2c shows its three arms side by side
 
 #: The docked panels as fractions of the work area, as coph.ari places them: the right column
@@ -259,7 +321,8 @@ CATCHUP = 0.25
 def _args(p):
     p.add_argument("demo", choices=(*DEMO_NAMES, "walkthrough"),
                    help="which demo (crossing and hazard are the reference's, coverage is demo "
-                   "2c, episodes the hazard demo's episode 1 beside its episode 2), or the "
+                   "2c, episodes the hazard demo's episode 1 beside its episode 2, sites demo "
+                   "2c's episode 5 with and without the spill sites learned before it), or the "
                    "walkthrough of crossing and hazard")  # fmt: skip
     p.add_argument("--scene", default="severe", choices=feed.HAZARD_SCENES, help="hazard's scene")
     p.add_argument(
@@ -339,6 +402,8 @@ class Source:
             raise ValueError(f"{path} is a {run.demo} run, not {base(demo)}")
         if demo == EPISODES and theirs != EPISODE_ARMS:
             raise ValueError(f"{path} is not a run of the hazard demo's episodes 1 and 2")
+        if demo == SITES and theirs != SITES_ARMS:
+            raise ValueError(f"{path} is not a run of the spill-sites replay ({SITES})")
         if arms is not None and tuple(arms) != theirs:
             raise ValueError(f"{path} holds the arms {', '.join(theirs)}, not {', '.join(arms)}")
         if seed is not None and seed != run.seed:
@@ -370,6 +435,24 @@ class Source:
                              .ingest(feed.messages(record)))  # fmt: skip
         src = cls(EPISODES, timelines, origin="replay", where=str(Path(root)))
         src.carried = [series_carried(root, k) for k in range(len(EPISODE_ARMS))]
+        return src
+
+    @classmethod
+    def sites(cls, root):
+        """:data:`SITES`' two episodes under ``root``, a ``grl_snam.coph.spill_sites`` ``--out``
+        directory (:func:`sites_paths`)."""
+        from grl_snam.coph.evaluation import load
+
+        timelines = []
+        for arm, path in zip(SITES_ARMS, sites_paths(root)):
+            if not path.exists():
+                raise FileNotFoundError(f"{path} is missing: drop --from to compute it, or run "
+                                        f"`grl-snam coph spill-sites --out {root}`")  # fmt: skip
+            record = load(path)  # its arm is spill_sites' (fresh, sites): name it by the demo's
+            timelines.append(Timeline("coverage", record["spec"], arm, label=label(arm))
+                             .ingest(feed.messages(record)))  # fmt: skip
+        src = cls(SITES, timelines, origin="replay", where=str(Path(root)))
+        src.carried = sites_carried(root)
         return src
 
     @staticmethod
@@ -520,6 +603,76 @@ def ensure_series(root, steps):
     HS.chain(root, chain, learner, memory, steps, episodes=len(EPISODE_ARMS))
 
 
+def _sites_plan():
+    from grl_snam.coph import spill_sites as SS
+
+    return SS.plan(SITES_SERIES + 1, SITES_EPISODE)[SITES_SERIES]
+
+
+def sites_paths(root):
+    """:data:`SITES`' two episodes under ``root``, in spill_sites' layout: ``fresh``'s episode
+    :data:`SITES_EPISODE` of series :data:`SITES_SERIES`, then ``sites``'."""
+    from grl_snam.coph import spill_sites as SS
+
+    k, seed = SITES_EPISODE - 1, _sites_plan()["seeds"][SITES_EPISODE - 1]
+    return [SS.episode_path(root, "recurring", SITES_SERIES, arm, k, seed)
+            for arm in ("fresh", "sites")]  # fmt: skip
+
+
+def sites_state(root):
+    """What ``sites`` starts :data:`SITES`' episode from: the carry of the episode before under
+    ``root`` when it holds one (a whole spill-sites run), else :data:`SITES_CARRY`."""
+    import json
+
+    from grl_snam.coph import coverage_series as CS
+    from grl_snam.coph import spill_sites as SS
+
+    k = SITES_EPISODE - 2
+    before = SS.episode_path(root, "recurring", SITES_SERIES, "sites", k, _sites_plan()["seeds"][k])
+    carry = CS._side(before, "carry")
+    return json.loads(carry.read_text(encoding="utf-8")) if carry.exists() else SITES_CARRY
+
+
+def sites_carried(root):
+    """Per arm and robot, the sites it started :data:`SITES`' episode with, (n, 3) x, y and the
+    spills seen there: none remembering nothing, :func:`sites_state`'s remembering the sites."""
+    import numpy as np
+
+    none = np.zeros((0, 3))
+    state = sites_state(root)
+    return [[none, none],
+            [np.asarray([s[:3] for s in r["sites"]], float).reshape(-1, 3)
+             for r in state["robots"]]]  # fmt: skip
+
+
+def _sites_episode(job):
+    from grl_snam.coph import spill_sites as SS
+
+    root, arm, steps = job
+    state = sites_state(root) if arm == "sites" else None
+    SS.episode(root, "recurring", SITES_SERIES, arm, SITES_EPISODE - 1, _sites_plan(), steps, state)
+    return arm
+
+
+def ensure_sites(root, steps):
+    """Compute, headless, :data:`SITES`' episodes that ``root`` lacks, side by side (each about
+    as long as one of demo 2c's arms): ``fresh``'s from nothing, ``sites``' from
+    :func:`sites_state`."""
+    from grl_snam.coph import coverage_series as CS
+
+    missing = [arm for arm, path in zip(("fresh", "sites"), sites_paths(root))
+               if not CS._side(path, "metrics").exists()]  # fmt: skip
+    if not missing:
+        return
+    import multiprocessing as mp
+
+    print(f"grl_snam coph: computing spill sites' series {SITES_SERIES} episode {SITES_EPISODE} "
+          f"({', '.join(missing)}) into {root} first ...", flush=True)  # fmt: skip
+    with mp.get_context("spawn").Pool(len(missing)) as pool:
+        for arm in pool.imap_unordered(_sites_episode, [(str(root), a, steps) for a in missing]):
+            print(f"grl_snam coph: sites {arm} done", flush=True)
+
+
 def _baked_arm(demo, arm, record, px, carried=()):
     """One arm of a run file from its episode's ``record`` (:func:`bake`)."""
     messages = feed.messages(record)
@@ -547,6 +700,8 @@ def bake(path, demo, arms, seed, steps, scene, root):
 
     if demo == EPISODES:
         return bake_episodes(path, steps, root)
+    if demo == SITES:
+        return bake_sites(path, steps, root)
     ensure_episodes(demo, arms, seed, steps, scene, root)
     px = 32
     out = [_baked_arm(demo, arm, load(Source.episode(demo, arm, seed, scene, root)), px)
@@ -573,6 +728,25 @@ def bake_episodes(path, steps, root):
                       scene=EPISODE_CHAIN[0], steps=steps, px_per_m=px, config=config_values(),
                       arms=out, meta=dict(grl_snam=__version__, upstream=UPSTREAM["commit"],
                                           series=list(EPISODE_CHAIN)))  # fmt: skip
+    return runfile.write(path, run)
+
+
+def bake_sites(path, steps, root):
+    """Write the run file ``path`` of :data:`SITES`' two episodes under ``root`` (computed there
+    first when missing), each with the sites its robots started with: a coverage run whose arms
+    are :data:`SITES_ARMS`."""
+    from grl_snam import __version__
+    from grl_snam.coph import UPSTREAM
+    from grl_snam.coph.evaluation import load
+
+    ensure_sites(root, steps)
+    px = 32
+    out = [_baked_arm("coverage", arm, load(p), px, carried)
+           for arm, p, carried in zip(SITES_ARMS, sites_paths(root), sites_carried(root))]  # fmt: skip
+    run = runfile.Run(demo="coverage", seed=SITES_SEED, scene=None, steps=steps, px_per_m=px,
+                      config=config_values(), arms=out,
+                      meta=dict(grl_snam=__version__, upstream=UPSTREAM["commit"],
+                                series=[SITES_SERIES, SITES_EPISODE]))  # fmt: skip
     return runfile.write(path, run)
 
 
@@ -719,6 +893,8 @@ _result_cache: dict = {}
 
 
 def _result_line(demo, timelines, seed, scene):
+    if demo == SITES:
+        return sites_result(timelines, seed)
     if demo == "coverage":
         return coverage_result(timelines, seed)
     c = comparison(base(demo), *timelines)
@@ -851,8 +1027,8 @@ class Said:
 
 
 def publish(host, demo, source, t, seed, scene):
-    if demo == "coverage":
-        return publish_coverage(host, source, t, seed)
+    if base(demo) == "coverage":
+        return publish_coverage(host, source, t, seed, demo)
     host.set_table("agents", rows(demo, source.timelines, t))
     host.set_table("robots", [])
     left, right = (tl.label for tl in source.timelines)
@@ -962,16 +1138,36 @@ def coverage_result(timelines, seed):
             + "; ".join(parts) + ".")  # fmt: skip
 
 
-def publish_coverage(host, source, t, seed):
+def sites_result(timelines, seed):
+    """:data:`SITES`' own numbers, once both episodes have finished."""
+    if not all(tl.finished and tl.metrics for tl in timelines):
+        return "This run: its own numbers appear once both episodes finish."
+
+    def at(tl, key):
+        v = _metric(tl, key)
+        return f"{v:.1f} s" if math.isfinite(v) else "never"
+
+    task = [at(tl, "end") if tl.metrics["success"] else "not done" for tl in timelines]
+    return (f"This run (series {SITES_SERIES}, episode {SITES_EPISODE}, seed {seed}): the task "
+            f"(floor covered, every spill cleaned) took {task[0]} remembering nothing and "
+            f"{task[1]} remembering the sites. The floor was covered at "
+            f"{at(timelines[0], 'time_to_cover')} and {at(timelines[1], 'time_to_cover')}, the "
+            f"last spill cleaned at {at(timelines[0], 'time_to_clean')} and "
+            f"{at(timelines[1], 'time_to_clean')}.")  # fmt: skip
+
+
+def publish_coverage(host, source, t, seed, demo="coverage"):
+    """Demo 2c's panels (and :data:`SITES`', the same demo's)."""
     timelines = source.timelines
     host.set_table("robots", robot_rows(timelines, t))
     host.set_table("agents", [])
     places = PLACES.get(len(timelines), tuple(str(k) for k in range(len(timelines))))
     arms = "; ".join(f"{p}: {tl.label}" for p, tl in zip(places, timelines))
-    host.set("coph.headline", f"{TITLES['coverage']}. {arms[0].upper()}{arms[1:]} (same seed).")
-    host.set("coph.reference", REFERENCE["coverage"])
-    host.set("coph.measured", MEASURED["coverage"])
-    host.set("coph.result", coverage_result(timelines, seed))
+    same = "same spills" if demo == SITES else "same seed"
+    host.set("coph.headline", f"{TITLES[demo]}. {arms[0].upper()}{arms[1:]} ({same}).")
+    host.set("coph.reference", REFERENCE[demo])
+    host.set("coph.measured", MEASURED[demo])
+    host.set("coph.result", _result_line(demo, timelines, seed, None))
     if source.finished:
         done = sum(bool(tl.metrics and tl.metrics["success"]) for tl in timelines)
         state = (f"finished: {done}/{len(timelines)} arms did the task, "
@@ -980,7 +1176,7 @@ def publish_coverage(host, source, t, seed):
         heads = ", ".join(f"{tl.label} {tl.duration:.1f} s" for tl in timelines)
         state = f"running: {heads} ({source.origin})"
     host.set("coph.status", state)
-    host.set("coph.unestablished", UNESTABLISHED["coverage"])
+    host.set("coph.unestablished", UNESTABLISHED[demo])
     host.set("coph.gate", coverage_gate_line(timelines, t))
 
 
@@ -1051,7 +1247,7 @@ class Learning:
         self.floors = (
             None
             if series is not None
-            else [Floor(tl.spec, feed.world(demo, tl.spec), px_per_m=4) for tl in timelines]
+            else [Floor(tl.spec, feed.world(base(demo), tl.spec), px_per_m=4) for tl in timelines]
         )
         self.key, self._at, self._t = None, -math.inf, None
         if self.enabled:
@@ -1301,7 +1497,7 @@ class View:
         self.arc_slots = {}  # (node family, arm) -> {node index: the delivery it draws}
         self.arc_looks = {}  # arc node -> its (colour, line width)
         self.builds = ARC_BUILDS  # arc nodes this frame may still make
-        self.coverage = demo == "coverage"  # demo 2c: robots, goals that move, a coverage floor
+        self.coverage = base(demo) == "coverage"  # demo 2c: robots, moving goals, coverage
         self.bases = {}  # arm -> (the heat map's key, its floor image without overlays)
         self.shown = {}  # arm -> what its floor image on screen shows (:meth:`_floor_key`)
         self.tracks = {}  # (arm, agent) -> the track on screen, as (points, last point)
@@ -1594,6 +1790,9 @@ class View:
                 )
             for sp in gone:
                 overlays.append((floor.ring((sp["x"], sp["y"]), 0.25, 2.0), CLEANED_RING, 0.9))
+            if self.demo == SITES and self.carried:  # the sites the cleaner started from
+                for x, y, _ in self.carried[k][0]:
+                    overlays.append((floor.ring((x, y), SITE_RADIUS, 3.0), SITE_RING, 0.9))
             host.lab.set_texture(f"floor_{k}", texture(floor.compose(held[1], overlays)))
         for s in states:
             host.scene.getGraphics(f"car_{k}_{s.agent}").setTransform(
@@ -2012,9 +2211,100 @@ def _episodes_tour(timelines, seed, scene):
     ]
 
 
+def _sites_events(timelines, sites):
+    """:data:`SITES`' events in time order, as (time, caption): each spill appearing, each arm
+    cleaning it (together when they did so within 0.5 s of each other) and the floor covered."""
+    places = ("left", "right")
+    spills = sorted((s for s in timelines[0].spills.values() if "time" in s),
+                    key=lambda s: s["time"])  # fmt: skip
+    events = []
+    for n, sp in enumerate(spills, 1):
+        near = min((math.dist((sp["x"], sp["y"]), s) for s in sites), default=math.inf)
+        where = "within 1 m of a site the cleaner remembered" if near <= 1.0 else "away from them"
+        events.append((sp["time"], f"{sp['time']:.1f} s: spill {n} of {len(spills)} appears at "
+                                   f"({sp['x']:.1f}, {sp['y']:.1f}), {where}."))  # fmt: skip
+        cleaned = [tl.spills.get(sp["id"], {}).get("cleaned") for tl in timelines]
+        if None not in cleaned and abs(cleaned[0] - cleaned[1]) <= 0.5:
+            c = max(cleaned)
+            events.append((c, f"{c:.1f} s: spill {n} cleaned on both, {c - sp['time']:.1f} s "
+                              "after it appeared."))  # fmt: skip
+            continue
+        for k, c in enumerate(cleaned):
+            if c is None:
+                continue
+            other = cleaned[1 - k]
+            still = (f" On the {places[1 - k]} it is still out." if other is None or other > c
+                     else "")  # fmt: skip
+            events.append((c, f"{c:.1f} s: spill {n} cleaned on the {places[k]}, "
+                              f"{c - sp['time']:.1f} s after it appeared.{still}"))  # fmt: skip
+    covers = [_metric(tl, "time_to_cover") for tl in timelines]
+    if all(math.isfinite(c) for c in covers):
+        c = max(covers)
+        out = [n for n, sp in enumerate(spills, 1)
+               if any((tl.spills.get(sp["id"], {}).get("cleaned") or math.inf) > c
+                      for tl in timelines)]  # fmt: skip
+        both = (f"{covers[0]:.1f} s: both floors are covered" if abs(covers[0] - covers[1]) <= 0.5
+                else f"The floors are covered, left at {covers[0]:.1f} s and right at "
+                f"{covers[1]:.1f} s")  # fmt: skip
+        if out:
+            which = ", ".join(str(n) for n in out)
+            more = (f", with spill {which} still out. Now the cleaner on the right looks at the "
+                    "sites it remembered, longest unseen first, where the one on the left patrols "
+                    "the floor.")  # fmt: skip
+        else:
+            more = "."
+        same = all(
+            math.dist(timelines[0].state(0, t).q[:2], timelines[1].state(0, t).q[:2]) < 0.05
+            for t in range(int(min(covers)))
+        )
+        if same:
+            more += " Until now both cleaners drove the same route."
+        events.append((c, both + more))
+    return sorted(events, key=lambda e: e[0])
+
+
+def _sites_tour(timelines, seed):
+    """The walkthrough of :data:`SITES`: remembering nothing on the left, the sites on the right;
+    its times and places read from the two episodes (:func:`_sites_events`)."""
+    sites = [s[:2] for s in SITES_CARRY["robots"][0]["sites"]]
+    ends = [tl.duration if not tl.metrics else _metric(tl, "end") for tl in timelines]
+    places = ", ".join(f"({x:.1f}, {y:.1f})" for x, y in sites)
+    steps = [
+        Step(
+            "Spills that recur. Each series has four leak sites, and each episode's three spills "
+            f"come at three of them, at new times. This is series {SITES_SERIES}'s episode "
+            f"{SITES_EPISODE}, twice, on the same spills, with coverage messages on in both. Left: "
+            "the team remembers nothing. Right: the cleaner (orange) starts from the places its "
+            f"own CoPH route field read wet in episodes 1-4, {len(sites)} sites (magenta rings): "
+            f"{places}.",
+            hold=8.0,
+            idle=0.25,
+        ),
+        Step(
+            "On the right the cleaner has two rules for the sites. Until it has found as many "
+            "spills as last time, it starts each coverage run toward the remembered site it has "
+            "gone longest without seeing; and once its floor is covered, it looks at the sites "
+            "instead of patrolling. The avoider (blue) covers as it would in both.",
+            until=10.0,
+            hold=3.0,
+        ),
+    ]
+    for t, caption in _sites_events(timelines, sites):
+        steps.append(Step(caption, until=min(t + 1.0, max(ends)), hold=3.0))
+    steps.append(Step(
+        sites_result(timelines, seed) + " Over the published run's 24 series, from episode 2 on, "
+        "remembering the sites made the team 7.7 ± 5.3 s faster; this series is one of the "
+        "clearest (the headline's measured line has the rest).",
+        hold=12.0,
+    ))  # fmt: skip
+    return steps
+
+
 def _tour_steps(demo, timelines, seed, scene):
     if demo == EPISODES:
         return _episodes_tour(timelines, seed, scene)
+    if demo == SITES:
+        return _sites_tour(timelines, seed)
     if demo == "coverage":
         return _coverage_tour(timelines, seed)
     off, on = timelines
@@ -2555,7 +2845,7 @@ def main(argv=None) -> int:
         args.source = args.source.replace("{demo}", demo)
     played = bool(args.source) and args.source.endswith(runfile.SUFFIX)
     picked = tuple(a.strip() for a in args.arms.split(",")) if args.arms else None
-    defaults = EPISODE_ARMS if demo == EPISODES else feed.DEFAULT_ARMS[demo]
+    defaults = {EPISODES: EPISODE_ARMS, SITES: SITES_ARMS}.get(demo) or feed.DEFAULT_ARMS[demo]
     arms = picked or defaults
     if demo == EPISODES:
         args.scene = EPISODE_CHAIN[0]
@@ -2564,7 +2854,7 @@ def main(argv=None) -> int:
         words = " or ".join({2: "two", 3: "three"}[n] for n in counts)
         print(f"grl_snam coph: --arms takes {words} different arms", file=sys.stderr)
         return 2
-    seed = args.seed if args.seed is not None else feed.DEFAULT_SEEDS[base(demo)]
+    seed = args.seed if args.seed is not None else default_seed(demo)
     steps = args.steps or feed.DEFAULT_STEPS[base(demo)]
     if args.bake and played:
         print("grl_snam coph: --bake writes a run file from a run's episodes: --from a "
@@ -2578,6 +2868,10 @@ def main(argv=None) -> int:
             arms = tuple(tl.arm for tl in source.timelines)
             seed, steps = source.run.seed, source.run.steps
             args.scene = source.run.scene or args.scene
+        elif demo == SITES:
+            if arms != SITES_ARMS or seed != SITES_SEED:
+                raise ValueError(f"sites plays spill sites' {', '.join(SITES_ARMS)} on seed "
+                                 f"{SITES_SEED}")  # fmt: skip
         elif demo == EPISODES:
             if arms != EPISODE_ARMS or seed != feed.DEFAULT_SEEDS["hazard"]:
                 raise ValueError(f"episodes plays the hazard series' {', '.join(EPISODE_ARMS)} "
@@ -2593,7 +2887,7 @@ def main(argv=None) -> int:
         path = bake(args.bake, demo, arms, seed, steps, args.scene, root)
         print(f"grl_snam coph: wrote {path} ({path.stat().st_size / 1e6:.1f} MB)", flush=True)
         return 0
-    if args.tour and (arms != defaults or seed != feed.DEFAULT_SEEDS[base(demo)]):
+    if args.tour and (arms != defaults or seed != default_seed(demo)):
         print("grl_snam coph: --tour follows the default arms and seed", file=sys.stderr)
         return 2
     if args.tour and args.mode == "headless":
@@ -2604,6 +2898,10 @@ def main(argv=None) -> int:
             root = args.source or args.out or str(Path("runs/coph") / demo)
             ensure_series(root, steps)
             source = Source.series(root)
+        elif not played and demo == SITES:  # spill sites' episodes: never live either
+            root = args.source or args.out or str(Path("runs/coph") / demo)
+            ensure_sites(root, steps)
+            source = Source.sites(root)
         elif not played:  # a run file's Source is read above
             if args.tour:
                 root = args.source or args.out or str(Path("runs/coph") / demo)
@@ -2636,7 +2934,7 @@ def main(argv=None) -> int:
         if drawn:
             _host.track_camera(host, length=2.0)
         transport = Transport(host, title)
-        host.set("coph.demo", demo)
+        host.set("coph.demo", "coverage" if demo == SITES else demo)  # SITES: demo 2c's panels
         host.set("coph.measured", MEASURED.get(demo, ""))
         panels = Learning(host, demo, source.timelines, transport, source.learning)
         host.set("view.heat", args.heat)
