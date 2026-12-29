@@ -334,6 +334,7 @@ def test_the_site_with_the_coph_page_and_without(tmp_path, site):
     assert 'href="live/?demo=crossing"' not in (site / "coph" / "index.html").read_text()
     assert 'href="live/?demo=coverage"' not in (site / "coph" / "index.html").read_text()
     assert 'href="live/?demo=episodes"' not in (site / "coph" / "index.html").read_text()
+    assert 'href="live/?demo=sites"' not in (site / "coph" / "index.html").read_text()
     assert "coph-live" not in (site / "coph" / "index.html").read_text()  # both blocks go
     runs = [_coph_run(tmp_path / "r" / f"{d}.coph.npz") for d in ("crossing", "hazard")]
     out = tmp_path / "_site"
@@ -343,7 +344,7 @@ def test_the_site_with_the_coph_page_and_without(tmp_path, site):
     poster = (out / "coph" / "index.html").read_text()
     assert 'href="live/?demo=crossing"' in poster and 'href="live/?demo=hazard"' in poster
     assert 'href="live/?demo=coverage"' in poster and 'src="coverage.mp4"' in poster
-    assert 'href="live/?demo=episodes"' in poster
+    assert 'href="live/?demo=episodes"' in poster and 'href="live/?demo=sites"' in poster
     assert (out / "coph" / "live" / "data" / "hazard.coph.npz").is_file()
     assert (out / "coph" / "walkthrough.mp4").is_file()  # the poster as it is, beside the page
 

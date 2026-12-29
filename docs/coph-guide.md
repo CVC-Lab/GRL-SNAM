@@ -14,6 +14,9 @@ browser, with nothing to install:
   - hazard across episodes (the carrier's episode 1 beside its episode 2,
     [its section](#the-hazard-demo-across-episodes)):
     <https://transfix.github.io/grl-snam-demos/coph/live/?demo=episodes>
+  - spills that recur (demo 2c's episode 5 with and without the sites learned before it,
+    [its section](#demo-2c-with-spills-that-recur)):
+    <https://transfix.github.io/grl-snam-demos/coph/live/?demo=sites>
 - **The computing page**: libcvc's C++ port of the learner and fleet computes the crossing as you
   watch, and you can switch the packets off and on:
   <https://transfix.github.io/grl-snam-demos/coph/native/>
@@ -771,6 +774,18 @@ places every floor has).
 
 `grl-snam coph spill-sites --out DIR` runs it (`--series`, `--arms`, `--floors` for the ladder),
 resumes a run that stopped, and writes `DIR/SITES.md`, `DIR/sites.json` and `DIR/curves/*.svg`.
+
+**In the page** (`?demo=sites`, or `grl-snam ariadne coph sites`): series 23's episode 5 twice,
+on the same spills. On the left the team remembers nothing. On the right the cleaner starts from
+the four sites its route field read wet in episodes 1–4, ringed in magenta.
+- Both cleaners drive the same route and cover the floor at 79.4 s, with the second spill still
+  out. Then the right one looks at the sites and cleans it at 102.0 s; the left one patrols and
+  cleans it at 148.1 s.
+- This is one of the clearest series: 46.1 s sooner, the second most of the 24. In episode 5, 12
+  series finished sooner with the sites, 9 within 0.5 s and 3 slower.
+- The run file starts the right arm from what the published run carried into that episode
+  (`SITES_CARRY` in [`coph.py`](../grl_snam/ariadne/coph.py)), so the site build computes two
+  episodes, not five.
 
 **The results** are in [`coph-spill-sites/`](coph-spill-sites/README.md): two runs of 24 series,
 `fresh`, `sites` and `oracle`, 336 episodes each.

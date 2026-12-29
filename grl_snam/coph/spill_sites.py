@@ -199,25 +199,36 @@ def oracle_state(p, sites, k=0):
 
 
 def _job(job):
-    """One episode: wait while ``pause`` exists, start from what it carries, run, and write the
-    episode with its carry and metrics beside it (the metrics last)."""
-    import torch
-
+    """One episode: wait while ``pause`` exists, start from what the episode before carried out
+    (``previous``'s carry), and run it (:func:`episode`)."""
     out, scene, s, arm, k, p, steps, previous, pause = job
     if pause:
         while Path(pause).exists():
             time.sleep(30)
+    state = None
+    if ARMS[arm][1] == "remembered" and previous is not None:
+        state = json.loads(CS._side(Path(previous), "carry").read_text(encoding="utf-8"))
+    return episode(out, scene, s, arm, k, p, steps, state)
+
+
+def episode(out, scene, s, arm, k, p, steps=C.STEPS, state=None):
+    """Run episode ``k`` (from 0) of ``arm`` in series ``s`` of ``scene`` (plan ``p``) and write it
+    with its carry and metrics beside it (the metrics last). ``state``: what a ``remembered`` arm
+    starts from, an earlier episode's carry (None: nothing); ``oracle`` is told the true sites."""
+    import torch
+
     torch.set_num_threads(1)
     episode_arm, source = ARMS[arm]
     sites = sites_of(p)
     seed = p["seeds"][k]
     spec = C.specification(seed, steps, floor_of(p, k), sites if scene == "recurring" else None)
-    state, kinds = None, []
+    kinds = []
     if source == "truth":
         state, kinds = oracle_state(p, sites, k), ["sites"]
-    elif source == "remembered" and previous is not None:
-        state = json.loads(CS._side(Path(previous), "carry").read_text(encoding="utf-8"))
+    elif source == "remembered" and state is not None:
         kinds = ["sites"]
+    else:
+        state = None
     rule = dict(watch=p.get("watch", "after"), avoider_early=p.get("avoider_early", True))
     carry = dict(kinds=kinds, state=state, **rule)
     record = C.execute(spec, episode_arm, C.communication(), carry=carry)
