@@ -13,6 +13,12 @@ spills come, and does knowing make the team faster, on the same floor and on flo
   each of open, island, islands, rooms and aisles), the sites learned on one floor carry to the
   next, and the team finishes **7.5 ± 5.9 s sooner** than `fresh` on floors 2–5. That is about two
   thirds of what the true sites give (11.4 ± 5.9 s), and 16 of the 24 series are faster.
+- **The memory comes from what CoPH learned.** With CoPH's learners frozen, the cleaner remembers no
+  site in any episode and no gain shows: −0.5 ± 7.9 s against `fresh`, and `sites` finishes 7.2 ±
+  6.1 s sooner than the frozen team.
+- **Remembering costs nothing measurable when the spills don't come back**: 3.8 ± 5.4 s sooner, with
+  spills anywhere. The cleaner even finds them 2.4 ± 2.1 s sooner, so part of the gain may come from
+  having places to look at and a number of spills to look for, not from the places being right.
 - **Failure modes.** On the ladder, a stand-off by a doorway and a give-way loop in an aisle ran
   episodes out of time; both are fixed in demo 2c's give-way, and those episodes re-run. One aisles
   episode in 24 still times out in every arm, `fresh` included: the cleaner checks nodes it read
@@ -50,8 +56,11 @@ m. Episodes are up to 300 s.
   - once its floor is covered, it looks at a due site instead of patrolling;
   - the avoider covers as it would.
 - **The arms.** `fresh` remembers nothing. `sites` remembers what its own field saw. `oracle` is
-  told the true sites from the first episode. Every arm runs the same episode seeds; `sites` reuses
-  `fresh`'s episode 1, since it has nothing to remember yet.
+  told the true sites from the first episode. `frozen` is `sites` with CoPH's learners frozen. Every
+  arm runs the same episode seeds; `sites` reuses `fresh`'s episode 1, since it has nothing to
+  remember yet.
+- **The control scene.** Demo 2c's own spills, drawn anywhere each episode, at the same times as the
+  recurring ones. It runs `fresh` and `sites`.
 - **The floor ladder.** Episode k runs on the k-th floor of open, island, islands, rooms, aisles.
   The leak sites are drawn from the lattice nodes every one of those floors has, so the spills come
   at the same places on each floor while the walls around them change. The places a robot remembers
@@ -72,6 +81,10 @@ which `fresh` reproduces exactly on this code. On the ladder, series 6's `sites`
 episode 4 were re-run on the stand-off backstop, and series 9's and 11's episode 5 (every arm) and
 series 17's `fresh` episode 4 on the firm give-way (both below); neither fix changes any other
 episode of either run.
+
+The open floor's `frozen` arm and control scene were added on 2026-12-31 (`--scenes recurring,fresh
+--arms fresh,sites,frozen,oracle` on the same `--out`): 336 more episodes, from main 66bd7eb, which
+has both fixes, with 10 workers. No episode they are measured against changed.
 
 ## On one floor: a learning curve
 
@@ -105,6 +118,40 @@ Task time by episode (means over the series):
 - `fresh` wanders over the same seeds (104.6–120.4 s); its episode 4 is slow (120.4 ± 15.8 s), which
   makes `sites`' episode 4 difference the largest (−19.2 ± 15.0 s). The pooled difference above does
   not rest on it: leaving out each series' best and worst gives −7.5 ± 4.7 s.
+
+## Where the gain comes from
+
+**From CoPH's learning.** `frozen` runs the same rule, but a frozen CoPH learner never fits a spill
+into its route field, and that field is where the cleaner's memory is read from. Over episodes 2 to
+5 (per series, then the mean ± 95 % t interval over the 24 series; negative is better):
+
+| | task time (s) | spill wait (s) | spill found after (s) | avoider on wet floor (s) |
+|---|---|---|---|---|
+| `frozen` − `fresh` | −0.5 ± 7.9 | −0.9 ± 3.8 | −0.5 ± 3.8 | **2.3 ± 0.9** |
+| `sites` − `frozen` | **−7.2 ± 6.1** | −2.7 ± 3.0 | **−3.2 ± 3.0** | **−2.3 ± 0.9** |
+
+- It carried no site into any of its 96 later episodes, and its task time doesn't fall: 113.5,
+  105.6, 115.8, 115.3 and 105.3 s, as `fresh`'s doesn't.
+- All 120 episodes finished, so what freezing costs is the memory and the avoider's 2 s on wet floor
+  an episode, not the task.
+- This shows the memory rests on CoPH's fitted field as the layer is built. It doesn't show that
+  only CoPH's field could supply it: a memory read off the cleaner's own sensor might do as well,
+  which hasn't been tried.
+
+**Not only from the right places, it seems.** In the control scene the cleaner remembers places
+where spills came once, 3 into episode 2 and 8.4 into episode 5. A new spill comes within 1 m of one
+38 % of the time, against 90 % when they recur.
+
+| `sites` − `fresh` | task time (s) | spill wait (s) | spill found after (s) | time to cover (s) |
+|---|---|---|---|---|
+| spills recur | **−7.7 ± 5.3** | **−3.7 ± 1.9** | **−3.7 ± 1.9** | 0.6 ± 1.9 |
+| spills anywhere | −3.8 ± 5.4 | **−2.1 ± 2.1** | **−2.4 ± 2.1** | 0.5 ± 1.0 |
+| recur less anywhere | −3.9 ± 6.5 | −1.5 ± 2.5 | −1.3 ± 2.5 | 0.1 ± 1.9 |
+
+- Remembering places that don't come back costs no measurable time, on the task or on coverage.
+- It still finds spills about 2 s sooner. Two things it carries are right in both scenes: how many
+  spills come, and by when. And with places to look at, it looks instead of patrolling.
+- The gain when spills recur is about twice as large, but the difference isn't resolved.
 
 ## Across floors: the sites carry
 
@@ -203,9 +250,6 @@ learners frozen) and a control scene with spills anywhere.
 
 ## What would test it further
 
-- **The control scene and `frozen` on the `pull` rule.** These runs had neither. With spills
-  anywhere, `pull` steers the cleaner toward one-off places; whether that costs time is not yet
-  measured.
 - **More series on the ladder.** Each floor's difference is about 5–11 s against intervals of 9–16
   s. Telling the floors apart would take about three times the series.
 - **A spill read across an aisle wall.** One aisles episode in 24 (series 11) still times out in
