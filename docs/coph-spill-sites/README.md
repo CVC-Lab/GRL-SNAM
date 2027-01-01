@@ -16,9 +16,11 @@ spills come, and does knowing make the team faster, on the same floor and on flo
 - **The memory comes from what CoPH learned.** With CoPH's learners frozen, the cleaner remembers no
   site in any episode and no gain shows: −0.5 ± 7.9 s against `fresh`, and `sites` finishes 7.2 ±
   6.1 s sooner than the frozen team.
+- **Knowing the right places is what pays.** Given another series' sites instead, as many places with
+  as many spills to expect, the team gains nothing: 0.0 ± 4.3 s against `fresh`. With its own it
+  finishes 7.6 ± 6.5 s sooner than with those.
 - **Remembering costs nothing measurable when the spills don't come back**: 3.8 ± 5.4 s sooner, with
-  spills anywhere. The cleaner even finds them 2.4 ± 2.1 s sooner, so part of the gain may come from
-  having places to look at and a number of spills to look for, not from the places being right.
+  spills anywhere.
 - **Failure modes.** On the ladder, a stand-off by a doorway and a give-way loop in an aisle ran
   episodes out of time; both are fixed in demo 2c's give-way, and those episodes re-run. One aisles
   episode in 24 still times out in every arm, `fresh` included: the cleaner checks nodes it read
@@ -56,9 +58,10 @@ m. Episodes are up to 300 s.
   - once its floor is covered, it looks at a due site instead of patrolling;
   - the avoider covers as it would.
 - **The arms.** `fresh` remembers nothing. `sites` remembers what its own field saw. `oracle` is
-  told the true sites from the first episode. `frozen` is `sites` with CoPH's learners frozen. Every
-  arm runs the same episode seeds; `sites` reuses `fresh`'s episode 1, since it has nothing to
-  remember yet.
+  told the true sites from the first episode. `frozen` is `sites` with CoPH's learners frozen.
+  `decoy` starts each episode from what the next series' `sites` remembered by then, so its places
+  are another series' leak sites. Every arm runs the same episode seeds; `sites` and `decoy` reuse
+  `fresh`'s episode 1, since there is nothing to remember yet.
 - **The control scene.** Demo 2c's own spills, drawn anywhere each episode, at the same times as the
   recurring ones. It runs `fresh` and `sites`.
 - **The floor ladder.** Episode k runs on the k-th floor of open, island, islands, rooms, aisles.
@@ -84,7 +87,8 @@ episode of either run.
 
 The open floor's `frozen` arm and control scene were added on 2026-12-31 (`--scenes recurring,fresh
 --arms fresh,sites,frozen,oracle` on the same `--out`): 336 more episodes, from main 66bd7eb, which
-has both fixes, with 10 workers. No episode they are measured against changed.
+has both fixes, with 10 workers. The `decoy` arm followed on 2027-01-01 (`decoy` added to `--arms`):
+96 episodes in about 2 hours, from commit 7e19c01. No episode they are measured against changed.
 
 ## On one floor: a learning curve
 
@@ -138,9 +142,26 @@ into its route field, and that field is where the cleaner's memory is read from.
   only CoPH's field could supply it: a memory read off the cleaner's own sensor might do as well,
   which hasn't been tried.
 
-**Not only from the right places, it seems.** In the control scene the cleaner remembers places
-where spills came once, 3 into episode 2 and 8.4 into episode 5. A new spill comes within 1 m of one
-38 % of the time, against 90 % when they recur.
+**From knowing the right places.** `decoy` has as many places to look at as `sites`, and as many
+spills to expect by the same sort of time, but the places are another series'. A new spill comes
+within 1 m of one of them 21 % of the time, against 90 % for the team's own.
+
+| | task time (s) | spill wait (s) | spill found after (s) | time to cover (s) | distance (m) |
+|---|---|---|---|---|---|
+| `decoy` − `fresh` | 0.0 ± 4.3 | −0.4 ± 1.6 | −0.4 ± 1.6 | 0.7 ± 1.7 | 0.1 ± 2.6 |
+| `sites` − `decoy` | **−7.6 ± 6.5** | **−3.3 ± 2.1** | **−3.3 ± 2.1** | −0.1 ± 2.0 | **−4.6 ± 3.6** |
+
+- So having places to look at, and a number of spills to look for, shows no gain by itself.
+- `sites` finds the spills sooner than `decoy` in 21 of the 24 series and finishes sooner in 15
+  (median −4.1 s per series). Two series (10 and 21) have much the largest task-time differences;
+  leaving out each end's most extreme series gives −7.0 ± 4.7 s.
+- The gap is widest early and isn't resolved in any one episode: 12.6 ± 15.1, 10.9 ± 11.3, 4.6 ± 7.8
+  and 2.3 ± 7.5 s in episodes 2 to 5. Against `fresh`, the wrong places cost 15.1 ± 13.4 s in
+  episode 2 and save 14.5 ± 13.4 s in episode 4, where `fresh` is slow; over the four they cancel.
+
+**When the spills don't come back.** In the control scene the cleaner remembers places where spills
+came once, 3 into episode 2 and 8.4 into episode 5. A new spill comes within 1 m of one 38 % of the
+time.
 
 | `sites` − `fresh` | task time (s) | spill wait (s) | spill found after (s) | time to cover (s) |
 |---|---|---|---|---|
@@ -149,9 +170,10 @@ where spills came once, 3 into episode 2 and 8.4 into episode 5. A new spill com
 | recur less anywhere | −3.9 ± 6.5 | −1.5 ± 2.5 | −1.3 ± 2.5 | 0.1 ± 1.9 |
 
 - Remembering places that don't come back costs no measurable time, on the task or on coverage.
-- It still finds spills about 2 s sooner. Two things it carries are right in both scenes: how many
-  spills come, and by when. And with places to look at, it looks instead of patrolling.
-- The gain when spills recur is about twice as large, but the difference isn't resolved.
+- It still finds spills about 2 s sooner, which `decoy` does not. It may be that its places pile up
+  until some are near the next spill; that hasn't been tested.
+- The gain when spills recur is about twice as large, but this comparison alone doesn't resolve the
+  difference. `decoy`, on the same spills as `sites`, does.
 
 ## Across floors: the sites carry
 
@@ -255,5 +277,7 @@ learners frozen) and a control scene with spills anywhere.
 - **A spill read across an aisle wall.** One aisles episode in 24 (series 11) still times out in
   every arm: the cleaner checks the nodes it read wet across the wall before it goes round to the
   spill.
+- **A memory without CoPH's learning.** Reading the places straight off the cleaner's sensor would
+  show whether CoPH's fitted field is needed for it, or is only where it is read from here.
 - **Sites that move.** Here the leak sites stay put across floors. A ladder where some sites move
   would show whether the memory lets go of a place that stopped leaking.

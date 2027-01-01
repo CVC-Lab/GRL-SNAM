@@ -153,7 +153,9 @@ MEASURED = {
     "sites": "Measured here (GRL-SNAM's spill_sites, 24 series of 5 episodes on the open floor, "
     "2026-12-21; the reference starts every episode fresh): from episode 2 on, a team whose "
     "cleaner starts from the sites it learned finishes 7.7 ± 5.3 s sooner than one that remembers "
-    "nothing, and by episode 4 as fast as one told the true sites. In episode 5 alone it was "
+    "nothing, and by episode 4 as fast as one told the true sites. Given another series' sites it "
+    "shows no gain (0.0 ± 4.3 s), and none with CoPH's learning frozen, when it remembers no site "
+    "(-0.5 ± 7.9 s). In episode 5 alone it was "
     "sooner in 12 series, within 0.5 s in 9 and slower in 3 (by 9-58 s). This series, 23, is one "
     "of the clearest: 46.1 s sooner, the second most of the 24.",
 }
