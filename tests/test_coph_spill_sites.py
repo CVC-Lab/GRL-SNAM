@@ -253,6 +253,55 @@ def test_a_series_runs_resumes_and_reports(tmp_path):
     assert first.stat().st_mtime_ns == stamp
 
 
+def test_decoy_starts_from_the_next_series_memory(tmp_path):
+    pytest.importorskip("torch")
+    from grl_snam.coph import spill_sites as S
+
+    arms = ["fresh", "sites", "decoy"]
+    plans = S.plan(3, 3, arms=arms)
+    # Episode 1 is fresh's; each later one starts where the next series' sites arm does.
+    assert ("recurring", 0, "decoy", 0) not in set(S._keys(plans, ["recurring"]))
+    assert S._previous(plans, ("recurring", 0, "decoy", 1)) == ("recurring", 1, "fresh", 0)
+    assert S._previous(plans, ("recurring", 2, "decoy", 2)) == ("recurring", 0, "sites", 1)
+    assert S._previous(plans, ("recurring", 2, "sites", 2)) == ("recurring", 2, "sites", 1)
+    assert S.scene_arms(plans, "fresh") == ("fresh", "sites")  # the spills there have no sites
+    assert "decoy" not in S.plan(1, 2)[0]["arms"]  # asked for, not run by default
+    for series, chosen in ((1, arms), (2, ["fresh", "decoy"])):
+        with pytest.raises(ValueError, match="another series' sites"):
+            S.plan(series, 2, arms=chosen)
+
+    plans = S.plan(2, 2, arms=arms)
+    seeds = [p["seeds"] for p in plans]
+    for s in range(2):  # a first episode's memory each, without running one
+        first = S.episode_path(tmp_path, "recurring", s, "fresh", 0, seeds[s][0])
+        first.parent.mkdir(parents=True)
+        robots = [dict(sites=[[1.0 + s, 2.0, 1.0, 20.0 + s]], expected=3 + s)] * 2
+        state = dict(floor="open", robots=robots)
+        S.CS._side(first, "carry").write_text(json.dumps(state), encoding="utf-8")
+    key = ("recurring", 0, "decoy", 1)
+    _, bs, barm, bk = S._previous(plans, key)
+    previous = str(S.episode_path(tmp_path, "recurring", bs, barm, bk, seeds[bs][bk]))
+    line = S._job((str(tmp_path), *key, plans[0], 20, previous, None))
+    assert line["arm"] == "decoy" and line["seed"] == seeds[0][1]  # its own series' episode
+    path = S.episode_path(tmp_path, "recurring", 0, "decoy", 1, seeds[0][1])
+    m = json.loads(S.CS._side(path, "metrics").read_text("utf-8"))
+    assert m["carried"]["applied"] == ["sites"] and m["carried"]["expected"] == [4, 4]  # series 1's
+    assert m["true_sites"] == S.sites_of(plans[0])  # the spills come at its own
+
+
+def test_workers_get_one_blas_thread_unless_told(monkeypatch):
+    import os
+
+    from grl_snam.coph import coverage_demo as C
+
+    for told, got in ((None, "1"), ("4", "4")):
+        monkeypatch.setenv("OPENBLAS_NUM_THREADS", told or "")  # restored after, set or not
+        if told is None:
+            monkeypatch.delenv("OPENBLAS_NUM_THREADS")
+        with C.worker_pool(1) as pool:
+            assert pool.submit(os.getenv, "OPENBLAS_NUM_THREADS").result() == got
+
+
 def test_a_ladder_series_carries_the_sites_up_the_floors_by_the_pilots_rule(tmp_path):
     pytest.importorskip("torch")
     from grl_snam.coph import spill_sites as S

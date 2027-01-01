@@ -1210,7 +1210,8 @@ def coph_hazard_series(out, chains, steps, workers, pause, summary_only) -> None
     "--arms",
     default="fresh,sites,frozen,oracle",
     show_default=True,
-    help="comma-separated arms to run, fresh among them",
+    help="comma-separated arms to run, fresh among them; decoy (needs sites) starts each episode "
+    "from another series' sites",
 )
 @click.option(
     "--watch",
