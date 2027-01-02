@@ -40,12 +40,16 @@ starts it fresh. What carries is the coverage layer's memory, read off what CoPH
   episode is ``fresh``'s.
 - ``frozen``: ``sites`` with CoPH's learners frozen (demo 2c's ``coverage_frozen``): its route
   field never fits a spill, so it has nothing to remember. It shows where the memory comes from.
+- ``decoy``: each episode starts from what the *next* series' ``sites`` remembered by then: as many
+  places, as many spills expected and by when, but another series' leak sites. Against ``sites`` it
+  shows what knowing the right places is worth, apart from having places to look at and a number of
+  spills to look for. Its first episode is ``fresh``'s, and it needs the ``sites`` arm.
 - ``oracle``: told the floor's true sites from the first episode, that three spills come, and
   that they come within the first minute. What remembering can give this layer at most.
 
 **Scenes** (:data:`SCENES`): ``recurring``, the spills above; ``fresh``, demo 2c's own spills,
 drawn anywhere each episode, run with ``fresh`` and ``sites`` only, which measures what a memory
-costs when there is nothing to remember. Both scenes use the same seeds, so their spills come at
+of places costs when spills do not come back to them. Both scenes use the same seeds, so their spills come at
 the same times.
 
 **Across floors** (``--floors``): episode k of a series runs on the k-th floor given, so
@@ -77,8 +81,13 @@ ARMS = {
     "fresh": ("coverage", None),
     "sites": ("coverage", "remembered"),
     "frozen": ("coverage_frozen", "remembered"),
+    "decoy": ("coverage", "elsewhere"),
     "oracle": ("coverage", "truth"),
 }
+#: The arms a run has unless told: ``decoy`` is asked for (it needs two series or more).
+DEFAULT_ARMS = ("fresh", "sites", "frozen", "oracle")
+#: Where an arm's sites can come from an earlier episode: its own series', or the next one's.
+CARRIED = ("remembered", "elsewhere")
 #: The arms each scene runs.
 SCENE_ARMS = {"recurring": tuple(ARMS), "fresh": ("fresh", "sites")}
 SERIES = 8
@@ -125,7 +134,9 @@ SHOWN = (
     ("looks", "cleaner's site looks", 1, False),
     ("distance", "distance driven, both (m)", 1, False),
 )
-COLOURS = dict(fresh="#6b665e", sites="#c23b22", frozen="#2e8b57", oracle="#2a7fbf")
+COLOURS = dict(
+    fresh="#6b665e", sites="#c23b22", frozen="#2e8b57", oracle="#2a7fbf", decoy="#b8860b"
+)
 
 
 def plan(series, episodes, first_seed=FIRST_SEED, floor=FLOOR, floors=None, arms=None,
@@ -135,9 +146,11 @@ def plan(series, episodes, first_seed=FIRST_SEED, floor=FLOOR, floors=None, arms
     arms it runs (``fresh`` among them: the others are measured against it) and the rule the arms
     that carry sites follow."""
     floors = [floor] * episodes if not floors else list(floors)
-    arms = list(arms or ARMS)
+    arms = list(arms or DEFAULT_ARMS)
     if "fresh" not in arms or set(arms) - set(ARMS):
         raise ValueError(f"arms must be among {', '.join(ARMS)} and include fresh: {arms}")
+    if "decoy" in arms and ("sites" not in arms or series < 2):
+        raise ValueError("decoy starts from another series' sites: it needs that arm and 2 series")
     if watch not in C.WATCH_MODES:
         raise ValueError(f"no watch mode {watch!r}: {', '.join(C.WATCH_MODES)}")
     return [
@@ -156,7 +169,7 @@ def plan(series, episodes, first_seed=FIRST_SEED, floor=FLOOR, floors=None, arms
 
 def scene_arms(plans, scene):
     """The arms ``scene`` runs, of those the plans run."""
-    arms = plans[0].get("arms", list(ARMS))
+    arms = plans[0].get("arms", list(DEFAULT_ARMS))
     return tuple(a for a in SCENE_ARMS[scene] if a in arms)
 
 
@@ -179,7 +192,7 @@ def sites_of(p):
 
 def shared_first(arm):
     """Whether ``arm``'s first episode is ``fresh``'s (it carries nothing in either)."""
-    return arm == "sites"
+    return arm in ("sites", "decoy")
 
 
 def episode_path(out, scene, s, arm, k, seed):
@@ -206,15 +219,16 @@ def _job(job):
         while Path(pause).exists():
             time.sleep(30)
     state = None
-    if ARMS[arm][1] == "remembered" and previous is not None:
+    if ARMS[arm][1] in CARRIED and previous is not None:
         state = json.loads(CS._side(Path(previous), "carry").read_text(encoding="utf-8"))
     return episode(out, scene, s, arm, k, p, steps, state)
 
 
 def episode(out, scene, s, arm, k, p, steps=C.STEPS, state=None):
     """Run episode ``k`` (from 0) of ``arm`` in series ``s`` of ``scene`` (plan ``p``) and write it
-    with its carry and metrics beside it (the metrics last). ``state``: what a ``remembered`` arm
-    starts from, an earlier episode's carry (None: nothing); ``oracle`` is told the true sites."""
+    with its carry and metrics beside it (the metrics last). ``state``: what an arm that carries
+    (:data:`CARRIED`) starts from, an earlier episode's carry (None: nothing); ``oracle`` is told
+    the true sites."""
     import torch
 
     torch.set_num_threads(1)
@@ -225,7 +239,7 @@ def episode(out, scene, s, arm, k, p, steps=C.STEPS, state=None):
     kinds = []
     if source == "truth":
         state, kinds = oracle_state(p, sites, k), ["sites"]
-    elif source == "remembered" and state is not None:
+    elif source in CARRIED and state is not None:
         kinds = ["sites"]
     else:
         state = None
@@ -283,16 +297,17 @@ def _done(out, plans, key):
 def _previous(plans, key):
     """The episode ``key`` starts from (``None``: none)."""
     scene, s, arm, k = key
-    if ARMS[arm][1] != "remembered" or k == 0:
+    if ARMS[arm][1] not in CARRIED or k == 0:
         return None
+    if ARMS[arm][1] == "elsewhere":  # what the next series' sites arm starts this episode from
+        return _previous(plans, (scene, (s + 1) % len(plans), "sites", k))
     before = "fresh" if k == 1 and shared_first(arm) else arm
     return (scene, s, before, k - 1)
 
 
 def run(out, plans, scenes, steps, workers, pause=None):
     """Every missing episode, each once the one it starts from is done."""
-    from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
-    from multiprocessing import get_context
+    from concurrent.futures import FIRST_COMPLETED, wait
 
     from .cli import archive_sources
 
@@ -310,7 +325,7 @@ def run(out, plans, scenes, steps, workers, pause=None):
         return (k, scene != "recurring", s, arm)
 
     running = {}
-    with ProcessPoolExecutor(max_workers=workers, mp_context=get_context("spawn")) as pool:
+    with C.worker_pool(workers) as pool:
         while todo or running:
             for key in sorted((k for k in todo if ready(k)), key=priority):
                 if len(running) >= workers:
@@ -551,7 +566,7 @@ def main(argv=None):
         "rooms aisles); --episodes is then their number",
     )
     ap.add_argument("--scenes", nargs="+", default=list(SCENES), choices=list(SCENES))
-    ap.add_argument("--arms", nargs="+", default=list(ARMS), choices=list(ARMS),
+    ap.add_argument("--arms", nargs="+", default=list(DEFAULT_ARMS), choices=list(ARMS),
                     help="the arms to run (fresh among them)")  # fmt: skip
     ap.add_argument("--watch", default=WATCH, choices=list(C.WATCH_MODES),
                     help="the cleaner's watch mode for the arms that carry sites")  # fmt: skip

@@ -769,8 +769,9 @@ places every floor has).
   floor is covered it looks at due sites instead of patrolling. The avoider covers as it would.
   Driving out to look while there was still floor to cover cost more coverage time than it saved.
 - **The arms.** `fresh` (nothing remembered), `sites`, `frozen` (CoPH's learners frozen, so its
-  field never reads wet) and `oracle` (told the true sites). A control scene with demo 2c's own
-  spills, anywhere, runs `fresh` and `sites`.
+  field never reads wet) and `oracle` (told the true sites). `decoy`, run only when asked for, starts
+  from the sites another series' cleaner remembered. A control scene with demo 2c's own spills,
+  anywhere, runs `fresh` and `sites`.
 
 `grl-snam coph spill-sites --out DIR` runs it (`--series`, `--arms`, `--floors` for the ladder),
 resumes a run that stopped, and writes `DIR/SITES.md`, `DIR/sites.json` and `DIR/curves/*.svg`.
@@ -788,11 +789,16 @@ the four sites its route field read wet in episodes 1–4, ringed in magenta.
   episodes, not five.
 
 **The results** are in [`coph-spill-sites/`](coph-spill-sites/README.md): two runs of 24 series,
-`fresh`, `sites` and `oracle`, 336 episodes each.
+`fresh`, `sites` and `oracle`, 336 episodes each, and the open floor's `frozen` and `decoy` arms and
+control scene, 432 more.
 - **On the open floor, what the cleaner learned makes the team faster.** From episode 2 on, `sites`
   finishes 7.7 ± 5.3 s sooner than `fresh`, finds and cleans each spill 3.7 ± 1.9 s sooner and
   drives 4.5 ± 2.9 m less; coverage takes as long. Its task time falls from 112.3 s in episode 1 to
   99.9 s in episode 5, level with `oracle` (9.9 ± 5.7 s faster than `fresh`) by episodes 4 and 5.
+- **It takes CoPH's learning, and the right places.** With CoPH's learners frozen the cleaner
+  remembers no site, and no gain shows (−0.5 ± 7.9 s against `fresh`). With another series' sites
+  there is none either (0.0 ± 4.3 s), and `sites` finishes 7.6 ± 6.5 s sooner than that. With spills
+  anywhere, remembering costs nothing measurable (3.8 ± 5.4 s sooner).
 - **Up the floor ladder, the sites carry and still help.** The sites learned on one floor carry to
   the next, and `sites` finishes 7.5 ± 5.9 s sooner than `fresh` on floors 2–5, about two thirds of
   `oracle`'s 11.4 ± 5.9 s. The gain is uneven: 16 of 24 series are faster, and no single floor's

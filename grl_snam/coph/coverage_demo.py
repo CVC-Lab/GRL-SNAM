@@ -110,6 +110,7 @@ import copy
 import heapq
 import json
 import math
+import os
 import time
 from collections import deque
 from dataclasses import asdict, dataclass
@@ -2221,9 +2222,20 @@ def manifest(seeds, steps, arms, floor="open", byte_budget=None):
     )
 
 
-def main(argv=None):
-    from concurrent.futures import ProcessPoolExecutor, as_completed
+def worker_pool(workers):
+    """A pool of ``workers`` processes that each run whole episodes, spawned on every OS, as the
+    vendored demos' main() do (VENDORED.md, change 9). Each gets one OpenBLAS thread, unless the
+    environment says otherwise: on 22 hardware threads, importing numpy commits 2.6 GB a process
+    for the buffers of threads that episodes this small never use. The episodes are the same."""
+    from concurrent.futures import ProcessPoolExecutor
     from multiprocessing import get_context
+
+    os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")  # read by numpy in the spawned workers
+    return ProcessPoolExecutor(max_workers=workers, mp_context=get_context("spawn"))
+
+
+def main(argv=None):
+    from concurrent.futures import as_completed
 
     from .cli import archive_sources
     from .evaluation import dump
@@ -2262,8 +2274,7 @@ def main(argv=None):
             if not (args.out / "episodes" / f"{s}_{a}.json.gz").exists()
         ]
         done = []
-        # Spawned on every OS, as the vendored demos' main() do (VENDORED.md, change 9).
-        with ProcessPoolExecutor(max_workers=args.workers, mp_context=get_context("spawn")) as pool:
+        with worker_pool(args.workers) as pool:
             for f in as_completed([pool.submit(run, j) for j in jobs]):
                 done.append(f.result())
                 print(

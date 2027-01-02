@@ -165,8 +165,7 @@ def _brief(record):
 def run(out, plans, arms, steps, workers, pause=None):
     """Every series' missing episodes. An episode is ready once the one it starts from is done;
     ready episodes go to the pool first episodes first, then the longest chains' next episodes."""
-    from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
-    from multiprocessing import get_context
+    from concurrent.futures import FIRST_COMPLETED, wait
 
     from .cli import archive_sources
 
@@ -199,7 +198,7 @@ def run(out, plans, arms, steps, workers, pause=None):
         return (k > 0, arm == "fresh", k, s, arm)
 
     running = {}
-    with ProcessPoolExecutor(max_workers=workers, mp_context=get_context("spawn")) as pool:
+    with C.worker_pool(workers) as pool:
         while todo or running:
             for key in sorted((k for k in todo if ready(k)), key=priority):
                 if len(running) >= workers:

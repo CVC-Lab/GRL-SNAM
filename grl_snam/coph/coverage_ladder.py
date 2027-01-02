@@ -65,8 +65,7 @@ def _job(job):
 
 def run(out, floors, arms, seeds, steps, workers, pause=None):
     """Every floor's missing episodes, all floors in one pool."""
-    from concurrent.futures import ProcessPoolExecutor, as_completed
-    from multiprocessing import get_context
+    from concurrent.futures import as_completed
 
     from .cli import archive_sources
     from .evaluation import dump
@@ -84,7 +83,7 @@ def run(out, floors, arms, seeds, steps, workers, pause=None):
             if not (root / "episodes" / f"{s}_{a}.json.gz").exists()
         ]
     archive_sources(out)
-    with ProcessPoolExecutor(max_workers=workers, mp_context=get_context("spawn")) as pool:
+    with C.worker_pool(workers) as pool:
         futures = {pool.submit(_job, j): j for j in jobs}
         for f in as_completed(futures):
             m = f.result()

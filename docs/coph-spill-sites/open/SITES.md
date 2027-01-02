@@ -8,7 +8,9 @@ The arms that carry sites follow the rule `pull`, with the avoider's early runs 
 |---|---|---|
 | fresh | coverage | none |
 | sites | coverage | remembered |
+| frozen | coverage_frozen | remembered |
 | oracle | coverage | truth |
+| decoy | coverage | elsewhere |
 
 ## recurring spills
 
@@ -18,8 +20,12 @@ The arms that carry sites follow the rule `pull`, with the avoider's early runs 
 |---|---|---|---|---|---|
 | fresh | 100 ± 0 | 100 ± 0 | 100 ± 0 | 100 ± 0 | 100 ± 0 |
 | sites | 100 ± 0 | 100 ± 0 | 100 ± 0 | 100 ± 0 | 100 ± 0 |
+| frozen | 100 ± 0 | 100 ± 0 | 100 ± 0 | 100 ± 0 | 100 ± 0 |
+| decoy | 100 ± 0 | 100 ± 0 | 100 ± 0 | 100 ± 0 | 100 ± 0 |
 | oracle | 100 ± 0 | 100 ± 0 | 100 ± 0 | 100 ± 0 | 100 ± 0 |
 | sites - fresh | 0 ± 0 | 0 ± 0 | 0 ± 0 | 0 ± 0 | 0 ± 0 |
+| frozen - fresh | 0 ± 0 | 0 ± 0 | 0 ± 0 | 0 ± 0 | 0 ± 0 |
+| decoy - fresh | 0 ± 0 | 0 ± 0 | 0 ± 0 | 0 ± 0 | 0 ± 0 |
 | oracle - fresh | 0 ± 0 | 0 ± 0 | 0 ± 0 | 0 ± 0 | 0 ± 0 |
 
 ### Task time (s)
@@ -28,8 +34,12 @@ The arms that carry sites follow the rule `pull`, with the avoider's early runs 
 |---|---|---|---|---|---|
 | fresh | 112.3 ± 11.9 | 104.6 ± 7.2 | 111.9 ± 11.7 | 120.4 ± 15.8 | 107.2 ± 10.6 |
 | sites | 112.3 ± 11.9 | 107.0 ± 8.6 | 105.2 ± 7.9 | 101.2 ± 3.9 | 99.9 ± 6.4 |
+| frozen | 113.5 ± 13.2 | 105.6 ± 10.5 | 115.8 ± 12.6 | 115.3 ± 16.3 | 105.3 ± 8.1 |
+| decoy | 112.3 ± 11.9 | 119.7 ± 15.2 | 116.2 ± 14.8 | 105.8 ± 9.3 | 102.2 ± 9.1 |
 | oracle | 98.4 ± 5.0 | 102.2 ± 5.2 | 101.7 ± 4.4 | 100.6 ± 4.1 | 99.8 ± 6.4 |
 | sites - fresh | 0.0 ± 0.0 | 2.4 ± 7.5 | -6.7 ± 7.9 | -19.2 ± 15.0 | -7.3 ± 10.1 |
+| frozen - fresh | 1.1 ± 16.5 | 1.0 ± 11.4 | 3.9 ± 13.7 | -5.1 ± 21.9 | -1.9 ± 9.4 |
+| decoy - fresh | 0.0 ± 0.0 | 15.1 ± 13.4 | 4.3 ± 8.2 | -14.5 ± 13.4 | -5.0 ± 7.6 |
 | oracle - fresh | -13.9 ± 9.6 | -2.4 ± 6.8 | -10.2 ± 8.9 | -19.7 ± 14.9 | -7.3 ± 10.1 |
 
 ### Spill wait, appeared to cleaned (s)
@@ -38,8 +48,12 @@ The arms that carry sites follow the rule `pull`, with the avoider's early runs 
 |---|---|---|---|---|---|
 | fresh | 34.7 ± 7.3 | 35.2 ± 6.4 | 38.2 ± 6.5 | 39.2 ± 7.5 | 33.8 ± 5.4 |
 | sites | 34.7 ± 7.3 | 35.2 ± 6.1 | 35.2 ± 5.1 | 30.3 ± 4.9 | 31.2 ± 4.0 |
+| frozen | 34.0 ± 6.9 | 33.1 ± 6.5 | 41.8 ± 7.6 | 35.7 ± 9.2 | 32.1 ± 4.4 |
+| decoy | 34.7 ± 7.3 | 40.5 ± 8.5 | 39.2 ± 7.5 | 34.2 ± 6.1 | 30.9 ± 5.3 |
 | oracle | 30.0 ± 5.1 | 33.4 ± 5.6 | 34.0 ± 4.8 | 30.2 ± 5.0 | 31.2 ± 4.1 |
 | sites - fresh | 0.0 ± 0.0 | -0.1 ± 2.9 | -3.0 ± 2.5 | -8.9 ± 6.2 | -2.6 ± 3.4 |
+| frozen - fresh | -0.7 ± 8.5 | -2.1 ± 5.4 | 3.6 ± 7.3 | -3.5 ± 10.1 | -1.8 ± 5.2 |
+| decoy - fresh | 0.0 ± 0.0 | 5.3 ± 4.7 | 1.0 ± 2.8 | -5.0 ± 5.0 | -2.9 ± 2.8 |
 | oracle - fresh | -4.7 ± 5.0 | -1.8 ± 2.6 | -4.2 ± 2.8 | -9.1 ± 6.1 | -2.6 ± 3.4 |
 
 ### Spill found after (s)
@@ -48,8 +62,12 @@ The arms that carry sites follow the rule `pull`, with the avoider's early runs 
 |---|---|---|---|---|---|
 | fresh | 31.7 ± 7.7 | 30.4 ± 6.3 | 33.6 ± 6.4 | 33.9 ± 7.7 | 29.0 ± 5.4 |
 | sites | 31.7 ± 7.7 | 30.3 ± 6.0 | 30.6 ± 5.0 | 24.9 ± 5.0 | 26.4 ± 3.9 |
+| frozen | 30.2 ± 6.9 | 28.6 ± 6.4 | 37.7 ± 7.4 | 31.7 ± 9.2 | 27.1 ± 4.4 |
+| decoy | 31.7 ± 7.7 | 35.7 ± 8.5 | 34.7 ± 7.5 | 28.8 ± 6.2 | 26.2 ± 5.2 |
 | oracle | 25.8 ± 5.7 | 28.4 ± 5.4 | 29.4 ± 4.7 | 24.8 ± 5.1 | 26.4 ± 3.9 |
 | sites - fresh | 0.0 ± 0.0 | -0.2 ± 2.9 | -3.0 ± 2.5 | -9.0 ± 6.3 | -2.7 ± 3.3 |
+| frozen - fresh | -1.5 ± 8.4 | -1.8 ± 5.3 | 4.1 ± 7.2 | -2.2 ± 10.1 | -2.0 ± 5.2 |
+| decoy - fresh | 0.0 ± 0.0 | 5.2 ± 4.7 | 1.0 ± 2.8 | -5.1 ± 5.1 | -2.9 ± 2.8 |
 | oracle - fresh | -5.9 ± 5.3 | -2.0 ± 2.5 | -4.3 ± 2.8 | -9.1 ± 6.2 | -2.7 ± 3.3 |
 
 ### Time to cover (s)
@@ -58,8 +76,12 @@ The arms that carry sites follow the rule `pull`, with the avoider's early runs 
 |---|---|---|---|---|---|
 | fresh | 96.7 ± 3.9 | 95.1 ± 5.0 | 96.5 ± 3.3 | 94.5 ± 4.6 | 94.1 ± 4.2 |
 | sites | 96.7 ± 3.9 | 96.4 ± 5.3 | 96.0 ± 3.6 | 96.0 ± 4.4 | 94.1 ± 6.4 |
+| frozen | 91.7 ± 3.6 | 91.9 ± 4.7 | 92.4 ± 3.8 | 93.4 ± 4.3 | 94.1 ± 3.9 |
+| decoy | 96.7 ± 3.9 | 96.9 ± 6.1 | 97.6 ± 3.5 | 94.4 ± 4.7 | 93.9 ± 4.8 |
 | oracle | 94.2 ± 4.1 | 96.3 ± 5.3 | 96.3 ± 3.6 | 96.0 ± 4.4 | 94.1 ± 6.4 |
 | sites - fresh | 0.0 ± 0.0 | 1.3 ± 5.2 | -0.5 ± 3.0 | 1.6 ± 2.5 | -0.0 ± 6.5 |
+| frozen - fresh | -5.0 ± 5.0 | -3.2 ± 7.8 | -4.1 ± 4.3 | -1.1 ± 6.8 | 0.1 ± 5.7 |
+| decoy - fresh | 0.0 ± 0.0 | 1.7 ± 2.9 | 1.1 ± 2.1 | -0.0 ± 2.2 | -0.1 ± 4.4 |
 | oracle - fresh | -2.5 ± 3.8 | 1.2 ± 5.2 | -0.3 ± 3.0 | 1.6 ± 2.5 | -0.0 ± 6.5 |
 
 ### Avoider on wet floor (s)
@@ -68,8 +90,12 @@ The arms that carry sites follow the rule `pull`, with the avoider's early runs 
 |---|---|---|---|---|---|
 | fresh | 0.3 ± 0.4 | 0.1 ± 0.2 | 0.3 ± 0.3 | 0.5 ± 0.4 | 0.2 ± 0.2 |
 | sites | 0.3 ± 0.4 | 0.1 ± 0.2 | 0.4 ± 0.4 | 0.5 ± 0.4 | 0.2 ± 0.2 |
+| frozen | 2.4 ± 1.3 | 2.4 ± 1.5 | 2.2 ± 1.1 | 3.7 ± 1.8 | 2.2 ± 1.3 |
+| decoy | 0.3 ± 0.4 | 0.5 ± 0.7 | 0.3 ± 0.3 | 0.5 ± 0.4 | 0.2 ± 0.2 |
 | oracle | 0.3 ± 0.3 | 0.1 ± 0.2 | 0.4 ± 0.4 | 0.5 ± 0.4 | 0.2 ± 0.2 |
 | sites - fresh | 0.0 ± 0.0 | 0.0 ± 0.0 | 0.1 ± 0.2 | -0.0 ± 0.1 | 0.0 ± 0.0 |
+| frozen - fresh | 2.1 ± 1.3 | 2.3 ± 1.3 | 1.9 ± 1.1 | 3.2 ± 1.8 | 2.0 ± 1.4 |
+| decoy - fresh | 0.0 ± 0.0 | 0.4 ± 0.7 | 0.0 ± 0.1 | -0.0 ± 0.1 | 0.0 ± 0.0 |
 | oracle - fresh | -0.0 ± 0.0 | 0.0 ± 0.0 | 0.1 ± 0.2 | -0.0 ± 0.1 | 0.0 ± 0.0 |
 
 ### Cleaner's site looks
@@ -78,8 +104,12 @@ The arms that carry sites follow the rule `pull`, with the avoider's early runs 
 |---|---|---|---|---|---|
 | fresh | 0.0 ± 0.0 | 0.0 ± 0.0 | 0.0 ± 0.0 | 0.0 ± 0.0 | 0.0 ± 0.0 |
 | sites | 0.0 ± 0.0 | 0.3 ± 0.3 | 0.7 ± 0.5 | 0.8 ± 0.4 | 0.6 ± 0.4 |
+| frozen | 0.0 ± 0.0 | 0.0 ± 0.0 | 0.0 ± 0.0 | 0.0 ± 0.0 | 0.0 ± 0.0 |
+| decoy | 0.0 ± 0.0 | 0.8 ± 0.6 | 1.4 ± 1.2 | 1.2 ± 0.7 | 0.8 ± 0.7 |
 | oracle | 0.5 ± 0.4 | 0.6 ± 0.4 | 0.6 ± 0.4 | 0.8 ± 0.4 | 0.5 ± 0.4 |
 | sites - fresh | 0.0 ± 0.0 | 0.3 ± 0.3 | 0.7 ± 0.5 | 0.8 ± 0.4 | 0.6 ± 0.4 |
+| frozen - fresh | 0.0 ± 0.0 | 0.0 ± 0.0 | 0.0 ± 0.0 | 0.0 ± 0.0 | 0.0 ± 0.0 |
+| decoy - fresh | 0.0 ± 0.0 | 0.8 ± 0.6 | 1.4 ± 1.2 | 1.2 ± 0.7 | 0.8 ± 0.7 |
 | oracle - fresh | 0.5 ± 0.4 | 0.6 ± 0.4 | 0.6 ± 0.4 | 0.8 ± 0.4 | 0.5 ± 0.4 |
 
 ### Distance driven, both (m)
@@ -88,8 +118,12 @@ The arms that carry sites follow the rule `pull`, with the avoider's early runs 
 |---|---|---|---|---|---|
 | fresh | 64.6 ± 6.1 | 61.3 ± 4.3 | 65.2 ± 6.6 | 70.6 ± 8.9 | 63.1 ± 6.4 |
 | sites | 64.6 ± 6.1 | 62.7 ± 4.9 | 61.4 ± 4.2 | 59.8 ± 2.3 | 58.2 ± 3.2 |
+| frozen | 69.2 ± 8.0 | 64.7 ± 6.4 | 71.0 ± 7.7 | 70.5 ± 9.6 | 63.6 ± 4.8 |
+| decoy | 64.6 ± 6.1 | 69.9 ± 8.4 | 67.8 ± 8.7 | 62.6 ± 5.6 | 60.0 ± 5.2 |
 | oracle | 57.4 ± 2.4 | 59.9 ± 2.8 | 59.7 ± 2.6 | 59.4 ± 2.4 | 58.2 ± 3.2 |
 | sites - fresh | 0.0 ± 0.0 | 1.4 ± 4.1 | -3.8 ± 4.3 | -10.8 ± 8.4 | -4.9 ± 5.2 |
+| frozen - fresh | 4.6 ± 9.4 | 3.4 ± 6.7 | 5.8 ± 8.4 | -0.1 ± 12.6 | 0.5 ± 5.3 |
+| decoy - fresh | 0.0 ± 0.0 | 8.6 ± 7.7 | 2.6 ± 4.5 | -7.9 ± 7.3 | -3.1 ± 4.4 |
 | oracle - fresh | -7.2 ± 4.9 | -1.4 ± 3.7 | -5.5 ± 4.9 | -11.2 ± 8.3 | -4.9 ± 5.2 |
 
 ### Each arm against fresh, over episodes 2 on
@@ -99,9 +133,11 @@ Per series, the mean over its episodes 2 on of arm minus fresh, then the mean ±
 | arm | done | task time (s) | spill wait, appeared to cleaned (s) | spill found after (s) | time to cover (s) | avoider on wet floor (s) | cleaner's site looks | distance driven, both (m) |
 |---|---|---|---|---|---|---|---|---|
 | sites - fresh | 0 ± 0 | -7.7 ± 5.3 | -3.7 ± 1.9 | -3.7 ± 1.9 | 0.6 ± 1.9 | 0.0 ± 0.1 | 0.6 ± 0.3 | -4.5 ± 2.9 |
+| frozen - fresh | 0 ± 0 | -0.5 ± 7.9 | -0.9 ± 3.8 | -0.5 ± 3.8 | -2.1 ± 2.7 | 2.3 ± 0.9 | 0.0 ± 0.0 | 2.4 ± 4.7 |
+| decoy - fresh | 0 ± 0 | -0.0 ± 4.3 | -0.4 ± 1.6 | -0.4 ± 1.6 | 0.7 ± 1.7 | 0.1 ± 0.2 | 1.1 ± 0.6 | 0.1 ± 2.6 |
 | oracle - fresh | 0 ± 0 | -9.9 ± 5.7 | -4.4 ± 2.0 | -4.5 ± 2.0 | 0.6 ± 1.9 | 0.0 ± 0.1 | 0.6 ± 0.2 | -5.7 ± 3.2 |
 
-Task time counts finished episodes only. Of the 96 pairs, those with a timeout on either side are left out: sites 0, oracle 0.
+Task time counts finished episodes only. Of the 96 pairs, those with a timeout on either side are left out: sites 0, frozen 0, decoy 0, oracle 0.
 
 ### Outcomes and sites carried in
 
@@ -111,4 +147,91 @@ done / touched / wall / timeout per episode, and the sites the cleaner started f
 |---|---|---|---|---|---|
 | fresh | 24/0/0/0 | 24/0/0/0 | 24/0/0/0 | 24/0/0/0 | 24/0/0/0 |
 | sites | 24/0/0/0 | 24/0/0/0, 2.8 ± 0.2 sites | 24/0/0/0, 3.8 ± 0.2 sites | 24/0/0/0, 3.9 ± 0.1 sites | 24/0/0/0, 4.0 ± 0.1 sites |
+| frozen | 24/0/0/0 | 24/0/0/0, 0.0 ± 0.0 sites | 24/0/0/0, 0.0 ± 0.0 sites | 24/0/0/0, 0.0 ± 0.0 sites | 24/0/0/0, 0.0 ± 0.0 sites |
+| decoy | 24/0/0/0 | 24/0/0/0, 2.8 ± 0.2 sites | 24/0/0/0, 3.8 ± 0.2 sites | 24/0/0/0, 3.9 ± 0.1 sites | 24/0/0/0, 4.0 ± 0.1 sites |
 | oracle | 24/0/0/0, 4.0 ± 0.0 sites | 24/0/0/0, 4.0 ± 0.0 sites | 24/0/0/0, 4.0 ± 0.0 sites | 24/0/0/0, 4.0 ± 0.0 sites | 24/0/0/0, 4.0 ± 0.0 sites |
+
+## fresh spills
+
+### Done
+
+| arm | 1 | 2 | 3 | 4 | 5 |
+|---|---|---|---|---|---|
+| fresh | 100 ± 0 | 100 ± 0 | 100 ± 0 | 100 ± 0 | 100 ± 0 |
+| sites | 100 ± 0 | 100 ± 0 | 100 ± 0 | 100 ± 0 | 100 ± 0 |
+| sites - fresh | 0 ± 0 | 0 ± 0 | 0 ± 0 | 0 ± 0 | 0 ± 0 |
+
+### Task time (s)
+
+| arm | 1 | 2 | 3 | 4 | 5 |
+|---|---|---|---|---|---|
+| fresh | 114.8 ± 12.4 | 105.5 ± 10.8 | 114.0 ± 10.5 | 114.7 ± 13.4 | 114.7 ± 12.7 |
+| sites | 114.8 ± 12.4 | 100.0 ± 6.4 | 110.3 ± 15.0 | 109.1 ± 11.6 | 114.3 ± 12.8 |
+| sites - fresh | 0.0 ± 0.0 | -5.5 ± 9.6 | -3.6 ± 10.5 | -5.6 ± 14.0 | -0.3 ± 6.6 |
+
+### Spill wait, appeared to cleaned (s)
+
+| arm | 1 | 2 | 3 | 4 | 5 |
+|---|---|---|---|---|---|
+| fresh | 39.0 ± 8.5 | 32.5 ± 7.1 | 37.3 ± 5.6 | 34.3 ± 5.8 | 36.1 ± 5.6 |
+| sites | 39.0 ± 8.5 | 28.2 ± 5.4 | 35.6 ± 7.0 | 32.1 ± 6.4 | 35.9 ± 6.1 |
+| sites - fresh | 0.0 ± 0.0 | -4.4 ± 4.2 | -1.7 ± 3.9 | -2.2 ± 5.3 | -0.2 ± 3.4 |
+
+### Spill found after (s)
+
+| arm | 1 | 2 | 3 | 4 | 5 |
+|---|---|---|---|---|---|
+| fresh | 33.8 ± 8.0 | 28.8 ± 7.0 | 33.1 ± 5.2 | 30.4 ± 5.7 | 33.0 ± 5.9 |
+| sites | 33.8 ± 8.0 | 24.3 ± 5.1 | 31.4 ± 6.7 | 28.0 ± 6.2 | 31.8 ± 6.1 |
+| sites - fresh | 0.0 ± 0.0 | -4.5 ± 4.5 | -1.7 ± 3.9 | -2.4 ± 5.0 | -1.2 ± 3.3 |
+
+### Time to cover (s)
+
+| arm | 1 | 2 | 3 | 4 | 5 |
+|---|---|---|---|---|---|
+| fresh | 99.3 ± 5.8 | 93.9 ± 3.9 | 94.6 ± 4.1 | 92.8 ± 3.5 | 97.2 ± 4.6 |
+| sites | 99.3 ± 5.8 | 95.4 ± 3.6 | 93.6 ± 3.8 | 94.7 ± 4.1 | 96.9 ± 4.7 |
+| sites - fresh | 0.0 ± 0.0 | 1.5 ± 1.9 | -1.0 ± 2.6 | 1.9 ± 2.0 | -0.3 ± 2.6 |
+
+### Avoider on wet floor (s)
+
+| arm | 1 | 2 | 3 | 4 | 5 |
+|---|---|---|---|---|---|
+| fresh | 0.5 ± 0.6 | 1.1 ± 0.8 | 0.4 ± 0.5 | 0.1 ± 0.2 | 0.3 ± 0.3 |
+| sites | 0.5 ± 0.6 | 1.1 ± 0.8 | 0.4 ± 0.5 | 0.1 ± 0.2 | 0.3 ± 0.3 |
+| sites - fresh | 0.0 ± 0.0 | 0.0 ± 0.0 | -0.1 ± 0.1 | 0.0 ± 0.0 | 0.0 ± 0.0 |
+
+### Cleaner's site looks
+
+| arm | 1 | 2 | 3 | 4 | 5 |
+|---|---|---|---|---|---|
+| fresh | 0.0 ± 0.0 | 0.0 ± 0.0 | 0.0 ± 0.0 | 0.0 ± 0.0 | 0.0 ± 0.0 |
+| sites | 0.0 ± 0.0 | 0.5 ± 0.4 | 1.2 ± 1.0 | 1.7 ± 1.0 | 2.8 ± 2.2 |
+| sites - fresh | 0.0 ± 0.0 | 0.5 ± 0.4 | 1.2 ± 1.0 | 1.7 ± 1.0 | 2.8 ± 2.2 |
+
+### Distance driven, both (m)
+
+| arm | 1 | 2 | 3 | 4 | 5 |
+|---|---|---|---|---|---|
+| fresh | 66.5 ± 6.8 | 62.4 ± 6.1 | 66.6 ± 5.6 | 67.4 ± 7.5 | 66.7 ± 7.1 |
+| sites | 66.5 ± 6.8 | 59.1 ± 3.3 | 64.3 ± 7.9 | 64.4 ± 6.2 | 67.1 ± 7.6 |
+| sites - fresh | 0.0 ± 0.0 | -3.3 ± 5.4 | -2.3 ± 5.1 | -2.9 ± 7.3 | 0.4 ± 4.0 |
+
+### Each arm against fresh, over episodes 2 on
+
+Per series, the mean over its episodes 2 on of arm minus fresh, then the mean ± 95 % t interval over series (negative times are faster).
+
+| arm | done | task time (s) | spill wait, appeared to cleaned (s) | spill found after (s) | time to cover (s) | avoider on wet floor (s) | cleaner's site looks | distance driven, both (m) |
+|---|---|---|---|---|---|---|---|---|
+| sites - fresh | 0 ± 0 | -3.8 ± 5.4 | -2.1 ± 2.1 | -2.4 ± 2.1 | 0.5 ± 1.0 | -0.0 ± 0.0 | 1.5 ± 0.6 | -2.0 ± 2.9 |
+
+Task time counts finished episodes only. Of the 96 pairs, those with a timeout on either side are left out: sites 0.
+
+### Outcomes and sites carried in
+
+done / touched / wall / timeout per episode, and the sites the cleaner started from.
+
+| arm | 1 | 2 | 3 | 4 | 5 |
+|---|---|---|---|---|---|
+| fresh | 24/0/0/0 | 24/0/0/0 | 24/0/0/0 | 24/0/0/0 | 24/0/0/0 |
+| sites | 24/0/0/0 | 24/0/0/0, 3.0 ± 0.1 sites | 24/0/0/0, 5.0 ± 0.4 sites | 24/0/0/0, 6.8 ± 0.5 sites | 24/0/0/0, 8.4 ± 0.4 sites |
